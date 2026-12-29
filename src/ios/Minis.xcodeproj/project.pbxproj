@@ -5013,4 +5013,3 @@
 	};
 	rootObject = E51000060 /* Project object */;
 }
-				AA15C0M00000000000000001 /* LegacyIOSCompat.swift */,
