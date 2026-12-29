@@ -293,17 +293,59 @@ struct SettingsSheet: View {
                 // Tailscale, and the Shell Container's DNS, which the Rootfs
                 // Management page also keeps.
                 Section("Network") {
-                    NavigationLink(value: SettingsDestination.network) {
-                        settingsRow("Network Routing", symbol: "network", color: .indigo)
+                    Group {
+                        if #available(iOS 16.0, *) {
+                            NavigationLink(value: SettingsDestination.network) {
+                                settingsRow("Network Routing", symbol: "network", color: .indigo)
+                            }
+                        } else {
+                            // [ios15-port] iOS 15 没有值路由；直接用目标视图构造
+                            // NavigationLink（iOS 14+ 形式），功能不丢。
+                            NavigationLink {
+                                NetworkSettingsView(page: .routing)
+                            } label: {
+                                settingsRow("Network Routing", symbol: "network", color: .indigo)
+                            }
+                        }
                     }
-                    NavigationLink(value: SettingsDestination.proxies) {
-                        settingsRow("Proxies", symbol: "arrow.triangle.branch", color: .orange)
+                    Group {
+                        if #available(iOS 16.0, *) {
+                            NavigationLink(value: SettingsDestination.proxies) {
+                                settingsRow("Proxies", symbol: "arrow.triangle.branch", color: .orange)
+                            }
+                        } else {
+                            NavigationLink {
+                                NetworkSettingsView(page: .proxies)
+                            } label: {
+                                settingsRow("Proxies", symbol: "arrow.triangle.branch", color: .orange)
+                            }
+                        }
                     }
-                    NavigationLink(value: SettingsDestination.tailscale) {
-                        settingsRow("Tailscale", symbol: "point.3.connected.trianglepath.dotted", color: .blue)
+                    Group {
+                        if #available(iOS 16.0, *) {
+                            NavigationLink(value: SettingsDestination.tailscale) {
+                                settingsRow("Tailscale", symbol: "point.3.connected.trianglepath.dotted", color: .blue)
+                            }
+                        } else {
+                            NavigationLink {
+                                NetworkSettingsView(page: .tailscale)
+                            } label: {
+                                settingsRow("Tailscale", symbol: "point.3.connected.trianglepath.dotted", color: .blue)
+                            }
+                        }
                     }
-                    NavigationLink(value: SettingsDestination.containerDns) {
-                        settingsRow("Shell Container DNS", symbol: "server.rack", color: .teal)
+                    Group {
+                        if #available(iOS 16.0, *) {
+                            NavigationLink(value: SettingsDestination.containerDns) {
+                                settingsRow("Shell Container DNS", symbol: "server.rack", color: .teal)
+                            }
+                        } else {
+                            NavigationLink {
+                                ContainerDnsSettingsView()
+                            } label: {
+                                settingsRow("Shell Container DNS", symbol: "server.rack", color: .teal)
+                            }
+                        }
                     }
                     // [FEAT-261019-10] minis-bonjour on/off (default on).
                     LocalDiscoveryToggle()

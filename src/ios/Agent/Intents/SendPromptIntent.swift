@@ -5,6 +5,7 @@ import UserNotifications
 
 /// Sends a prompt to the Minis AI agent and returns immediately with structured session info.
 /// The agent continues running in the background — use Get Session Status to poll for completion.
+@available(iOS 16.0, *)  // [ios15-port] AppIntents is iOS 16+
 struct SendPromptIntent: AppIntent {
     static var title: LocalizedStringResource = "Send Prompt"
     static var description = IntentDescription("Sends a prompt to the Minis AI agent. Returns session info immediately while the task runs in the background.")
@@ -378,6 +379,7 @@ struct SendPromptIntent: AppIntent {
 /// Read replies switch. Raw values are stored in saved shortcuts — never rename.
 /// The parameter is never required and defaults to `.auto`, so a shortcut saved
 /// before it existed keeps exactly its old behaviour.
+@available(iOS 16.0, *)  // [ios15-port] AppIntents is iOS 16+
 enum ShortcutSpeechMode: String, AppEnum {
     case auto
     case off

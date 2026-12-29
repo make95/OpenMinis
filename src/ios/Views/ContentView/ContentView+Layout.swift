@@ -73,6 +73,7 @@ extension ContentView {
 
     // MARK: - Split Layout (iPad / wide window)
 
+    @ViewBuilder
     var splitLayout: some View {
         // [T-ios-gh29-font-scale-split-column] App-base font scale for the iPad
         // split view. `appFontScale()` is environment-based (`.dynamicTypeSize`),
@@ -85,17 +86,26 @@ extension ContentView {
         // session-switch / tap lag is a separate issue (ChatSession Array `==`
         // in SwiftUI's transaction flush; an A/B test confirmed the font
         // injection is not its cause), so per-column injection is safe here.
-        NavigationSplitView(columnVisibility: Self.columnVisibilityBinding($storedColumnVisibility)) {
-            sessionList(useNavigationLinks: false)
-                .appFontScale()
-        } detail: {
-            detailView
-                .appFontScale()
-                // [FIX-261025-20] Leading-edge swipe to show the hidden list
-                // column where the split view's own swipe does not respond.
-                .background(SidebarEdgeSwipe(stored: $storedColumnVisibility))
-                // [UI-261029-01] The chat asks it before focusing by itself.
-                .environment(\.listDrawerPresence, listDrawerPresence)
+        //
+        // [ios15-port] NavigationSplitView is iOS 16+. On iOS 15 the wide
+        // layout degrades to the compact single-column stack (list → chat via
+        // the selection-driven legacy stack), which keeps every session
+        // reachable on phones running iOS 15.4.
+        if #available(iOS 16.0, *) {
+            NavigationSplitView(columnVisibility: Self.columnVisibilityBinding($storedColumnVisibility)) {
+                sessionList(useNavigationLinks: false)
+                    .appFontScale()
+            } detail: {
+                detailView
+                    .appFontScale()
+                    // [FIX-261025-20] Leading-edge swipe to show the hidden list
+                    // column where the split view's own swipe does not respond.
+                    .background(SidebarEdgeSwipe(stored: $storedColumnVisibility))
+                    // [UI-261029-01] The chat asks it before focusing by itself.
+                    .environment(\.listDrawerPresence, listDrawerPresence)
+            }
+        } else {
+            stackLayout
         }
     }
 
@@ -105,6 +115,7 @@ extension ContentView {
     /// window out in the background (snapshots) is not remembered. Static,
     /// capturing only the storage binding (the stale ContentView copy crash
     /// family).
+    @available(iOS 16.0, *)  // [ios15-port] NavigationSplitViewVisibility is iOS 16+
     static func columnVisibilityBinding(_ stored: Binding<String>) -> Binding<NavigationSplitViewVisibility> {
         Binding(
             get: {
@@ -126,7 +137,38 @@ extension ContentView {
 
     // MARK: - Stack Layout (iPhone / narrow window)
 
+    @ViewBuilder
     var stackLayout: some View {
+        if #available(iOS 16.0, *) {
+            stackLayoutModern
+        } else {
+            // [ios15-port] iOS 15 回退路径。
+            //
+            // 该版本的 SwiftUI 没有值路由（NavigationStack(path:) /
+            // navigationDestination / NavigationLink(value:)），因此这里改用
+            // 单层手动栈：直接复用 iPad 双列布局已经在用的 sessionList（行
+            // 点击经 SessionMenuActionChannel → openSession/switchToSession
+            // 写入 navigationPath）与 detailView（读 selectedSessionId）。
+            //
+            // 驱动同步：openSession 的紧凑分支只写 navigationPath，下面的
+            // onChange 把它同步到 selectedSessionId，MinisLegacyCompactStack
+            // 据此推入详情；系统返回按钮把 selection 置 nil，两条驱动源
+            // 保持一致。上游 iPhone 紧凑布局的路径深度实际恒为 1。
+            MinisLegacyCompactStack(selection: $selectedSessionId) {
+                sessionList(useNavigationLinks: false)
+            } detail: { _ in
+                detailView
+            }
+            .onChange(of: navigationPath) { newPath in
+                let target = newPath.last
+                if selectedSessionId != target {
+                    selectedSessionId = target
+                }
+            }
+        }
+    }
+
+    private var stackLayoutModern: some View {
         MinisNavStackPath(path: $navigationPath) {
             sessionList(useNavigationLinks: true)
                 .minisNavigationDestination(for: String.self) { id in

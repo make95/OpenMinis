@@ -44,8 +44,16 @@ extension ContentView {
             Section {
                 ForEach(entry.ids, id: \.self) { sessionId in
                     if let session = byId["\(entry.deviceId):\(sessionId)"] {
-                        NavigationLink(value: "remote:\(entry.deviceId):\(session.id)") {
-                            RemoteSessionRow(session: session)
+                        Group {
+                            if #available(iOS 16.0, *) {
+                                NavigationLink(value: "remote:\(entry.deviceId):\(session.id)") {
+                                    RemoteSessionRow(session: session)
+                                }
+                            } else {
+                                // [ios15-port] iOS 15 没有值路由。远程会话行退化为
+                                // 不可点击，长按菜单（Fork Session）等其它交互保留。
+                                RemoteSessionRow(session: session)
+                            }
                         }
                         .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
