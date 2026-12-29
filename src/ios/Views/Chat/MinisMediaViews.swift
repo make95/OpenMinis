@@ -627,7 +627,7 @@ struct AsyncCacheURLImageTile: View {
 /// Cell-level views (MessageRowView, MarkdownBlockView) live inside UICollectionView
 /// cells whose window hierarchy is unstable. Presenting a sheet from those views causes
 /// SwiftUI to drop the transition animation. To fix this, the actual sheet state and
-/// presentation lives on AIChatView (a stable NavigationStack root), and cell-level
+/// presentation lives on AIChatView (a stable MinisNavStack root), and cell-level
 /// views forward URL taps up through this environment action.
 struct OpenMinisURLAction {
     var handler: (URL) -> OpenURLAction.Result
@@ -1062,7 +1062,7 @@ private struct MinisTextView: UIViewRepresentable {
 struct WideSheetSizingModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            content.presentationSizing(.page)
+            content.minisPresentationSizingPage()
         } else {
             content
         }
@@ -1419,11 +1419,11 @@ struct MinisHTMLPreviewView: View {
                                       sourceSessionId: AIChatViewModel.activeSessionId)
                 }
         }
-        .presentationDetents([.large])
+        .minisPresentationDetents([.large])
         // [T-ios-html-preview-wide-sheet] Widen to a page-style sheet on
         // iPad/Mac, matching MinisMarkdownPreviewView. iPhone unaffected.
         .modifier(WideSheetSizingModifier())
-        .presentationDragIndicator(.hidden)
+        .minisPresentationDragIndicator(.hidden)
         .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
     }
 

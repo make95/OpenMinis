@@ -153,7 +153,7 @@ struct ChatToolbarKey: Equatable {
 
 /// [T-ios-navbar-toolbar-host] Zero-footprint host that owns the navigation
 /// toolbar. Attached via .background on the chat content, so it sits inside
-/// the NavigationStack destination (toolbar registers from any descendant),
+/// the MinisNavStack destination (toolbar registers from any descendant),
 /// occupies no layout, and — being Equatable on the toolbar's displayed
 /// inputs — its body (the ToolbarContent builder) only re-runs when something
 /// the toolbar actually shows changes. Streaming ticks leave the key equal,
@@ -237,7 +237,7 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
                     if trailingCollapsed {
                         ChatCollapsedTrailingItem(content: trailing)
                     } else {
-                        ToolbarItem(placement: .topBarTrailing) { trailing() }
+                        ToolbarItem(placement: .minisTopBarTrailing) { trailing() }
                     }
                 }
             }
@@ -254,10 +254,10 @@ struct ChatCollapsedTrailingItem<Content: View>: ToolbarContent {
 
     var body: some ToolbarContent {
         if #available(iOS 26.0, *) {
-            ToolbarItem(placement: .topBarTrailing) { collapsed }
+            ToolbarItem(placement: .minisTopBarTrailing) { collapsed }
                 .sharedBackgroundVisibility(.hidden)
         } else {
-            ToolbarItem(placement: .topBarTrailing) { collapsed }
+            ToolbarItem(placement: .minisTopBarTrailing) { collapsed }
         }
     }
 

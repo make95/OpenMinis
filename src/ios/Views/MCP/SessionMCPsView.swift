@@ -84,7 +84,7 @@ struct SessionMCPsView: View {
         // Reference the version counter so SwiftUI refreshes on override changes.
         let _ = store.sessionOverrideVersion
 
-        NavigationStack {
+        MinisNavStack {
             List {
                 if store.servers.isEmpty {
                     Section {
@@ -143,7 +143,7 @@ struct SessionMCPsView: View {
                         prompt: Text(AppLocalized("Search MCP servers")))
             .onAppear { store.load() }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .minisTopBarTrailing) {
                     Button("Done") { dismiss() }
                 }
             }
@@ -193,14 +193,14 @@ private struct SessionMCPDetailView: View {
         let envNames = MCPServerDetailRules.secretNames(server.env)
         List {
             Section {
-                LabeledContent(AppLocalized("Transport"),
+                MinisLabeledContent(AppLocalized("Transport"),
                                value: MCPServerDetailRules.transportLabel(isSTDIO: server.isSTDIO))
                 if server.isSTDIO {
                     detailRow(AppLocalized("Command"), server.command ?? "")
                     if let args = MCPServerDetailRules.argsLine(server.args) {
                         detailRow(AppLocalized("Arguments"), args)
                     }
-                    LabeledContent(AppLocalized("Startup timeout (seconds)"),
+                    MinisLabeledContent(AppLocalized("Startup timeout (seconds)"),
                                    value: server.startupTimeoutSeconds.map(String.init) ?? AppLocalized("Default 60"))
                 } else {
                     let url = server.url ?? ""
@@ -209,7 +209,7 @@ private struct SessionMCPDetailView: View {
                         .modifier(SkillSourceURLContextMenu(url: url.isEmpty ? nil : url,
                                                             title: AppLocalized("Copy URL")) {})
                     if server.oauth != nil {
-                        LabeledContent("OAuth",
+                        MinisLabeledContent("OAuth",
                                        value: authorized ? AppLocalized("Authorized") : AppLocalized("Not authorized"))
                     }
                 }

@@ -30,7 +30,7 @@ struct AIDataSharingConsentView: View {
     var onDecline: () -> Void
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -161,7 +161,7 @@ struct AddProviderView: View {
     #if os(macOS)
     static let leadingBarPlacement: ToolbarItemPlacement = .cancellationAction
     #else
-    static let leadingBarPlacement: ToolbarItemPlacement = .topBarLeading
+    static let leadingBarPlacement: ToolbarItemPlacement = .minisTopBarLeading
     #endif
 
     @ObservedObject private var store = ProviderConfigStore.shared
@@ -333,7 +333,7 @@ struct AddProviderView: View {
             // gesture bounces instead of silently discarding, and this button
             // is the visible path to the save/discard choice — the same
             // pattern as Mail's compose sheet.
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .minisTopBarTrailing) {
                 if selectedType != nil {
                     Button {
                         requestExit()

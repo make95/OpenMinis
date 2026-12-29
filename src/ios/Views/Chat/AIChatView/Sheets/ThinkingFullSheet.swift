@@ -106,7 +106,7 @@ struct ThinkingFullSheet: View {
     private static let logger = AppLogger(category: "ThinkingFull")
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             Group {
                 if let chunks {
                     content(chunks)
@@ -117,14 +117,14 @@ struct ThinkingFullSheet: View {
             .navigationTitle("Full Thinking")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .minisTopBarTrailing) {
                     Button { onClose() } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
                     }
                     .accessibilityLabel(Text("Close"))
                 }
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .minisTopBarLeading) {
                     Button {
                         UIPasteboard.general.string = text
                         copied = true

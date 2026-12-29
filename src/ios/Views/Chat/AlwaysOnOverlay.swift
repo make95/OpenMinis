@@ -163,7 +163,7 @@ struct AlwaysOnOverlayView: View {
             soul = SoulDiag.metadataForUI("AlwaysOnOverlay.onReceive")
         }
         .statusBarHidden(true)
-        .persistentSystemOverlays(.hidden)
+        .minisPersistentSystemOverlays(.hidden)
     }
 
     private var content: some View {

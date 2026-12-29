@@ -214,7 +214,7 @@ struct LogManagementView: View {
         }
         .toolbar {
             if !vm.logFiles.isEmpty && tab == "logs" {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .minisTopBarTrailing) {
                     Button {
                         // [FIX-261106-07] Share the same redaction Export
                         // Diagnostics applies, not the raw files.
@@ -274,7 +274,7 @@ struct LogDetailView: View {
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .minisTopBarTrailing) {
                 // [FIX-261106-07] The same redaction as the list's Share and
                 // Export Diagnostics; the button appears once the copy exists.
                 if let shareCopy { ShareLink(item: shareCopy) } else { ProgressView() }

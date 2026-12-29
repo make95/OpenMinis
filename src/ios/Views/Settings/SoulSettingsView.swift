@@ -45,13 +45,13 @@ struct SoulSettingsView: View {
             }
 
             Section(AppLocalized("Identity")) {
-                LabeledContent(AppLocalized("Name")) {
+                MinisLabeledContent(AppLocalized("Name")) {
                     SettingsFormField("Minis", text: $name, name: Text(AppLocalized("Name")))
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.words)
                         .submitLabel(.done)
                 }
-                LabeledContent(AppLocalized("Style")) {
+                MinisLabeledContent(AppLocalized("Style")) {
                     SettingsFormField(AppLocalized("e.g. Warm, direct, opinionated"), text: $style,
                                       name: Text(AppLocalized("Style")))
                         .multilineTextAlignment(.trailing)
@@ -111,7 +111,7 @@ struct SoulSettingsView: View {
         .navigationTitle(AppLocalized("Soul"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .minisTopBarTrailing) {
                 Button(AppLocalized("Save")) { save() }
                     .disabled(!isDirty || isBodyOverLimit)
             }
@@ -236,7 +236,7 @@ struct SoulSettingsView: View {
                 .frame(minHeight: 220)
                 .font(.system(.body, design: .monospaced))
                 .settingsFieldAccessibilityLabel(AppLocalized("Personality Prompt"))
-                .scrollContentBackground(.hidden)
+                .minisScrollContentBackground(.hidden)
             // SwiftUI's TextEditor has no native placeholder. We render
             // a greyed hint on top when the body is empty + not being
             // typed into. allowsHitTesting(false) so taps fall through
@@ -416,7 +416,7 @@ private struct SoulEmojiPickerSheet: View {
     ]
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             VStack(spacing: 20) {
                 // Live preview at the size the chat header actually uses, so
                 // the user judges the glyph at its real scale rather than at
@@ -475,10 +475,10 @@ private struct SoulEmojiPickerSheet: View {
             .navigationTitle(AppLocalized("Choose Emoji"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .minisTopBarLeading) {
                     Button(AppLocalized("Cancel")) { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .minisTopBarTrailing) {
                     Button(AppLocalized("Set")) {
                         onPick(draft)
                         dismiss()
@@ -487,7 +487,7 @@ private struct SoulEmojiPickerSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(380)])
+        .minisPresentationDetents([.height(380)])
     }
 
     /// Keep at most one emoji, preferring whatever the user just added.

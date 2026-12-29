@@ -541,7 +541,7 @@ extension AIChatView {
                     showThinkingLevelSheet = false
                 }
             )
-            .presentationDetents([.medium])
+            .minisPresentationDetents([.medium])
         }
     }
 

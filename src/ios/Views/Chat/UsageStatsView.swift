@@ -383,10 +383,10 @@ struct UsageStatsView: View {
         } else {
             DisclosureGroup {
                 if let rate = g.hitRate {
-                    LabeledContent("Cache Hit Rate", value: UsageFormat.percent(rate))
+                    MinisLabeledContent("Cache Hit Rate", value: UsageFormat.percent(rate))
                 }
                 ForEach(g.children, id: \.key) { c in
-                    LabeledContent(childLabel(c), value: UsageFormat.tokens(c.total))
+                    MinisLabeledContent(childLabel(c), value: UsageFormat.tokens(c.total))
                 }
                 if rawIds.count > 1 || (rawIds.count == 1 && rawIds[0] != g.label) {
                     VStack(alignment: .leading, spacing: 2) {

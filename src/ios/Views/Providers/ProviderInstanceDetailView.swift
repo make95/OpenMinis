@@ -118,7 +118,7 @@ struct ProviderInstanceDetailView: View {
             }
         }
         .sheet(isPresented: $showManualTokenInput) {
-            NavigationStack {
+            MinisNavStack {
                 Form {
                     Section {
                         SecureField("Bearer token", text: $manualTokenInputText)
@@ -163,7 +163,7 @@ struct ProviderInstanceDetailView: View {
                     }
                 }
             }
-            .presentationDetents([.medium])
+            .minisPresentationDetents([.medium])
         }
         .alert("Delete Provider", isPresented: $showDeleteConfirm) {
             Button("Delete", role: .destructive) {
@@ -484,11 +484,11 @@ struct ProviderInstanceDetailView: View {
                 let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(label).json")
                 let _ = try? json.write(to: tempURL, atomically: true, encoding: .utf8)
                 ProviderShareSheet(url: tempURL)
-                    .presentationDetents([.medium])
+                    .minisPresentationDetents([.medium])
             } else {
                 Text("Failed to export provider configuration.")
                     .foregroundStyle(.secondary)
-                    .presentationDetents([.medium])
+                    .minisPresentationDetents([.medium])
             }
         }
     }
@@ -1372,7 +1372,7 @@ struct AddCustomModelSheet: View {
     /// hint and an optional listen-first Quick Test. Saving goes through the
     /// same `addModel()` with the same entry shape.
     private var voiceBody: some View {
-        NavigationStack {
+        MinisNavStack {
             List {
                 Section {
                     TextField(CustomVoiceEntryPolicy.placeholder(for: voiceVendor)
@@ -1423,10 +1423,10 @@ struct AddCustomModelSheet: View {
             .navigationTitle(AppLocalized("Add Custom Voice", comment: "Title of the form that adds a custom voice id"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .minisTopBarLeading) {
                     Button("Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .minisTopBarTrailing) {
                     Button("Add") { addModel() }
                         .font(.body.weight(.semibold))
                         .disabled(modelId.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -1436,7 +1436,7 @@ struct AddCustomModelSheet: View {
             .sheet(item: $auditionEntry) { entry in
                 ModelQuickTestSheet(entry: entry)
                     .id(entry.id)
-                    .presentationDetents([.medium, .large])
+                    .minisPresentationDetents([.medium, .large])
             }
         }
     }
@@ -1466,7 +1466,7 @@ struct AddCustomModelSheet: View {
     }
 
     private var modelBody: some View {
-        NavigationStack {
+        MinisNavStack {
             List {
                 Section {
                     TextField("Model ID (e.g. claude-3-opus-latest)", text: $modelId)
@@ -1537,10 +1537,10 @@ struct AddCustomModelSheet: View {
             .navigationTitle("Add Custom Model")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .minisTopBarLeading) {
                     Button("Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .minisTopBarTrailing) {
                     Button("Add") { addModel() }
                         .font(.body.weight(.semibold))
                         .disabled(modelId.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -1673,7 +1673,7 @@ struct ModelEntryDetailSheet: View {
     @State private var showResetAlert: Bool = false
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             List {
                 Section("Identity") {
                     HStack {
@@ -1865,15 +1865,15 @@ struct ModelEntryDetailSheet: View {
             // views activates constraints across hierarchies. `.immediately`
             // hides the keyboard outright on the first scroll, so it is never
             // left minimized for that path to resurrect.
-            .scrollDismissesKeyboard(.immediately)
+            .minisScrollDismissesKeyboard(.immediately)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .minisTopBarLeading) {
                     Button("Cancel") {
                         Self.endEditing()
                         dismiss()
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .minisTopBarTrailing) {
                     Button("Save") {
                         Self.endEditing()
                         save()
@@ -1889,8 +1889,8 @@ struct ModelEntryDetailSheet: View {
                 // pin a stale TestSession.
                 ModelQuickTestSheet(entry: entry)
                     .id(entry.id)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+                    .minisPresentationDetents([.medium, .large])
+                    .minisPresentationDragIndicator(.visible)
             }
             .alert(
                 AppLocalized("Force Enable Thinking"),

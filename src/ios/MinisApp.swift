@@ -293,7 +293,7 @@ struct MinisApp: App {
                         HandoffPackageUnsupportedView(packageURL: pending.url) { openRouter.pendingPackage = nil }
                             .settingsLayoutDirection()
                     } else {
-                    NavigationStack {
+                    MinisNavStack {
                         // Opens on the RESTORE tab with the package already
                         // loaded. Someone who just tapped a .minisbak is mid
                         // device-migration — landing them on the backup form

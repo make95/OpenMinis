@@ -357,17 +357,17 @@ struct ModelGroupDetailView: View {
         // keyboard drag and the sheet's drag-to-dismiss can share one gesture —
         // the iPadOS 27 abort described at ModelEntryDetailSheet
         // (ProviderInstanceDetailView.swift).
-        .scrollDismissesKeyboard(.immediately)
+        .minisScrollDismissesKeyboard(.immediately)
         .environment(\.editMode, $editMode)
         .sheet(isPresented: $showAddModels) {
-            NavigationStack {
+            MinisNavStack {
                 UnifiedModelPicker(config: addModelsConfig())
             }
         }
         .sheet(item: $quotaDetailProviderId) { target in
             QuotaDetailSheet(instanceId: target.id)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .minisPresentationDetents([.medium, .large])
+                .minisPresentationDragIndicator(.visible)
         }
     }
 

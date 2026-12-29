@@ -105,7 +105,7 @@ extension ToolbarItemPlacement {
         #if os(macOS)
         return .cancellationAction
         #else
-        return .topBarLeading
+        return .minisTopBarLeading
         #endif
     }
 
@@ -115,7 +115,7 @@ extension ToolbarItemPlacement {
         #if os(macOS)
         return .confirmationAction
         #else
-        return .topBarTrailing
+        return .minisTopBarTrailing
         #endif
     }
 }

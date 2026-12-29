@@ -230,7 +230,7 @@ struct AlarmListView: View {
     @State private var showClearConfirm = false
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             Group {
                 if vm.alarms.isEmpty && !vm.isLoading {
                     VStack(spacing: 12) {
@@ -265,10 +265,10 @@ struct AlarmListView: View {
             .navigationTitle("Alarms")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .minisTopBarLeading) {
                     Button("Done") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .minisTopBarTrailing) {
                     Button(role: .destructive) {
                         showClearConfirm = true
                     } label: {
@@ -333,7 +333,7 @@ private struct AlarmRowView: View {
             if #available(iOS 17.0, *) {
                 Image(systemName: "bell.fill")
                     .foregroundStyle(.orange)
-                    .symbolEffect(.pulse)
+                    .minisSymbolEffectPulse()
             } else {
                 Image(systemName: "bell.fill")
                     .foregroundStyle(.orange)

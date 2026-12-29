@@ -46,7 +46,7 @@ struct AgentLiveActivityWidget: Widget {
                         HStack(spacing: 3) {
                             Text("\(context.state.activeSessionCount)")
                                 .font(.caption.bold())
-                                .contentTransition(.numericText())
+                                .minisContentTransition(.numericText)
                             Text(context.state.activeSessionCount == 1 ? "session" : "sessions")
                                 .font(.caption.bold())
                         }
@@ -143,7 +143,7 @@ struct AgentLiveActivityWidget: Widget {
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.85)
                                         .layoutPriority(1)
-                                        .contentTransition(.interpolate)
+                                        .minisContentTransition(.interpolate)
                                     Spacer()
                                     if !context.state.privacyMode, !session.isScheduledWait {
                                         Text("Loop \(session.loopIteration)")
@@ -168,7 +168,7 @@ struct AgentLiveActivityWidget: Widget {
                         .font(.callout)
                     Text("\(context.state.activeSessionCount)")
                         .font(.callout.bold())
-                        .contentTransition(.numericText())
+                        .minisContentTransition(.numericText)
                 }
             } compactTrailing: {
                 CompactTrailingView(state: context.state)
@@ -286,14 +286,14 @@ struct AgentLockScreenView: View {
                     let outcome = state.sharedEndOutcome ?? .completed
                     Text(outcome == .completed ? doneSummary(state.sessions.count) : outcomeLabel(outcome))
                         .font(.caption.bold())
-                        .contentTransition(.numericText())
+                        .minisContentTransition(.numericText)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(outcomeColor(outcome).opacity(0.18), in: Capsule())
                 } else {
                     Text(doingSummary(state.activeSessionCount))
                         .font(.caption.bold())
-                        .contentTransition(.numericText())
+                        .minisContentTransition(.numericText)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(capsuleFill, in: Capsule())
@@ -375,7 +375,7 @@ struct AgentLockScreenView: View {
                                 // is really full.
                                 .minimumScaleFactor(0.85)
                                 .layoutPriority(1)
-                                .contentTransition(.interpolate)
+                                .minisContentTransition(.interpolate)
                             Spacer()
                             // [T-ios-live-activity-privacy-mode] Hide loop count.
                             // [T-live-activity-scheduled] A waiting card has no loop.

@@ -40,7 +40,7 @@ struct BrowserSheetView: View {
     private var userInControl: Bool { isTakeoverActive && !actionInFlight }
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             VStack(spacing: 0) {
                 VStack(spacing: 6) {
                     BrowserTabStrip(pool: pool, enabled: !agentDriving, onNewTab: openNewTab)
@@ -111,7 +111,7 @@ struct BrowserSheetView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .minisTopBarLeading) {
                     Button {
                         showHistory = true
                     } label: {
@@ -120,7 +120,7 @@ struct BrowserSheetView: View {
                     .disabled(agentDriving)
                     .accessibilityLabel(Text("History"))
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .minisTopBarTrailing) {
                     Button("Done") { dismiss() }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -367,7 +367,7 @@ private struct BrowserFullscreenPage: View {
             }
         }
         .statusBarHidden(true)
-        .persistentSystemOverlays(.hidden)
+        .minisPersistentSystemOverlays(.hidden)
         .onDisappear {
             // The sheet is gone too (closed under the cover): the page is
             // offscreen again, so it gets its agent viewport back, as the
@@ -992,7 +992,7 @@ struct BrowserTabOverview: View {
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 16) {
                     ForEach(pool.tabs) { tab in
@@ -1012,7 +1012,7 @@ struct BrowserTabOverview: View {
             .navigationTitle(Text("Tabs"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .minisTopBarLeading) {
                     Button {
                         onNewTab()
                         dismiss()
@@ -1022,7 +1022,7 @@ struct BrowserTabOverview: View {
                     .disabled(!canEdit || pool.tabs.count >= BrowserTabPool.maxTabs)
                     .accessibilityLabel(Text("New Tab"))
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .minisTopBarTrailing) {
                     Button("Done") { dismiss() }
                 }
             }
@@ -1175,7 +1175,7 @@ private struct DownloadPulseModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 17, *) {
-            content.symbolEffect(.pulse, options: .repeating, isActive: active)
+            content.minisSymbolEffectPulseRepeating(isActive: active)
         } else {
             content
                 .opacity(active && legacyPulse ? 0.35 : 1.0)
@@ -1205,7 +1205,7 @@ struct BrowserDownloadPanelSheet: View {
     let onLocate: (String) -> Void
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             Group {
                 let items = center.downloads(for: sessionId)
                     .sorted { $0.startedAt > $1.startedAt }
@@ -1254,7 +1254,7 @@ struct BrowserDownloadPanelSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .minisPresentationDetents([.medium, .large])
         // Viewing the panel clears the badge; records themselves persist
         // until the user clears them (rows / Clear Completed) — the floating
         // button hides only when the list is actually empty.
@@ -1467,7 +1467,7 @@ private extension View {
     /// Gentle pulse on the in-progress icon where the OS supports it.
     @ViewBuilder func symbolEffectPulseIfAvailable() -> some View {
         if #available(iOS 17, *) {
-            self.symbolEffect(.pulse)
+            self.minisSymbolEffectPulse()
         } else {
             self
         }

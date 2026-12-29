@@ -50,11 +50,11 @@ struct SettingsSheet: View {
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
-    @State private var navPath = NavigationPath()
+    @State private var navPath: [SettingsDestination] = []
     @State private var showFeedbackDialog = false
 
     var body: some View {
-        NavigationStack(path: $navPath) {
+        MinisNavStackPath(path: $navPath) {
             List {
                 Section {
                     NavigationLink {
@@ -415,11 +415,11 @@ struct SettingsSheet: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .minisTopBarTrailing) {
                     Button("Done") { dismiss() }
                 }
             }
-            .navigationDestination(for: SettingsDestination.self) { dest in
+            .minisNavigationDestination(for: SettingsDestination.self) { dest in
                 switch dest {
                 case .providers:
                     ProviderInstancesView()
@@ -534,7 +534,7 @@ struct SettingsSheet: View {
     }
 
     /// Translate `DeepLinkCoordinator.pendingSettingsTarget` into a
-    /// NavigationStack push and clear the pending value. Called from
+    /// MinisNavStack push and clear the pending value. Called from
     /// `onAppear` (cold-start deep link) and `onChange` (deep link
     /// arriving while the sheet is already open).
     ///
@@ -546,7 +546,7 @@ struct SettingsSheet: View {
         // Reset path so deep links are predictable: a deep link always
         // lands on the requested destination as the only stack entry,
         // not on top of whatever the user was browsing earlier.
-        navPath = NavigationPath()
+        navPath = []
         switch target {
         case .home:
             break // already at Settings root

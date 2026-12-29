@@ -116,7 +116,7 @@ struct SkillsManagementView: View {
                     prompt: Text(AppLocalized("Search skills")))
         .onAppear { store.reload() }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .minisTopBarTrailing) {
                 // Sort menu — same structure as the file browser's (sort-key
                 // picker + direction toggle), persisted via AppStorage.
                 Menu {
@@ -139,7 +139,7 @@ struct SkillsManagementView: View {
                     Image(systemName: "arrow.up.arrow.down")
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .minisTopBarTrailing) {
                 Menu {
                     Button {
                         showImportSheet = true
@@ -289,7 +289,7 @@ private struct ImportSkillSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             Form {
                 Picker("Import Method", selection: $importMode) {
                     ForEach(ImportMode.allCases, id: \.self) { mode in
@@ -644,10 +644,10 @@ private struct SkillDetailView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    LabeledContent("Version", value: skill.version)
+                    MinisLabeledContent("Version", value: skill.version)
                     // [FEAT-261107-01] What the model is told besides the name.
                     if !skill.triggers.isEmpty {
-                        LabeledContent(AppLocalized("Triggers")) {
+                        MinisLabeledContent(AppLocalized("Triggers")) {
                             Text(skill.triggers.joined(separator: ", "))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -656,12 +656,12 @@ private struct SkillDetailView: View {
                     }
                     SkillPromptLengthNote(description: skill.description, triggers: skill.triggers, explains: true)
                     if let modDate = latestFileModDate {
-                        LabeledContent("Last Modified") {
+                        MinisLabeledContent("Last Modified") {
                             Text(Self.relativeTime(modDate))
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    LabeledContent("Source") {
+                    MinisLabeledContent("Source") {
                         switch skill.importSource {
                         case .url(let url):
                             if showSourceURLCopied {
@@ -691,7 +691,7 @@ private struct SkillDetailView: View {
                             withAnimation { showSourceURLCopied = false }
                         }
                     })
-                    LabeledContent(AppLocalized("Usage")) {
+                    MinisLabeledContent(AppLocalized("Usage")) {
                         let freq = store.usageFrequency(for: skill.id)
                         Text(usageFrequencyLabel(freq))
                             .foregroundStyle(usageFrequencyColor(freq))
@@ -822,7 +822,7 @@ private struct SkillDetailView: View {
         .navigationTitle(skill?.name ?? "Skill")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .minisTopBarTrailing) {
                 Button { shareSkill() } label: {
                     Image(systemName: "square.and.arrow.up")
                 }
@@ -1051,7 +1051,7 @@ private struct SkillFileDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if hasChanges {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .minisTopBarTrailing) {
                         Button(AppLocalized("Save")) { save() }
                     }
                 }
@@ -1087,7 +1087,7 @@ struct MinisSkillsBrowserView: View {
     @StateObject private var coordinator = SkillBrowserCoordinator()
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             ZStack {
                 SkillBrowserWebView(coordinator: coordinator)
                     .ignoresSafeArea(edges: .bottom)
@@ -1106,10 +1106,10 @@ struct MinisSkillsBrowserView: View {
             .navigationTitle("Minis Skills")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .minisTopBarLeading) {
                     Button(AppLocalized("Done")) { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .minisTopBarTrailing) {
                     Button(AppLocalized("Import This")) {
                         coordinator.importCurrentSkill()
                     }

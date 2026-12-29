@@ -77,7 +77,7 @@ struct EnvironmentVariablesView: View {
         .navigationTitle("Environment Variables")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .minisTopBarTrailing) {
                 Button {
                     showingAddSheet = true
                 } label: {
@@ -87,7 +87,7 @@ struct EnvironmentVariablesView: View {
             }
             // [OpenMinis/OpenMinis#548] Import from the clipboard or a file
             // (.env or JSON); both open the preview, nothing is written first.
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .minisTopBarTrailing) {
                 Menu {
                     Button {
                         startImport(text: Pasteboard.string ?? "", fileName: nil)
@@ -106,7 +106,7 @@ struct EnvironmentVariablesView: View {
             }
             // [OpenMinis/OpenMinis#548] Export: template / base64 / plain,
             // to the save panel or the clipboard (EnvVarExportSheet).
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .minisTopBarTrailing) {
                 Button {
                     showingExport = true
                 } label: {
@@ -332,7 +332,7 @@ private struct EnvVarFormSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             Form {
                 Section {
                     TextField("NAME", text: Binding(
@@ -416,7 +416,7 @@ private struct EnvVarFormSheet: View {
                         TextEditor(text: $note)
                             .frame(minHeight: 80)
                             .focused($focusedField, equals: .note)
-                            .scrollContentBackground(.hidden)
+                            .minisScrollContentBackground(.hidden)
                     }
                 }
 
@@ -462,7 +462,7 @@ private struct EnvVarFormSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .minisPresentationDetents([.medium, .large])
         .alert(
             AppLocalized("Delete this variable?"),
             isPresented: $showingDeleteConfirm
@@ -622,7 +622,7 @@ private struct EnvVarExportSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             Form {
                 Section {
                     Picker(AppLocalized("Format", comment: "Env var export mode picker"), selection: $mode) {

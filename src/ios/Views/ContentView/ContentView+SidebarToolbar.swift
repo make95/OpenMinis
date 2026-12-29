@@ -345,7 +345,7 @@ extension ContentView {
                 }
             }
         }
-        ToolbarItem(placement: .topBarLeading) {
+        ToolbarItem(placement: .minisTopBarLeading) {
             if isSelecting {
                 Button("Cancel") {
                     isSelecting = false
@@ -370,7 +370,7 @@ extension ContentView {
             }
         }
         .minisVisibilityPriority(.high)
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .minisTopBarTrailing) {
             if isSelecting {
                 Button(selectedIds.count == sessions.count ? "Deselect All" : "Select All") {
                     if selectedIds.count == sessions.count {
@@ -388,7 +388,7 @@ extension ContentView {
             }
         }
         .minisVisibilityPriority(.low)
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .minisTopBarTrailing) {
             if !isSelecting {
                 Menu {
                     Button {

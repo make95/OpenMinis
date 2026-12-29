@@ -92,13 +92,13 @@ struct NetworkSettingsView: View {
             login.screenDisappeared()
         }
         .sheet(item: $editingProxy) { proxy in
-            NavigationStack { ProxyEditorView(proxy: proxy) }
+            MinisNavStack { ProxyEditorView(proxy: proxy) }
         }
         .sheet(isPresented: $showAuthKey) {
-            NavigationStack { AuthKeyView() }
+            MinisNavStack { AuthKeyView() }
         }
         .sheet(isPresented: $addingProviderRoutes) {
-            NavigationStack { AddProviderRoutesView() }
+            MinisNavStack { AddProviderRoutesView() }
         }
         .confirmationDialog("Sign out and remove this device from Tailscale?",
                             isPresented: $confirmClear, titleVisibility: .visible) {

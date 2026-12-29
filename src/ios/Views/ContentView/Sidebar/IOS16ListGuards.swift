@@ -415,7 +415,7 @@ struct PlistProbeDiagnosticsSection: View {
 
     var body: some View {
         Section {
-            LabeledContent("Main Thread Stack") { Text(verbatim: "\(stackKB) KB") }
+            MinisLabeledContent("Main Thread Stack") { Text(verbatim: "\(stackKB) KB") }
             if #available(iOS 17, *) {
                 Text("The probe runs on iOS 16 only.").foregroundStyle(.secondary)
             } else {

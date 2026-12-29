@@ -23,7 +23,7 @@ struct EditGroupSheet: View {
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             Form {
                 Section {
                     TextField("Group Name", text: $name)
@@ -120,7 +120,7 @@ struct FolderAlertsModifier: ViewModifier {
                         }
                         folderToRename = nil
                     })
-                .presentationDetents([.medium, .large])
+                .minisPresentationDetents([.medium, .large])
             }
             // [T-folder-duplicate-name] Follow-up for a blocked rename. A plain
             // `.alert` cannot host a picker, so the choice is spelled out: go

@@ -9,8 +9,8 @@ struct OnboardingModelSelectionView: View {
     static let skipPlacement: ToolbarItemPlacement = .cancellationAction
     static let nextPlacement: ToolbarItemPlacement = .confirmationAction
     #else
-    static let skipPlacement: ToolbarItemPlacement = .topBarLeading
-    static let nextPlacement: ToolbarItemPlacement = .topBarTrailing
+    static let skipPlacement: ToolbarItemPlacement = .minisTopBarLeading
+    static let nextPlacement: ToolbarItemPlacement = .minisTopBarTrailing
     #endif
 
     @ObservedObject private var store = ProviderConfigStore.shared

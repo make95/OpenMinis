@@ -117,7 +117,7 @@ struct ShadowVoiceProviderDetailView: View {
             // sheet identity and its stale TestSession.
             ModelQuickTestSheet(entry: entry)
                 .id(entry.id)
-                .presentationDetents([.medium, .large])
+                .minisPresentationDetents([.medium, .large])
         }
     }
 

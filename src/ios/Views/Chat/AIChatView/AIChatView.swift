@@ -137,7 +137,7 @@ final class CachedViewModel: ObservableObject {
         cancellable = vm.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
 
-        // iOS 16 fix: When NavigationStack recreates the @StateObject, the new
+        // iOS 16 fix: When MinisNavStack recreates the @StateObject, the new
         // CachedViewModel may wrap a VM that already has messages loaded. Force
         // a re-render so SwiftUI picks up the current state, since objectWillChange
         // events between the old and new subscription may have been lost.
@@ -1117,13 +1117,13 @@ struct AIChatView: View {
             }
         }
         .sheet(item: $browseMinisFolder) { target in
-            NavigationStack {
+            MinisNavStack {
                 FileBrowserView(rootPath: target.root, initialPath: target.folder, rootLabel: target.label)
             }
         }
         .sheet(item: $locateDownloadTarget) { target in
             if let sid = vm.sessionId {
-                NavigationStack {
+                MinisNavStack {
                     FileBrowserView(
                         rootPath: AIChatViewModel.minisWorkspacePersistentDir(for: sid),
                         rootLabel: "/var/minis/workspace",
@@ -1277,8 +1277,8 @@ struct AIChatView: View {
         }
         .sheet(item: $previewAudioFile) { fileURL in
             MinisAudioPreviewView(fileURL: fileURL)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.hidden)
+                .minisPresentationDetents([.large])
+                .minisPresentationDragIndicator(.hidden)
         }
         .sheet(item: $previewTextFile) { fileURL in
             MinisTextPreviewView(fileURL: fileURL)
@@ -1371,7 +1371,7 @@ struct AIChatView: View {
             })
         }
         .sheet(isPresented: $showFileBrowser) {
-            NavigationStack {
+            MinisNavStack {
                 let base = RootfsManager.shared.dataPath
                 FileBrowserView(rootPath: base, initialPath: base.appendingPathComponent("var/minis"), rootLabel: "/")
             }
@@ -1391,7 +1391,7 @@ struct AIChatView: View {
                              })
         }
         .sheet(isPresented: $showModelPicker) {
-            NavigationStack {
+            MinisNavStack {
                 // [INV-261108-02 round 3] Never creates a session: on a chat
                 // without one the pick is kept on the draft (or bound to the
                 // session a send is creating right now).
@@ -1400,11 +1400,11 @@ struct AIChatView: View {
                                    onDraftChoice: { vm.chooseModelForDraft($0) },
                                    draftGroupId: vm.initialGroupId, draftEntryId: vm.draftEntryId)
             }
-            .presentationDetents([.large])
+            .minisPresentationDetents([.large])
         }
         .sheet(isPresented: $showTokenUsage) {
             TokenUsageSheet(vm: cached.vm)
-                .presentationDetents([.fraction(0.8), .large])
+                .minisPresentationDetents([.fraction(0.8), .large])
         }
         .sheet(item: $shareRequest) { request in
             ChatShareSelectionView(request: request)
@@ -1503,7 +1503,7 @@ struct AIChatView: View {
             // now the cover is gone, so a dropped registration is restored.
             toolbarOverlayCloseEpoch &+= 1
         } content: {
-            NavigationStack {
+            MinisNavStack {
                 ISHTerminalView(sessionId: vm.sessionId, showCloseButton: true, initCommand: terminalInitCommand)
                     .onAppear {
                         if let sid = vm.sessionId {
@@ -1726,7 +1726,7 @@ struct AIChatView: View {
             if let sessionId {
                 if cached.isNew || (vm.messages.isEmpty && !vm.isLoadingSession) {
                     // Load session if: (a) VM is freshly created, or (b) cache hit but messages
-                    // are empty — this can happen on iOS 16 where NavigationStack may recreate
+                    // are empty — this can happen on iOS 16 where MinisNavStack may recreate
                     // @StateObject unexpectedly, causing isNew=false but an empty VM.
                     minisLogger.info("🔄SESSION AIChatView.onAppear loading session \(sessionId) isNew=\(cached.isNew) msgs=\(vm.messages.count)")
                     // [T-ios-session-coldload-listsessions-block] .userInitiated

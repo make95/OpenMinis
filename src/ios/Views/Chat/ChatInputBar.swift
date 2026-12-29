@@ -558,7 +558,7 @@ struct PastedTextChipRow: View {
             .padding(.trailing, 4)
         }
         .sheet(item: $previewEntry) { entry in
-            NavigationStack {
+            MinisNavStack {
                 ScrollView {
                     // Read-only by construction: selectable text (copyable),
                     // deliberately NOT a TextEditor.
@@ -577,7 +577,7 @@ struct PastedTextChipRow: View {
                 .navigationTitle("Pasted#\(entry.id) · " + String(format: AppLocalized("%d chars"), entry.charCount))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .minisTopBarTrailing) {
                         Button(AppLocalized("Done")) { previewEntry = nil }
                     }
                 }
@@ -609,13 +609,13 @@ struct AttachmentPreviewSheet: View {
     var body: some View {
         let start = Self.previewStartIndex(of: initialID, in: attachments.map(\.id))
         let shown = index ?? start
-        NavigationStack {
+        MinisNavStack {
             AttachmentPreviewView(urls: attachments.map(\.cacheURL), initialIndex: start,
                                   onIndexChange: { index = $0 })
                 .navigationTitle(attachments.indices.contains(shown) ? attachments[shown].fileName : "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .minisTopBarTrailing) {
                         Button("Done") { onDone() }
                     }
                 }
@@ -2347,7 +2347,7 @@ struct PastableTextView: UIViewRepresentable {
     /// View-based on purpose. The first version walked
     /// `nearestViewController` → `parent` looking for the transition's `.from`
     /// controller; lldb on iOS 16.1 showed it returning false in the middle of
-    /// a back swipe (the SwiftUI NavigationStack page controller was not on
+    /// a back swipe (the SwiftUI MinisNavStack page controller was not on
     /// that chain), so the refocus went through. Asking every ancestor's
     /// navigation controller for its transition and testing whether this view
     /// sits inside the `.from` view does not depend on how SwiftUI nests its

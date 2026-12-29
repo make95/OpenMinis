@@ -116,7 +116,7 @@ struct HandoffPackageUnsupportedView: View {
     let onClose: () -> Void
 
     var body: some View {
-        NavigationStack {
+        MinisNavStack {
             VStack(spacing: 16) {
                 Image(systemName: "doc.badge.ellipsis")
                     .font(.system(size: 44))

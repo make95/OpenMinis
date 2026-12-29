@@ -305,7 +305,7 @@ struct SplitColumnSurface: ViewModifier {
     func body(content: Content) -> some View {
         let dark = colorScheme == .dark
         content
-            .scrollContentBackground(dark ? .hidden : .automatic)
+            .minisScrollContentBackground(dark ? .hidden : .automatic)
             .background {
                 if dark {
                     Self.darkBackground.ignoresSafeArea()
