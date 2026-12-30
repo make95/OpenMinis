@@ -632,9 +632,7 @@ struct ContentView: View {
     var body: some View {
         // Split into three computed properties so the iOS 15 type-checker
         // does not have to solve the whole 900-line view expression at once.
-        rootContent
-            .sheetChain
-            .lifecycleChain
+        lifecycleChain(content: sheetChain(content: rootContent))
     }
 
     private var rootContent: some View {
@@ -936,7 +934,8 @@ struct ContentView: View {
         }
     }
 
-    private var sheetChain: some View {
+    private func sheetChain<Content: View>(content: Content) -> some View {
+        content
         .sheet(item: $sessionToDelete) { session in
             DeleteConfirmSheet(info: $singleDeleteInfo, isLoading: false) {
                 print("[DELETE] onDelete called for session: \(session.id)")
@@ -1090,7 +1089,8 @@ struct ContentView: View {
         }
     }
 
-    private var lifecycleChain: some View {
+    private func lifecycleChain<Content: View>(content: Content) -> some View {
+        content
         .task {
             // [T-p1-delegate-task] Hidden child sessions never reach the
             // sidebar; they are entered from their parent's helper block.
@@ -1331,115 +1331,9 @@ struct ContentView: View {
                 scheduleOutgoingPreviewRefresh()
             }
         }
-        .onChange(of: navigationPath) { _ in
-            // [PERF-261030-01] Remember the search field's focus on the way in.
-            noteSearchFocusForNavigation()
-            // [T-crash-breadcrumbs] Navigation depth; back at the root the
-            // current page is the home list (a chat page records its own).
-            CrashBreadcrumbs.record("nav", detail: "depth=\(navigationPath.count)")
-            // [T-home-list-perf-diag] iPhone push / pop marker.
-            HomeListPerf.nav("depth=\(navigationPath.count)")
-            // [T-nav-stack-diag] Every change, with the running sessions and
-            // whether the app itself wrote this path (see NavDiag).
-            NavDiag.observe(navigationPath, currentTarget: currentStackSessionId)
-            // [T-nav-ghost-row-link] A stack deeper than one chat is unusual on
-            // iPhone (only the launch / share / notification paths append), so
-            // name every page: a ghost page under a new chat shows up here.
-            if navigationPath.count > 1 {
-                let ids = navigationPath.codable
-                    .flatMap { try? JSONEncoder().encode($0) }
-                    .map { String(decoding: $0, as: UTF8.self) } ?? "?"
-                shareLog.warning("[NavStack] depth=\(navigationPath.count) top=\(currentStackSessionId ?? "nil") path=\(ids)")
-            }
-            if navigationPath.isEmpty { CrashBreadcrumbs.setSlot("page", value: "home") }
-            // [T-ios-stacknav-transition-attributegraph-race] The SAME hosting-
-            // view teardown race the `selectedSessionId` observer above guards
-            // — but that observer only fires in the SPLIT (iPad / wide) layout.
-            // iPhone drives navigation through `navigationPath`, so the
-            // outgoing chat's vm was NEVER suspended for a push/pop, and the
-            // mitigation added for the 2026-06-01 build-48 crash simply did not
-            // exist on the compact path.
-            //
-            // Crash 2026-08-10 19:23 (Minis 1.12(1), iOS 26.5.2, iPhone18,1 —
-            // a STACK-layout device): EXC_BAD_ACCESS at 0xffffffff00000000 in
-            // AG::Subgraph::~Subgraph → NodeCache::~NodeCache, reached from
-            // `NavigationStackCoordinator.navigationController(_:willShow:)` →
-            // `ejectDeferred/sanitize` → `replaceRootViewWhenSafe` → a
-            // synchronous `ViewGraph.updateOutputs` inside the UIKit
-            // transition-completion callback. The device log shows exactly the
-            // documented precondition: the agent loop kept streaming straight
-            // through the transition and PAST the view's teardown —
-            //
-            //   19:23:26.731  chat slides offscreen (x=402…804, transition starts)
-            //   19:23:26.735  [TOOL:STREAMING] shell_execute …
-            //   19:23:27.138  [TOOL:STREAMING] …
-            //   19:23:27.213  AIChatView.onDisappear vm.isProcessing=true
-            //   19:23:27.349  [TOOL:STREAMING] …   (still mutating after teardown)
-            //
-            // so @Published deltas were feeding a subgraph while UIKit was
-            // invalidating it. Suspend the outgoing vm for the transition,
-            // exactly as the split path does, and resume on the same 0.4s
-            // delay so the session catches up when the user returns.
-            //
-            // The outgoing id is tracked separately (`previousStackSessionId`)
-            // rather than read from `currentStackSessionId` — see that
-            // property's doc-comment for why the latter is already the INCOMING
-            // id by the time this observer runs.
-            // The incoming id is `currentStackSessionId` only while the path is
-            // NON-empty; a pop to the session list leaves it momentarily stale
-            // (it is cleared further down in this same handler), so an empty
-            // path means "incoming = nothing" and the outgoing vm must still be
-            // suspended. Getting this wrong would skip the pop — which is the
-            // exact transition the crash log captured.
-            let incomingStackId: String? = navigationPath.isEmpty ? nil : currentStackSessionId
-            let outgoingStackId = previousStackSessionId
-            previousStackSessionId = incomingStackId
-            if let outgoingId = outgoingStackId, outgoingId != incomingStackId {
-                discardEmptyNewChatIfLeft(draftId: outgoingId, incomingId: incomingStackId)   // [INV-261108-02]
-            }
-            if let outgoingId = outgoingStackId,
-               outgoingId != incomingStackId,
-               let outgoingVm = ViewModelCache.shared.get(for: outgoingId) {
-                outgoingVm.setSuspendedForTransition(true)
-                // Unconditional resume on the same 0.4s delay the split path
-                // uses. `weak` so a deallocated vm simply drops it, and
-                // `setSuspendedForTransition` is guarded on an actual change,
-                // so overlapping transitions cannot leave the flag stuck.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak outgoingVm] in
-                    outgoingVm?.setSuspendedForTransition(false)
-                }
-            }
-            // [T-ios-search-focus-sticky] iPhone stack: pushing into a session
-            // (or new chat) with an empty search drops the sticky search bar.
-            // Only on push (path non-empty) — popping back must NOT clear an
-            // active search the user is returning to.
-            if !navigationPath.isEmpty {
-                dismissSearchIfEmptyOnNavigate()
-            }
-            if navigationPath.isEmpty {
-                currentStackSessionId = nil
-                AIChatViewModel.activeSessionId = nil
-                // [T-always-on-now] Back on the list: Screen Saver Now ends; the
-                // per-chat choices are kept ([T-keep-awake-sticky-off]).
-                AlwaysOnController.shared.chatSelectionChanged(to: nil)
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                // If a quick-action workflow asked us to ensure-home,
-                // we're there now — let it advance to pendingDispatch.
-                if case .ensuringHome = QuickActionWorkflow.shared.state {
-                    QuickActionWorkflow.shared.markHome()
-                }
-            }
-            // [T-ios-session-coldload-listsessions-block] Only refresh when
-            // popping back to home (path emptied) — that's when a preview that
-            // changed inside the session the user just left needs to show. On
-            // PUSH (entering a session, the cold-open hot path) this scan only
-            // head-of-line-blocked loadSession on the ChatStore actor. Delayed
-            // so it never races the incoming load's actor hops.
-            if navigationPath.isEmpty {
-                scheduleOutgoingPreviewRefresh()
-            }
-            fetchAlarmsIfNeeded()
-        }
+.onChange(of: navigationPath) { _ in
+    handleNavigationPathChanged()
+}
         .onChange(of: shareCoordinator.hasPendingShare) { hasPending in
             if hasPending {
                 let hadRecord = SharedContainerStore.loadPendingShare() != nil
@@ -1614,3 +1508,116 @@ struct ContentView: View {
     /// glass fragment, so the two morph instead of cross-fading (iOS 26+).
     @Namespace var fabGlassNamespace
 }
+
+
+    /// Extracted from the `navigationPath` observer: the inline closure was
+    /// too large for the iOS 15 type-checker.
+    private func handleNavigationPathChanged() {
+            // [PERF-261030-01] Remember the search field's focus on the way in.
+            noteSearchFocusForNavigation()
+            // [T-crash-breadcrumbs] Navigation depth; back at the root the
+            // current page is the home list (a chat page records its own).
+            CrashBreadcrumbs.record("nav", detail: "depth=\(navigationPath.count)")
+            // [T-home-list-perf-diag] iPhone push / pop marker.
+            HomeListPerf.nav("depth=\(navigationPath.count)")
+            // [T-nav-stack-diag] Every change, with the running sessions and
+            // whether the app itself wrote this path (see NavDiag).
+            NavDiag.observe(navigationPath, currentTarget: currentStackSessionId)
+            // [T-nav-ghost-row-link] A stack deeper than one chat is unusual on
+            // iPhone (only the launch / share / notification paths append), so
+            // name every page: a ghost page under a new chat shows up here.
+            if navigationPath.count > 1 {
+                let ids = navigationPath.codable
+                    .flatMap { try? JSONEncoder().encode($0) }
+                    .map { String(decoding: $0, as: UTF8.self) } ?? "?"
+                shareLog.warning("[NavStack] depth=\(navigationPath.count) top=\(currentStackSessionId ?? "nil") path=\(ids)")
+            }
+            if navigationPath.isEmpty { CrashBreadcrumbs.setSlot("page", value: "home") }
+            // [T-ios-stacknav-transition-attributegraph-race] The SAME hosting-
+            // view teardown race the `selectedSessionId` observer above guards
+            // — but that observer only fires in the SPLIT (iPad / wide) layout.
+            // iPhone drives navigation through `navigationPath`, so the
+            // outgoing chat's vm was NEVER suspended for a push/pop, and the
+            // mitigation added for the 2026-06-01 build-48 crash simply did not
+            // exist on the compact path.
+            //
+            // Crash 2026-08-10 19:23 (Minis 1.12(1), iOS 26.5.2, iPhone18,1 —
+            // a STACK-layout device): EXC_BAD_ACCESS at 0xffffffff00000000 in
+            // AG::Subgraph::~Subgraph → NodeCache::~NodeCache, reached from
+            // `NavigationStackCoordinator.navigationController(_:willShow:)` →
+            // `ejectDeferred/sanitize` → `replaceRootViewWhenSafe` → a
+            // synchronous `ViewGraph.updateOutputs` inside the UIKit
+            // transition-completion callback. The device log shows exactly the
+            // documented precondition: the agent loop kept streaming straight
+            // through the transition and PAST the view's teardown —
+            //
+            //   19:23:26.731  chat slides offscreen (x=402…804, transition starts)
+            //   19:23:26.735  [TOOL:STREAMING] shell_execute …
+            //   19:23:27.138  [TOOL:STREAMING] …
+            //   19:23:27.213  AIChatView.onDisappear vm.isProcessing=true
+            //   19:23:27.349  [TOOL:STREAMING] …   (still mutating after teardown)
+            //
+            // so @Published deltas were feeding a subgraph while UIKit was
+            // invalidating it. Suspend the outgoing vm for the transition,
+            // exactly as the split path does, and resume on the same 0.4s
+            // delay so the session catches up when the user returns.
+            //
+            // The outgoing id is tracked separately (`previousStackSessionId`)
+            // rather than read from `currentStackSessionId` — see that
+            // property's doc-comment for why the latter is already the INCOMING
+            // id by the time this observer runs.
+            // The incoming id is `currentStackSessionId` only while the path is
+            // NON-empty; a pop to the session list leaves it momentarily stale
+            // (it is cleared further down in this same handler), so an empty
+            // path means "incoming = nothing" and the outgoing vm must still be
+            // suspended. Getting this wrong would skip the pop — which is the
+            // exact transition the crash log captured.
+            let incomingStackId: String? = navigationPath.isEmpty ? nil : currentStackSessionId
+            let outgoingStackId = previousStackSessionId
+            previousStackSessionId = incomingStackId
+            if let outgoingId = outgoingStackId, outgoingId != incomingStackId {
+                discardEmptyNewChatIfLeft(draftId: outgoingId, incomingId: incomingStackId)   // [INV-261108-02]
+            }
+            if let outgoingId = outgoingStackId,
+               outgoingId != incomingStackId,
+               let outgoingVm = ViewModelCache.shared.get(for: outgoingId) {
+                outgoingVm.setSuspendedForTransition(true)
+                // Unconditional resume on the same 0.4s delay the split path
+                // uses. `weak` so a deallocated vm simply drops it, and
+                // `setSuspendedForTransition` is guarded on an actual change,
+                // so overlapping transitions cannot leave the flag stuck.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak outgoingVm] in
+                    outgoingVm?.setSuspendedForTransition(false)
+                }
+            }
+            // [T-ios-search-focus-sticky] iPhone stack: pushing into a session
+            // (or new chat) with an empty search drops the sticky search bar.
+            // Only on push (path non-empty) — popping back must NOT clear an
+            // active search the user is returning to.
+            if !navigationPath.isEmpty {
+                dismissSearchIfEmptyOnNavigate()
+            }
+            if navigationPath.isEmpty {
+                currentStackSessionId = nil
+                AIChatViewModel.activeSessionId = nil
+                // [T-always-on-now] Back on the list: Screen Saver Now ends; the
+                // per-chat choices are kept ([T-keep-awake-sticky-off]).
+                AlwaysOnController.shared.chatSelectionChanged(to: nil)
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                // If a quick-action workflow asked us to ensure-home,
+                // we're there now — let it advance to pendingDispatch.
+                if case .ensuringHome = QuickActionWorkflow.shared.state {
+                    QuickActionWorkflow.shared.markHome()
+                }
+            }
+            // [T-ios-session-coldload-listsessions-block] Only refresh when
+            // popping back to home (path emptied) — that's when a preview that
+            // changed inside the session the user just left needs to show. On
+            // PUSH (entering a session, the cold-open hot path) this scan only
+            // head-of-line-blocked loadSession on the ChatStore actor. Delayed
+            // so it never races the incoming load's actor hops.
+            if navigationPath.isEmpty {
+                scheduleOutgoingPreviewRefresh()
+            }
+            fetchAlarmsIfNeeded()
+    }

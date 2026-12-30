@@ -25,10 +25,10 @@ struct ProviderInstancesView: View {
         .navigationTitle("Providers")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !store.instances.isEmpty {
-                ToolbarItem(placement: .minisTopBarLeading) {
-                    EditButton()
-                }
+            // iOS 15: ToolbarContentBuilder.buildIf is 16+; EditButton is
+            // harmless on an empty list, so it is always included.
+            ToolbarItem(placement: .minisTopBarLeading) {
+                EditButton()
             }
             ToolbarItem(placement: .minisTopBarTrailing) {
                 Menu {
@@ -147,52 +147,9 @@ struct ProviderInstancesView: View {
     /// to solve the whole screen in one expression (iOS 15's solver timed out).
     private var providerList: some View {
         List {
-            // [T-mimo-shadow-voice] EVERY instance appears under its providerType
-            // section now (no voice-only exclusion) — a mixed vendor like MiMo
-            // shows its text models here AND a shadow voice row below ("dual
-            // visibility"). Pure-voice vendors (ElevenLabs etc.) still appear here
-            // too; they just have no usable text models, which is expected.
-            ForEach(ProviderType.allCases, id: \.self) { type in
-                let instancesOfType = store.instances.filter { $0.providerType == type }
-                if !instancesOfType.isEmpty {
-                    Section(type.displayName) {
-                        ForEach(instancesOfType) { instance in
-                            NavigationLink {
-                                ProviderInstanceDetailView(instanceId: instance.id)
-                            } label: {
-                                InstanceRow(instance: instance)
-                            }
-                            // [T-provider-group-swipe-actions] Swipe actions and
-                            // `.onMove` coexist without extra work: UIKit routes a
-                            // horizontal drag to the row's swipe actions and a
-                            // vertical one to the reorder engine, and in edit mode
-                            // the drag handles take over entirely. No custom
-                            // gesture is introduced here precisely so that
-                            // arbitration stays UIKit's.
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                // Destructive first = rightmost, the platform's
-                                // position for Delete. `allowsFullSwipe: false`
-                                // so a long swipe cannot delete a provider (and
-                                // its keys) without the confirmation below.
-                                Button(role: .destructive) {
-                                    pendingDeleteInstance = instance
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
-                                }
-                                Button {
-                                    editingInstanceId = instance.id
-                                } label: {
-                                    Label("Edit", systemImage: "pencil")
-                                }
-                                .tint(.blue)
-                            }
-                        }
-                        .onMove { source, destination in
-                            moveInstances(in: type, from: source, to: destination)
-                        }
-                    }
-                }
-            }
+            // [T-mimo-shadow-voice] Provider sections (extracted so the iOS 15
+            // type-checker does not solve the whole List in one expression).
+            providerSections
             // [T-mimo-shadow-voice] Voice Services = a read-only SHADOW view of any
             // instance that has audio-modality models, FOLDED by base URL so two
             // instances on the same host show one row (shares that instance's
@@ -247,125 +204,6 @@ struct ProviderInstancesView: View {
                 }
             }
         }
-        .navigationTitle("Providers")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if !store.instances.isEmpty {
-                ToolbarItem(placement: .minisTopBarLeading) {
-                    EditButton()
-                }
-            }
-            ToolbarItem(placement: .minisTopBarTrailing) {
-                Menu {
-                    Button {
-                        showAddProvider = true
-                    } label: {
-                        Label(AppLocalized("Add Provider"), systemImage: "plus")
-                    }
-                    Button {
-                        showImportFile = true
-                    } label: {
-                        Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
-                    }
-                    if #available(iOS 17.0, *), iCloudSyncEnabled {
-                        Divider()
-                        Button {
-                            Task { await forceSyncProviders() }
-                        } label: {
-                            Label(AppLocalized("Force iCloud Sync"),
-                                  systemImage: "arrow.triangle.2.circlepath.icloud")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                }
-            }
-        }
-        .sheet(isPresented: $showAddProvider) {
-            MinisNavStack {
-                AddProviderView()
-            }
-            .macSheetFrame()
-        }
-        .fileImporter(isPresented: $showImportFile, allowedContentTypes: [.json]) { result in
-            switch result {
-            case .success(let url):
-                guard url.startAccessingSecurityScopedResource() else {
-                    importMessage = AppLocalized("Cannot access the selected file.")
-                    showImportResult = true
-                    return
-                }
-                defer { url.stopAccessingSecurityScopedResource() }
-                guard let data = try? Data(contentsOf: url),
-                      let json = String(data: data, encoding: .utf8) else {
-                    importMessage = AppLocalized("Failed to read file.")
-                    showImportResult = true
-                    return
-                }
-                if let label = store.importInstanceJSON(json) {
-                    importMessage = AppLocalized("Imported provider \"\(label)\" successfully.")
-                } else {
-                    importMessage = AppLocalized("Invalid provider configuration file.")
-                }
-                showImportResult = true
-            case .failure:
-                break
-            }
-        }
-        // [T-provider-group-swipe-actions] Swipe-Edit lands on the very screen
-        // the row taps into, so there is one provider editor, not two.
-        //
-        // [T-swipe-edit-white-screen] The destination is built from the id
-        // captured at push time, NOT re-read from `editingInstanceId` inside
-        // the closure. The previous form guarded the destination with
-        // `if let id = editingInstanceId, store.instances.contains(id)`, which
-        // yielded NO content whenever that read came back empty during the
-        // swipe's retraction — pushing an opaque blank screen the user was
-        // stuck on. See SwipeEditDestination.swift for the full mechanism.
-        //
-        // The deleted-while-open case that guard was aiming at is handled by
-        // ProviderInstanceDetailView itself, which is reached the same way by
-        // the row tap and so must already tolerate a vanishing instance.
-        .swipeEditDestination(item: $editingInstanceId) { id in
-            ProviderInstanceDetailView(instanceId: id)
-        }
-        // Same wording and same call (`store.removeInstance`) as the Delete
-        // button inside ProviderInstanceDetailView — the swipe is a shortcut to
-        // the existing flow, not a second deletion path with its own semantics.
-        .alert(
-            AppLocalized("Delete Provider"),
-            isPresented: Binding(
-                get: { pendingDeleteInstance != nil },
-                set: { if !$0 { pendingDeleteInstance = nil } }
-            ),
-            presenting: pendingDeleteInstance
-        ) { instance in
-            Button("Delete", role: .destructive) {
-                store.removeInstance(instance.id)
-                pendingDeleteInstance = nil
-            }
-            Button("Cancel", role: .cancel) { pendingDeleteInstance = nil }
-        } message: { _ in
-            Text("This will remove the provider and all its model entries. API keys will be deleted from the Keychain.")
-        }
-        .alert(AppLocalized("Import"), isPresented: $showImportResult) {
-            Button("OK") {}
-        } message: {
-            if let msg = importMessage { Text(msg) }
-        }
-        .overlay(alignment: .top) {
-            if let msg = forceSyncToast {
-                Text(msg)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(Color.accentColor, in: Capsule())
-                    .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .animation(.spring(response: 0.3), value: forceSyncToast)
     }
 
     @available(iOS 17.0, *)
@@ -576,3 +414,49 @@ private extension ProviderConfigStore.ShadowVoiceProvider {
     /// the instance row's (`instanceId`) in the provider-type section.
     var voiceRowID: String { "voice:" + instanceId }
 }
+
+
+    @ViewBuilder
+    private var providerSections: some View {
+                ForEach(ProviderType.allCases, id: \.self) { type in
+                    let instancesOfType = store.instances.filter { $0.providerType == type }
+                    if !instancesOfType.isEmpty {
+                        Section(type.displayName) {
+                            ForEach(instancesOfType) { instance in
+                                NavigationLink {
+                                    ProviderInstanceDetailView(instanceId: instance.id)
+                                } label: {
+                                    InstanceRow(instance: instance)
+                                }
+                                // [T-provider-group-swipe-actions] Swipe actions and
+                                // `.onMove` coexist without extra work: UIKit routes a
+                                // horizontal drag to the row's swipe actions and a
+                                // vertical one to the reorder engine, and in edit mode
+                                // the drag handles take over entirely. No custom
+                                // gesture is introduced here precisely so that
+                                // arbitration stays UIKit's.
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    // Destructive first = rightmost, the platform's
+                                    // position for Delete. `allowsFullSwipe: false`
+                                    // so a long swipe cannot delete a provider (and
+                                    // its keys) without the confirmation below.
+                                    Button(role: .destructive) {
+                                        pendingDeleteInstance = instance
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
+                                    Button {
+                                        editingInstanceId = instance.id
+                                    } label: {
+                                        Label("Edit", systemImage: "pencil")
+                                    }
+                                    .tint(.blue)
+                                }
+                            }
+                            .onMove { source, destination in
+                                moveInstances(in: type, from: source, to: destination)
+                            }
+                        }
+                    }
+                }
+    }
