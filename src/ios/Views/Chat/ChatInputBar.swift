@@ -182,30 +182,50 @@ struct InputAttachmentGridView: View {
     @State private var previewTarget: AttachmentPreviewTarget?
 
     var body: some View {
-        FlowLayout(hSpacing: 8, vSpacing: 8) {
-            ForEach(attachments) { attachment in
-                AttachmentChip(attachment: attachment, onRemove: {
-                    onRemove(attachment)
-                }, onPreview: {
-                    previewTarget = AttachmentPreviewTarget(id: attachment.id)
-                })
-                .opacity(draggingID == attachment.id ? 0.4 : 1)
-                .onDrag {
-                    draggingID = attachment.id
-                    return NSItemProvider(object: attachment.id.uuidString as NSString)
+        Group {
+            if #available(iOS 16.0, *) {
+                FlowLayout(hSpacing: 8, vSpacing: 8) {
+                    attachmentChips
                 }
-                .onDrop(of: [.text], delegate: AttachmentDropDelegate(
-                    targetID: attachment.id,
-                    draggingID: $draggingID,
-                    onMove: onMove
-                ))
-            }
-            ForEach(0..<loadingVideoCount, id: \.self) { _ in
-                VideoLoadingChip()
+            } else {
+                fallbackAttachmentList
             }
         }
+    }
+
+    @ViewBuilder
+    private var attachmentChips: some View {
+        ForEach(attachments) { attachment in
+            AttachmentChip(attachment: attachment, onRemove: {
+                onRemove(attachment)
+            }, onPreview: {
+                previewTarget = AttachmentPreviewTarget(id: attachment.id)
+            })
+            .opacity(draggingID == attachment.id ? 0.4 : 1)
+            .onDrag {
+                draggingID = attachment.id
+                return NSItemProvider(object: attachment.id.uuidString as NSString)
+            }
+            .onDrop(of: [.text], delegate: AttachmentDropDelegate(
+                targetID: attachment.id,
+                draggingID: $draggingID,
+                onMove: onMove
+            ))
+        }
+        ForEach(0..<loadingVideoCount, id: \.self) { _ in
+            VideoLoadingChip()
+        }
+    }
+
+    /// iOS 15 fallback for the flow layout: a plain vertical stack keeps the
+    /// attachment chips accessible (no wrapping/flow behaviour).
+    private var fallbackAttachmentList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            attachmentChips
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
-        .padding(.top, 6)  // room for × button overhang (offset y: -4)
+        .padding(.top, 6)
         .sheet(item: $previewTarget) { target in
             AttachmentPreviewSheet(
                 attachments: attachments.filter { $0.loadState == .ready },
@@ -672,6 +692,10 @@ private struct AttachmentPreviewView: UIViewControllerRepresentable {
 
 // MARK: - Video File Transferable (for PhotosPicker video export)
 
+// iOS 15: the Transferable protocol is iOS 16+. This type is only referenced
+// from inside an #available(iOS 16) branch (AIChatView video export); on
+// iOS 15 the legacy photo picker copies the file to a temp URL directly.
+@available(iOS 16.0, *)
 struct VideoFileTransferable: Transferable {
     let url: URL
 
@@ -805,23 +829,37 @@ struct UserAttachmentList: View {
     }
 
     var body: some View {
-        FlowLayout(hSpacing: UserAttachmentTileMetrics.gap, vSpacing: UserAttachmentTileMetrics.gap, alignment: .trailing) {
-            ForEach(attachments) { meta in
-                if meta.isImage {
-                    AsyncImageTile(meta: meta, tileSize: tileSize) {
-                        openGallery(startingAt: meta)
-                    }
-                } else if meta.isVideo {
-                    AsyncVideoTile(meta: meta, tileSize: tileSize)
-                } else if meta.pastedId != nil {
-                    pastedTile(meta)
-                } else {
-                    fileTile(meta, searchKey: searchMessageId.flatMap { mid in
-                        attachments.firstIndex(where: { $0.id == meta.id }).map {
-                            ChatSearchUnitKey(messageId: mid, blockId: nil, field: .attachmentName($0))
-                        }
-                    })
+        Group {
+            if #available(iOS 16.0, *) {
+                FlowLayout(hSpacing: UserAttachmentTileMetrics.gap, vSpacing: UserAttachmentTileMetrics.gap, alignment: .trailing) {
+                    userAttachmentTiles
                 }
+            } else {
+                VStack(alignment: .trailing, spacing: UserAttachmentTileMetrics.gap) {
+                    userAttachmentTiles
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var userAttachmentTiles: some View {
+        ForEach(attachments) { meta in
+            if meta.isImage {
+                AsyncImageTile(meta: meta, tileSize: tileSize) {
+                    openGallery(startingAt: meta)
+                }
+            } else if meta.isVideo {
+                AsyncVideoTile(meta: meta, tileSize: tileSize)
+            } else if meta.pastedId != nil {
+                pastedTile(meta)
+            } else {
+                fileTile(meta, searchKey: searchMessageId.flatMap { mid in
+                    attachments.firstIndex(where: { $0.id == meta.id }).map {
+                        ChatSearchUnitKey(messageId: mid, blockId: nil, field: .attachmentName($0))
+                    }
+                })
             }
         }
     }
@@ -991,17 +1029,31 @@ struct QueuedAttachmentPreview: View {
     private let tileSize: CGFloat = UserAttachmentTileMetrics.tile
 
     var body: some View {
-        FlowLayout(hSpacing: UserAttachmentTileMetrics.gap, vSpacing: UserAttachmentTileMetrics.gap, alignment: .trailing) {
-            ForEach(attachments) { attachment in
-                switch attachment.kind {
-                case .image:
-                    AsyncCacheURLImageTile(cacheURL: attachment.cacheURL, tileSize: tileSize)
-                        .opacity(0.7)
-                case .video:
-                    placeholderTile(icon: "film", fileName: attachment.fileName)
-                case .document:
-                    placeholderTile(icon: "doc.fill", fileName: attachment.fileName)
+        Group {
+            if #available(iOS 16.0, *) {
+                FlowLayout(hSpacing: UserAttachmentTileMetrics.gap, vSpacing: UserAttachmentTileMetrics.gap, alignment: .trailing) {
+                    queuedAttachmentTiles
                 }
+            } else {
+                VStack(alignment: .trailing, spacing: UserAttachmentTileMetrics.gap) {
+                    queuedAttachmentTiles
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var queuedAttachmentTiles: some View {
+        ForEach(attachments) { attachment in
+            switch attachment.kind {
+            case .image:
+                AsyncCacheURLImageTile(cacheURL: attachment.cacheURL, tileSize: tileSize)
+                    .opacity(0.7)
+            case .video:
+                placeholderTile(icon: "film", fileName: attachment.fileName)
+            case .document:
+                placeholderTile(icon: "doc.fill", fileName: attachment.fileName)
             }
         }
     }

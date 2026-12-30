@@ -278,8 +278,23 @@ struct SubAgentStatChips: View {
     let budgetMinutes: Int?
 
     var body: some View {
-        ChipFlow(spacing: 6) {
-            if digest.total > 0 {
+        Group {
+            if #available(iOS 16.0, *) {
+                ChipFlow(spacing: 6) {
+                    statChips
+                }
+            } else {
+                // iOS 15: no custom layout; chips stack vertically.
+                VStack(alignment: .leading, spacing: 6) {
+                    statChips
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statChips: some View {
+        if digest.total > 0 {
                 chip("wrench.and.screwdriver",
                      String(format: AppLocalized("%lld tool calls"), digest.total))
             }
@@ -310,7 +325,6 @@ struct SubAgentStatChips: View {
             } else if let budgetMinutes {
                 chip("timer", String(format: AppLocalized("%lldm budget"), budgetMinutes))
             }
-        }
     }
 
     private func chip(_ symbol: String, _ text: String, tint: Color? = nil, label: String? = nil) -> some View {
@@ -435,18 +449,15 @@ struct SubAgentToolTimelineCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 let split = digest.byTool
                 if split.count > 1 {
-                    ChipFlow(spacing: 6) {
-                        ForEach(Array(split.enumerated()), id: \.offset) { _, entry in
-                            HStack(spacing: 4) {
-                                Image(systemName: HelperAccent.symbol(forTool: entry.tool))
-                                    .font(.system(size: 9, weight: .semibold))
-                                Text("\(HelperAccent.displayName(forTool: entry.tool)) ×\(entry.count)")
-                                    .font(.system(size: 10, weight: .medium))
-                                    .lineLimit(1)
+                    Group {
+                        if #available(iOS 16.0, *) {
+                            ChipFlow(spacing: 6) {
+                                toolSplitChips
                             }
-                            .foregroundStyle(Color(UIColor.secondaryLabel))
-                            .padding(.horizontal, 7).padding(.vertical, 3)
-                            .background(Capsule().stroke(Color(UIColor.separator), lineWidth: 0.5))
+                        } else {
+                            VStack(alignment: .leading, spacing: 6) {
+                                toolSplitChips
+                            }
                         }
                     }
                 }
@@ -456,6 +467,22 @@ struct SubAgentToolTimelineCard: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var toolSplitChips: some View {
+        ForEach(Array(digest.byTool.enumerated()), id: \.offset) { _, entry in
+            HStack(spacing: 4) {
+                Image(systemName: HelperAccent.symbol(forTool: entry.tool))
+                    .font(.system(size: 9, weight: .semibold))
+                Text("\(HelperAccent.displayName(forTool: entry.tool)) ×\(entry.count)")
+                    .font(.system(size: 10, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color(UIColor.secondaryLabel))
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(Capsule().stroke(Color(UIColor.separator), lineWidth: 0.5))
         }
     }
 

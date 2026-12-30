@@ -757,6 +757,9 @@ struct MinisApp: App {
 
     // MARK: - FileProvider
 
+    // iOS 16+: NSFileProviderDomain identifier. Only valid on iOS 16+; the
+    // register/signal functions guard on availability before touching it.
+    @available(iOS 16.0, *)
     private static let fileProviderDomain = NSFileProviderDomain(
         identifier: NSFileProviderDomainIdentifier("com.openminis.app.files"),
         displayName: "Minis"
@@ -820,7 +823,14 @@ struct MinisApp: App {
         lifecycleLog.info("[FPSyncTrace] app-updated old=\(previous ?? "none") new=\(current) mac=\(onMac)")
     }
 
+    // iOS 16+: NSFileProviderDomain is an iOS 16+ type (no equivalent on 15).
+    // The FileProvider extension target deploys at 16.0 anyway, so on iOS 15
+    // there is nothing to register — skip the whole flow.
     private static func registerFileProviderDomain() {
+        guard #available(iOS 16.0, *) else {
+            lifecycleLog.info("[FileProvider] iOS 15 — skipping domain registration (extension deploys at 16.0)")
+            return
+        }
         logAppUpdateMarkerForFPTrace()
 
         // [T-ios-fp-mac-bootcrash] Circuit breaker, NOT a blanket disable.
@@ -1035,6 +1045,7 @@ struct MinisApp: App {
     }
 
     private static func signalFileProvider() {
+        guard #available(iOS 16.0, *) else { return }
         NSFileProviderManager(for: fileProviderDomain)?.signalEnumerator(for: .rootContainer) { error in
             if let error {
                 lifecycleLog.warning("[FileProvider] signal failed: \(error.localizedDescription)")

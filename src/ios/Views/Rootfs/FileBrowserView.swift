@@ -2035,20 +2035,31 @@ struct PathBreadcrumbBar: View {
         .background(Color(UIColor.secondarySystemBackground))
     }
 
+    /// [T-path-capsule-long-name] A horizontal ScrollView proposes no
+    /// width, so `.frame(maxWidth:)` never reached the Text: a long
+    /// name (a session's UUID folder, a long mount name) drew at full
+    /// width and spilled over its neighbours. CappedWidth gives the
+    /// Text a real width, so the middle truncation happens.
+    @ViewBuilder
+    private func componentLabel(_ index: Int, current: Bool) -> some View {
+        Text(components[index])
+            .font(.subheadline.weight(current ? .semibold : .regular))
+            .lineLimit(1)
+            .truncationMode(.middle)
+    }
+
     /// A path component's capsule; the current folder is tinted and inert.
     private func componentCapsule(_ index: Int) -> some View {
         let current = Self.isCurrent(index, count: components.count)
         return Button { onTap(index) } label: {
-            // [T-path-capsule-long-name] A horizontal ScrollView proposes no
-            // width, so `.frame(maxWidth:)` never reached the Text: a long
-            // name (a session's UUID folder, a long mount name) drew at full
-            // width and spilled over its neighbours. CappedWidth gives the
-            // Text a real width, so the middle truncation happens.
-            CappedWidth(maxWidth: Self.maxComponentWidth - 20) {
-                Text(components[index])
-                    .font(.subheadline.weight(current ? .semibold : .regular))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+            Group {
+                if #available(iOS 16.0, *) {
+                    CappedWidth(maxWidth: Self.maxComponentWidth - 20) {
+                        componentLabel(index, current: current)
+                    }
+                } else {
+                    componentLabel(index, current: current)
+                }
             }
             .foregroundStyle(current ? Color.primary : Color.accentColor)
             .padding(.horizontal, 10)

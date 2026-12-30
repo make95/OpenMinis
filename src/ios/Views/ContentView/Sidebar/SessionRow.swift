@@ -407,6 +407,21 @@ struct SessionRow: View, Equatable {
         return !(UnreadPartition.mode == .recent && isActive)
     }
 
+    /// Unread source tag + last-message snippet; extracted so the custom
+    /// layout (iOS 16) and the plain stack fallback (iOS 15) share it.
+    @ViewBuilder
+    private var unreadTagAndLastMessage: some View {
+        if let unreadSource, let label = UnreadSourceLabel(source: unreadSource) {
+            label
+        }
+        highlightedText(
+            session.lastMessage ?? "No messages yet",
+            font: .system(size: fontSettings.scaledApp(14)),
+            color: Color(UIColor.secondaryLabel)
+        )
+        .lineLimit(1)
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             // Provider icon with optional spinning/suspended ring
@@ -516,16 +531,18 @@ struct SessionRow: View, Equatable {
                     // before the last message, the two sharing the line, so
                     // the title above keeps the whole first line. (The
                     // section is off while searching: no tag by a snippet.)
-                    TitleTagLayout(spacing: 6, minWidths: [UnreadSourceLabel.minWidth, fontSettings.scaledApp(14) * 3]) {
-                        if let unreadSource, let label = UnreadSourceLabel(source: unreadSource) {
-                            label
+                    Group {
+                        if #available(iOS 16.0, *) {
+                            TitleTagLayout(spacing: 6, minWidths: [UnreadSourceLabel.minWidth, fontSettings.scaledApp(14) * 3]) {
+                                unreadTagAndLastMessage
+                            }
+                        } else {
+                            // iOS 15: no custom layout; tag + message stack
+                            // vertically instead of sharing one line.
+                            VStack(alignment: .leading, spacing: 6) {
+                                unreadTagAndLastMessage
+                            }
                         }
-                        highlightedText(
-                            session.lastMessage ?? "No messages yet",
-                            font: .system(size: fontSettings.scaledApp(14)),
-                            color: Color(UIColor.secondaryLabel)
-                        )
-                        .lineLimit(1)
                     }
                 }
             }

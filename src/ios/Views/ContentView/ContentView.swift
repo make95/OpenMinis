@@ -524,7 +524,7 @@ struct ContentView: View {
     /// Whether the current window is wide enough for two-column layout.
     @State var isWideLayout = false
     /// Navigation path for stack (compact) layout.
-    @State var navigationPath = []
+    @State var navigationPath: [String] = []
     /// Tracks the session ID currently visible on the compact navigation stack.
     @State var currentStackSessionId: String?
     /// [T-ios-stacknav-transition-attributegraph-race] Compact-layout analogue
@@ -630,6 +630,14 @@ struct ContentView: View {
     static let pendingBackgroundNavigationTTL: TimeInterval = 90
 
     var body: some View {
+        // Split into three computed properties so the iOS 15 type-checker
+        // does not have to solve the whole 900-line view expression at once.
+        rootContent
+            .sheetChain
+            .lifecycleChain
+    }
+
+    private var rootContent: some View {
         GeometryReader { geo in
             // [FIX-261107-20] Rotating an iPhone Plus / Pro Max flips the size
             // class, which swaps the split view for the stack. That rebuilds
@@ -926,6 +934,9 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .dismissAllImmersivePresentations)) { _ in
             if activeToolSheet != nil { activeToolSheet = nil }
         }
+    }
+
+    private var sheetChain: some View {
         .sheet(item: $sessionToDelete) { session in
             DeleteConfirmSheet(info: $singleDeleteInfo, isLoading: false) {
                 print("[DELETE] onDelete called for session: \(session.id)")
@@ -1077,6 +1088,9 @@ struct ContentView: View {
                 .animation(.easeInOut(duration: 0.2), value: isExporting)
             }
         }
+    }
+
+    private var lifecycleChain: some View {
         .task {
             // [T-p1-delegate-task] Hidden child sessions never reach the
             // sidebar; they are entered from their parent's helper block.
