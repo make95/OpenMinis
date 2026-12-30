@@ -869,7 +869,6 @@ struct FileItemRow<Actions: View>: View {
                     Menu { actions() } label: {
                         roundButtonLabel("ellipsis")
                     }
-                    .menuStyle(.button)
                     .buttonStyle(.borderless)
                     .accessibilityLabel(AppLocalized("More"))
 
@@ -2094,7 +2093,6 @@ struct PathBreadcrumbBar: View {
                 .frame(minWidth: Self.minHitSize, minHeight: Self.minHitSize)
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button)
         .buttonStyle(.plain)
         .accessibilityLabel(AppLocalized("More"))
     }
@@ -2112,6 +2110,7 @@ struct PathBreadcrumbBar: View {
 /// Lays its one child out at its natural width, but never wider than
 /// `maxWidth` - also where the parent proposes no width at all (a horizontal
 /// ScrollView), which `.frame(maxWidth:)` cannot do. [T-path-capsule-long-name]
+@available(iOS 16.0, *)
 struct CappedWidth: Layout {
     let maxWidth: CGFloat
 

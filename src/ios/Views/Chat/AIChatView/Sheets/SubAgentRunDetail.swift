@@ -332,6 +332,7 @@ struct SubAgentStatChips: View {
 }
 
 /// Leading-aligned wrapping row.
+@available(iOS 16.0, *)
 private struct ChipFlow: Layout {
     var spacing: CGFloat = 6
 

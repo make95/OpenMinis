@@ -847,6 +847,15 @@ extension View {
             self.contextMenu(menuItems: menuItems)
         }
     }
+
+    /// Single-closure variant (menu items only, no custom preview). Lets call
+    /// sites that provide only menu items use the same `.minisContextMenu` name.
+    @ViewBuilder
+    func minisContextMenu<MenuItems: View>(
+        @ViewBuilder menuItems: () -> MenuItems
+    ) -> some View {
+        self.contextMenu(menuItems: menuItems)
+    }
 }
 
 // MARK: - 19. UIHostingConfiguration（iOS 16）

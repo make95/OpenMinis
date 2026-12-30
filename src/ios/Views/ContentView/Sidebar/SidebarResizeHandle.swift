@@ -212,9 +212,8 @@ struct SplitColumnsProbe: UIViewRepresentable {
         uiView.reportSoon()
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: ProbeView, context: Context) -> CGSize? {
-        .zero
-    }
+    // iOS 15: sizeThatFits(_:ProposedViewSize:...) uses an iOS 16+ type and is
+    // not a UIViewRepresentable requirement; omitted on this deployment target.
 }
 
 /// [UI-261029-01] Whether the list is a drawer open over the chat, for the

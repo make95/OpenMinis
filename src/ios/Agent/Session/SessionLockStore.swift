@@ -23,6 +23,7 @@
 import Foundation
 import Combine
 import LocalAuthentication
+import SwiftUI
 
 /// UserDefaults keys for the Face ID protection feature. Centralized so
 /// settings UI and SessionLockStore stay in sync.
@@ -45,6 +46,12 @@ struct SessionLockIdleOption: Identifiable, Equatable {
     let labelKey: LocalizedStringKey
 
     var id: Int { seconds }
+
+    // iOS 15: compare by the unique seconds id so Equatable does not depend on
+    // LocalizedStringKey's own conformance.
+    static func == (lhs: SessionLockIdleOption, rhs: SessionLockIdleOption) -> Bool {
+        lhs.seconds == rhs.seconds
+    }
 
     static let allOptions: [SessionLockIdleOption] = [
         // -1 is the sentinel for "lock the moment the app backgrounds /

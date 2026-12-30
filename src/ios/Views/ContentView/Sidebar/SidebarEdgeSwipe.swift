@@ -294,9 +294,8 @@ struct SidebarEdgeSwipe: UIViewRepresentable {
         coordinator.uninstall()
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: AnchorView, context: Context) -> CGSize? {
-        .zero
-    }
+    // iOS 15: sizeThatFits(_:ProposedViewSize:...) uses an iOS 16+ type and is
+    // not a UIViewRepresentable requirement; omitted on this deployment target.
 }
 
 /// [FEAT-261025-04] Marks a view's area as one the body drag that shows the

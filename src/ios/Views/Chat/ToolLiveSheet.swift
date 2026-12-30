@@ -865,7 +865,7 @@ extension FloatingToolBar {
                 // because that view renders itself again for a sub agent's
                 // inner tool and the menus would nest.
                 .minisContextMenuPreviewShape(RoundedRectangle(cornerRadius: 8))
-                .contextMenu {
+                .minisContextMenu {
                     // [UI-261025-08] Move to the other side - the same switch
                     // as the drag. Worded and drawn by the physical side it
                     // lands on (the label is computed from the layout
@@ -1704,7 +1704,7 @@ struct ToolLiveSheet: View {
                     .overlay(RoundedRectangle(cornerRadius: 10)
                         .stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
                     .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
-                    .contextMenu {
+                    .minisContextMenu {
                         Button { UIPasteboard.general.image = image } label: {
                             Label("Copy Image", systemImage: "doc.on.doc")
                         }
@@ -2783,7 +2783,7 @@ struct ToolLiveSheet: View {
                             .overlay(RoundedRectangle(cornerRadius: 10)
                                 .stroke(Color(UIColor.separator).opacity(0.5), lineWidth: 0.5))
                             .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
-                            .contextMenu {
+                            .minisContextMenu {
                                 Button { UIPasteboard.general.image = img } label: {
                                     Label("Copy Image", systemImage: "doc.on.doc")
                                 }
@@ -3509,7 +3509,7 @@ private struct ToolStatusBar: View {
             // them would fire on the same hold. The preview is an opaque card
             // because the bar's glass does not survive the lift snapshot.
             .contentShape(Rectangle())
-            .contextMenu {
+            .minisContextMenu {
                 Toggle(isOn: FloatingToolBar.toolPreviewBinding) {
                     Label(AppLocalized("Tool Preview Window"), systemImage: "rectangle.inset.topleft.filled")
                 }

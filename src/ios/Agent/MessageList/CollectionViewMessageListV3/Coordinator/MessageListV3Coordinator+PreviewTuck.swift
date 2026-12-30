@@ -311,10 +311,16 @@ private struct ToolCapsuleWidthCapModifier: ViewModifier {
         }
 
         func body(content: Content) -> some View {
-            CappedWidthLayout(maxWidth: maxWidth) { content }
-                .minisOnGeometryChange(for: CGRect.self) { proxy in
-                    proxy.frame(in: .global)
-                } action: { frame = $0 }
+            Group {
+                if #available(iOS 16.0, *) {
+                    CappedWidthLayout(maxWidth: maxWidth) { content }
+                } else {
+                    content
+                }
+            }
+            .minisOnGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .global)
+            } action: { frame = $0 }
         }
     }
 }
@@ -322,6 +328,7 @@ private struct ToolCapsuleWidthCapModifier: ViewModifier {
 /// Proposes at most `maxWidth` to its one subview and takes the subview's
 /// size, so a capsule that fits keeps hugging its content (a `frame(maxWidth:)`
 /// would stretch it to the cap).
+@available(iOS 16.0, *)
 private struct CappedWidthLayout: Layout {
     var maxWidth: CGFloat?
 

@@ -1620,12 +1620,8 @@ enum VoiceLanguages {
         }
         // language+region (drops script), e.g. zh-Hans-CN -> zh-CN.
         if let lang = loc.languageCode {
-            if let region = loc.region {
-                let target = "\(lang)-\(region)"
-                if let hit = supported.first(where: { $0.caseInsensitiveCompare(target) == .orderedSame }) {
-                    return hit
-                }
-            }
+            // iOS 15: Locale.region (Locale.Region) is iOS 16+ and absent from
+            // this SDK; the language-only prefix match below covers the cases.
             // language-only prefix, e.g. "en" -> first "en-*".
             if let hit = supported.first(where: { $0.lowercased().hasPrefix(lang.lowercased() + "-") || $0.caseInsensitiveCompare(lang) == .orderedSame }) {
                 return hit

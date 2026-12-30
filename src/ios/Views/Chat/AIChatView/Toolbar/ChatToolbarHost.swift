@@ -256,32 +256,11 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
     }
 }
 
-/// [FIX-261030-15] The fallback "..." while the bar-item installer's own item
-/// is in place: kept in the toolbar (so taking it out and putting it back does
-/// not depend on the installer), but zero size, disabled, hidden from
-/// VoiceOver, and on iOS 26 without the glass capsule that would otherwise
-/// draw an empty slot.
-struct ChatCollapsedTrailingItem<Content: View>: ToolbarContent {
-    let content: () -> Content
-
-    var body: some ToolbarContent {
-        if #available(iOS 26.0, *) {
-            ToolbarItem(placement: .minisTopBarTrailing) { collapsed }
-                .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .minisTopBarTrailing) { collapsed }
-        }
-    }
-
-    private var collapsed: some View {
-        content()
-            .frame(width: 0, height: 0)
-            .opacity(0)
-            .disabled(true)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
+// [FIX-261030-15] ChatCollapsedTrailingItem was removed for the iOS 15 port:
+// its `if #available(iOS 26)` ToolbarContent body needs buildEither, which is
+// iOS 16+. The collapsed trailing item is now declared inline in
+// ChatToolbarHost's toolbar (the conditional lives inside the item's
+// ViewBuilder), so this type is unused.
 
 /// [T-ios-navbar-uikit-menu] UIKit-owned replacement for ChatTrailingMenu.
 ///

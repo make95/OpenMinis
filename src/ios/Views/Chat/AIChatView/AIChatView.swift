@@ -1025,7 +1025,7 @@ struct AIChatView: View {
         // nothing gets its bar hidden on a presentation event and never shown
         // again - the trap HelperSheet's transcript page pins the same way
         // (T-agent-transcript-navbar-lost). A pushed chat shows it anyway.
-        .toolbar(.visible, for: .navigationBar)
+        .minisNavBarAlwaysVisible()
         // [T-ios-navbar-toolbar-host] The ENTIRE toolbar now lives inside an
         // equatable-gated host child. Root cause of the mid-streaming "..."
         // menu refresh (4th attempt, this one from instrumentation): with

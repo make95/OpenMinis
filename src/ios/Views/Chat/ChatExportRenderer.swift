@@ -418,11 +418,9 @@ private struct ExportLabel: UIViewRepresentable {
         label.numberOfLines = lines
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
-        let width = proposal.width ?? .greatestFiniteMagnitude
-        let size = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        return CGSize(width: min(ceil(size.width), width), height: ceil(size.height))
-    }
+    // iOS 15: the intrinsic-size hook
+    // (sizeThatFits(_:ProposedViewSize:...)) uses an iOS 16+ type and is not a
+    // UIViewRepresentable requirement; omitted on this deployment target.
 }
 
 // MARK: - Renderer
