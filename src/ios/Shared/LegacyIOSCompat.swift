@@ -1317,7 +1317,7 @@ struct MinisViewThatFits<First: View, Second: View>: View {
     private let first: () -> First
     private let second: () -> Second
 
-    init(@ViewBuilder first: () -> First, @ViewBuilder second: () -> Second) {
+    init(@ViewBuilder first: @escaping () -> First, @ViewBuilder second: @escaping () -> Second) {
         self.first = first
         self.second = second
     }
