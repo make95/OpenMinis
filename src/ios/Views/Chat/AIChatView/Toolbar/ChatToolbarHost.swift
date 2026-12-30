@@ -233,11 +233,23 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
             .allowsHitTesting(false)
             .toolbar {
                 ToolbarItem(placement: .principal) { title() }
-                if showsTrailing {
-                    if trailingCollapsed {
-                        ChatCollapsedTrailingItem(content: trailing)
-                    } else {
-                        ToolbarItem(placement: .minisTopBarTrailing) { trailing() }
+                // iOS 15: ToolbarContentBuilder has no buildIf/buildEither, so
+                // the conditional trailing item lives inside the item's
+                // ViewBuilder content instead of at the ToolbarContent level.
+                ToolbarItem(placement: .minisTopBarTrailing) {
+                    Group {
+                        if showsTrailing {
+                            if trailingCollapsed {
+                                trailing()
+                                    .frame(width: 0, height: 0)
+                                    .opacity(0)
+                                    .disabled(true)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            } else {
+                                trailing()
+                            }
+                        }
                     }
                 }
             }
@@ -662,13 +674,9 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         return button
     }
 
-    /// Report the button's intrinsic size so the toolbar proposes an
-    /// icon-sized footprint and the system wraps it in the same round glass
-    /// as a plain toolbar icon (a representable otherwise accepts the full
-    /// proposed width -> stretched capsule, the 2026-07-17 regression).
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIButton, context: Context) -> CGSize? {
-        uiView.intrinsicContentSize
-    }
+    // iOS 15: the intrinsic-size hook
+    // (sizeThatFits(_:ProposedViewSize:...)) uses an iOS 16+ type and is not a
+    // UIViewRepresentable requirement; omitted on this deployment target.
 
     func updateUIView(_ button: UIButton, context: Context) {
         // Closures capture view state -- refresh them every pass so actions
@@ -1054,7 +1062,8 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
             // iPhone Duo's outer screen with the toolbar in its side strip);
             // and the page's main menu stays in the bar before anything else.
             item.title = AppLocalized("More options")
-            if #available(iOS 27.0, *) { item.visibilityPriority = .high }
+            // iOS 15: UIBarButtonItem.visibilityPriority is an iOS 27 API and
+            // is absent from this SDK; the bar keeps its default ordering.
             item.menu = ChatTrailingMenuButton.buildMenu(key: menu.key, coordinator: inner)
             inner.lastKey = menu.key
 
@@ -1077,11 +1086,8 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
             }
             // When the column runs out of room, Share goes to the system
             // overflow first, then Search; "..." stays in the bar above both.
-            if #available(iOS 27.0, *) {
-                searchItem.visibilityPriority = .high
-                shareItem.visibilityPriority = .standard
-                item.visibilityPriority = UIBarButtonItemVisibilityPriority(higherThan: .high)
-            }
+            // iOS 15: visibility priorities (UIBarButtonItemVisibilityPriority)
+            // are iOS 27 and absent from this SDK; ordering stays default.
         }
 
         /// [UI-261025-01] The items this installer owns, outermost first: on a
@@ -1095,17 +1101,11 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
         /// Reads the vertical-bar trait from `view` and, when it changed,
         /// rebuilds the menu (with or without the two actions) and the bar.
         func refreshVerticalBar(from view: UIView) {
-            var vertical = false
-            if #available(iOS 27.1, *) {
-                vertical = view.traitCollection.verticalBarEdge != .unspecified
-            }
-            guard vertical != usesVerticalBar else { return }
-            usesVerticalBar = vertical
-            installGate.reset()
-            item.menu = ChatTrailingMenuButton.buildMenu(
-                key: inner.parent.key, coordinator: inner, omitBarItems: vertical)
-            ChatNavMenuBarItem.logger.info("[NavMenu] vertical bar=\(vertical): search/share \(vertical ? "in the bar" : "in the menu")")
-            ensureInstalled(reason: "verticalBar")
+            // iOS 15: vertical-bar detection (UITraitCollection.verticalBarEdge)
+            // is an iOS 27.1 API absent from this SDK, and iPhone Duo does not
+            // exist on iOS 15 — there is never a vertical bar, so this is a
+            // no-op and usesVerticalBar stays false (search/share stay in the
+            // "..." menu, the normal horizontal-bar layout).
         }
 
         /// The controller whose navigationItem the bar shows for this page:
@@ -1159,9 +1159,10 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
                 // not end it: when the bar read back differently, each write
                 // re-entered here until the stack ran out.
                 let install: () -> Void = { [weak self] in self?.ensureInstalled(reason: "kvo") }
+                // iOS 15: UINavigationItem.trailingItemGroups is iOS 16+ and
+                // absent here; rightBarButtonItems observation is enough.
                 observations = [
                     target.observe(\.rightBarButtonItems, options: [.new]) { _, _ in install() },
-                    target.observe(\.trailingItemGroups, options: [.new]) { _, _ in install() },
                 ]
                 ChatNavMenuBarItem.logger.info("[NavMenu] attach host=\(type(of: vc))")
             }
@@ -1318,20 +1319,14 @@ struct ChatNavMenuBarItemInstaller: UIViewRepresentable {
         view.isUserInteractionEnabled = false
         let coordinator = context.coordinator
         view.onWindowChange = { [weak coordinator] anchor in coordinator?.attach(from: anchor) }
-        // [UI-261025-01] Folding / unfolding iPhone Duo, rotating: the
-        // vertical bar comes and goes, and with it Search / Share as buttons.
-        if #available(iOS 27.1, *) {
-            view.registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) {
-                [weak coordinator] (anchor: AnchorView, _: UITraitCollection) in
-                coordinator?.refreshVerticalBar(from: anchor)
-            }
-        }
+        // iOS 15: vertical-bar trait changes
+        // (UITraitCollection.systemTraitsAffectingVerticalBarEdge) are iOS
+        // 27.1 and absent from this SDK; no trait observation is needed.
         return view
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: AnchorView, context: Context) -> CGSize? {
-        .zero
-    }
+    // iOS 15: sizeThatFits(_:ProposedViewSize:...) uses an iOS 16+ type and is
+    // not a UIViewRepresentable requirement; omitted on this deployment target.
 
     func updateUIView(_ view: AnchorView, context: Context) {
         let coordinator = context.coordinator

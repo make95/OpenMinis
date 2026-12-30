@@ -1156,8 +1156,8 @@ struct MinisLinkPreviewView: View {
                             Image(systemName: "xmark")
                         }
                     }
-                    if canFloat {
-                        ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: .primaryAction) {
+                        if canFloat {
                             Button { floatPage() } label: {
                                 Image(systemName: "pip.enter")
                             }

@@ -1136,8 +1136,8 @@ private struct UserAskInputSheet: View {
                 // editing with the keyboard. Grows with the text between 3 and 8
                 // lines, then scrolls. One hairline frame: a TextEditor in a
                 // filled box read as a thick double frame in dark mode.
-                TextField("", text: $text, axis: .vertical)
-                    .lineLimit(3...8)
+                TextField("", text: $text)
+                    .lineLimit(8)
                     .font(.system(size: t.question))
                     .focused($focused)
                     .padding(.horizontal, 12)

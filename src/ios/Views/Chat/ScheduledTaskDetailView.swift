@@ -816,10 +816,9 @@ struct ScheduledTaskBanner: View {
         .accessibilityAction(named: Text(AppLocalized("Cancel All Scheduled Tasks"))) { confirmCancelAll = true }
         // [T-sched-run-now] Offered only while counting down; the action
         // re-checks at activation like the menu item.
-        .accessibilityActions {
-            if runNowOffered(jobId: state.job.id, phase: state.phase) {
-                Button(AppLocalized("Run Now")) { runNow(state.job.id, run: state.job.runsDone) }
-            }
+        .accessibilityAction(named: Text(AppLocalized("Run Now"))) {
+            guard runNowOffered(jobId: state.job.id, phase: state.phase) else { return }
+            runNow(state.job.id, run: state.job.runsDone)
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 12)

@@ -29,8 +29,8 @@ struct EditGroupSheet: View {
                     TextField("Group Name", text: $name)
                     // The one-sentence auto-grouping context — hidden in the
                     // list, surfaced for editing exactly here.
-                    TextField("Description (optional)", text: $desc, axis: .vertical)
-                        .lineLimit(1...2)
+                    TextField("Description (optional)", text: $desc)
+                        .lineLimit(2)
                         .onChange(of: desc) { v in
                             if v.count > 100 { desc = String(v.prefix(100)) }
                         }

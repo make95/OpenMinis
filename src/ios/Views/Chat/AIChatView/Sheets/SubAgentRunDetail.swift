@@ -531,9 +531,9 @@ struct SubAgentActionsCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 if canSteer {
                     HStack(alignment: .bottom, spacing: 8) {
-                        TextField(AppLocalized("Send a course correction…"), text: $draft, axis: .vertical)
+                        TextField(AppLocalized("Send a course correction…"), text: $draft)
                             .font(.system(size: 13))
-                            .lineLimit(1...4)
+                            .lineLimit(4)
                             .focused($focused)
                             .padding(.horizontal, 10).padding(.vertical, 7)
                             .background(RoundedRectangle(cornerRadius: 8).fill(Color(UIColor.tertiarySystemFill)))

@@ -132,8 +132,10 @@ struct ISHTerminalView: View {
         .navigationTitle("Minis Shell")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if showCloseButton {
-                ToolbarItem(placement: .navigationBarLeading) {
+            // iOS 15: ToolbarContentBuilder has no buildIf; the conditional
+            // lives inside the item's ViewBuilder content.
+            ToolbarItem(placement: .navigationBarLeading) {
+                if showCloseButton {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
                     }

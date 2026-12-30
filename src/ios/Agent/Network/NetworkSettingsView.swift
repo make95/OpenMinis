@@ -680,7 +680,7 @@ private struct ProxyEditorView: View {
                                   name: Text("Bypass"))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .lineLimit(1...4)
+                    .lineLimit(4)
             } header: {
                 Text("Bypass")
             } footer: {

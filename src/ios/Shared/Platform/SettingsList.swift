@@ -167,19 +167,13 @@ struct SettingsFormField: View {
         }
         .labelsHidden()
         #else
+        // iOS 15: TextField(_:text:axis:) is iOS 16+, so the multi-line axis
+        // degrades to a single-line field on this deployment target.
         switch title {
         case .key(let key):
-            if let axis {
-                TextField(key, text: $text, axis: axis)
-            } else {
-                TextField(key, text: $text)
-            }
+            TextField(key, text: $text)
         case .verbatim(let string):
-            if let axis {
-                TextField(string, text: $text, axis: axis)
-            } else {
-                TextField(string, text: $text)
-            }
+            TextField(string, text: $text)
         }
         #endif
     }

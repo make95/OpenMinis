@@ -483,8 +483,8 @@ private struct MarkdownFilePreview: View {
             }
         }
         .toolbar {
-            if case .loaded = loadState {
-                ToolbarItem(placement: .minisTopBarLeading) {
+            ToolbarItem(placement: .minisTopBarLeading) {
+                if case .loaded = loadState {
                     // Single toggle button, NOT a segmented Picker.
                     //
                     // A `.segmented` Picker asks for the width of all its
@@ -857,7 +857,6 @@ struct FileItemRow<Actions: View>: View {
                 .lineLimit(1)
             }
             // The separator starts under the name, not under the icon.
-            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
 
             Spacer(minLength: 8)
 

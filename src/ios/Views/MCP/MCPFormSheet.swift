@@ -150,7 +150,7 @@ struct MCPFormSheet: View {
                 Section(AppLocalized("Note (shown to the agent)")) {
                     SettingsFormField(AppLocalized("Optional description"), text: $note, axis: .vertical,
                                       name: Text(AppLocalized("Note (shown to the agent)")))
-                        .lineLimit(1...4)
+                        .lineLimit(4)
                 }
             }
             .navigationTitle(Text(isEditing ? "Edit Server" : "Add Server"))

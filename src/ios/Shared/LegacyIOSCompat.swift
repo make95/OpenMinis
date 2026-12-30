@@ -1334,3 +1334,18 @@ struct MinisViewThatFits<First: View, Second: View>: View {
     }
 }
 
+// MARK: - iOS 15: navigation-bar visibility pin
+
+extension View {
+    /// [iOS15] `.toolbar(.visible, for: .navigationBar)` is iOS 16+. On this
+    /// deployment target the bar keeps its default visibility (a no-op); the
+    /// pin only matters on iOS 16+, where a root page's bar can auto-hide.
+    @ViewBuilder
+    func minisNavBarAlwaysVisible() -> some View {
+        if #available(iOS 16.0, *) {
+            toolbar(.visible, for: .navigationBar)
+        } else {
+            self
+        }
+    }
+}

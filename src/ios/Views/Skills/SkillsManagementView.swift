@@ -1050,8 +1050,10 @@ private struct SkillFileDetailView: View {
             .navigationTitle(fileName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if hasChanges {
-                    ToolbarItem(placement: .minisTopBarTrailing) {
+                // iOS 15: ToolbarContentBuilder has no buildIf; conditional
+                // lives inside the item's ViewBuilder content.
+                ToolbarItem(placement: .minisTopBarTrailing) {
+                    if hasChanges {
                         Button(AppLocalized("Save")) { save() }
                     }
                 }
