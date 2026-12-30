@@ -110,6 +110,12 @@ jobs:
       - name: 构建 App（未签名）
         run: |
           set -o pipefail
+          # 注意：不要设置全局 IPHONEOS_DEPLOYMENT_TARGET 覆盖——各 target 的部署目标
+          # 由 pbxproj 各自控制（主程序/MinisShare/AgentWidgetExtension=15.4，
+          # MinisFileProvider=16.0，因为 NSFileProviderReplicatedExtension 族需要 iOS 16+，
+          # 该扩展在 iOS 15 上自动休眠）。曾在下方加过全局 IPHONEOS_DEPLOYMENT_TARGET=15.4，
+          # 会把 FileProvider 的 16.0 一并压成 15.4，导致 24 处
+          # "NSFileProvider* is only available in iOS 16.0 or newer" 编译错误。
           xcodebuild \
             -project src/ios/Minis.xcodeproj \
             -scheme Minis \
@@ -119,7 +125,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            IPHONEOS_DEPLOYMENT_TARGET=15.4 \
             build 2>&1 | tee xcodebuild.log
 
       - name: 注入 entitlements（ad-hoc 签名）
