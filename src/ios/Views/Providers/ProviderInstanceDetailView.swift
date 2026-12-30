@@ -93,26 +93,30 @@ struct ProviderInstanceDetailView: View {
                 // [T-copilot-provider] Device-code sheet, same post-sign-in
                 // model reconcile as Kimi — the catalog is empty until the
                 // server has been asked, so this refresh is what populates it.
-                CopilotDeviceLoginSheet(instanceId: instance.id) { success in
-                    oauthRefreshTrigger.toggle()
-                    if success, instance.providerType.oauthSupportsModelDiscovery {
-                        Task { await store.refreshModels(for: instance) }
+                if #available(iOS 16.0, *) {
+                    CopilotDeviceLoginSheet(instanceId: instance.id) { success in
+                        oauthRefreshTrigger.toggle()
+                        if success, instance.providerType.oauthSupportsModelDiscovery {
+                            Task { await store.refreshModels(for: instance) }
+                        }
                     }
                 }
             }
         }
         .sheet(isPresented: $showKimiLogin) {
             if let instance = instance {
-                KimiDeviceLoginSheet(instanceId: instance.id) { success in
-                    oauthRefreshTrigger.toggle()
-                    // [T-provider-oauth-model-discovery] Kimi Code signs in
-                    // through a device-code sheet rather than `oauthLogin`, so
-                    // it needs the same post-sign-in reconcile — otherwise this
-                    // one provider keeps the stale-catalog behaviour GH#265 is
-                    // about. Gated on `success`: a cancelled or timed-out
-                    // device flow leaves no usable token to fetch with.
-                    if success, instance.providerType.oauthSupportsModelDiscovery {
-                        Task { await store.refreshModels(for: instance) }
+                if #available(iOS 16.0, *) {
+                    KimiDeviceLoginSheet(instanceId: instance.id) { success in
+                        oauthRefreshTrigger.toggle()
+                        // [T-provider-oauth-model-discovery] Kimi Code signs in
+                        // through a device-code sheet rather than `oauthLogin`, so
+                        // it needs the same post-sign-in reconcile — otherwise this
+                        // one provider keeps the stale-catalog behaviour GH#265 is
+                        // about. Gated on `success`: a cancelled or timed-out
+                        // device flow leaves no usable token to fetch with.
+                        if success, instance.providerType.oauthSupportsModelDiscovery {
+                            Task { await store.refreshModels(for: instance) }
+                        }
                     }
                 }
             }
