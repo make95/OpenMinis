@@ -312,7 +312,7 @@ extension ContentView {
                 // showed a grey rounded-rect slab peeking out from under the
                 // circular button on long press. `ChatMessageRow` already
                 // declares the two shapes separately for the same reason.
-                .contentShape(.contextMenuPreview, Circle())
+                .minisContextMenuPreviewShape(Circle())
         } else {
             Circle()
                 .fill(fallbackFill)

@@ -1152,12 +1152,13 @@ struct UnifiedModelPicker: View {
                 // to make room for the fixed-size tags ("Claude / Sonnet 5 [pill]
                 // [Active]"), and a wrapped text is only as wide as its longest
                 // line, which left the unused space on the right.
-                ViewThatFits(in: .horizontal) {
+                MinisViewThatFits {
                     HStack(alignment: .quotaCapCenter, spacing: 4) {
                         memberRowName(entry, disabled: disabled)
                             .fixedSize(horizontal: true, vertical: false)
                         memberRowTags(entry, isSystem: isSystem, isActive: isActive, disabled: disabled)
                     }
+                } second: {
                     VStack(alignment: .leading, spacing: 2) {
                         memberRowName(entry, disabled: disabled)
                         HStack(alignment: .center, spacing: 4) {
@@ -1482,7 +1483,7 @@ struct UnifiedModelPicker: View {
                     // of a 245 pt column). One line when it all fits; otherwise the
                     // id keeps the full width and the tags drop below it.
                     let badges = traits.subtitle == nil ? modalityBadges(entry.model) : []
-                    ViewThatFits(in: .horizontal) {
+                    MinisViewThatFits {
                         HStack(spacing: 4) {
                             entryRowSubtitle(entry, traits: traits)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -1493,6 +1494,7 @@ struct UnifiedModelPicker: View {
                             }
                             entryRowTags(badges, disabled: disabled)
                         }
+                    } second: {
                         VStack(alignment: .leading, spacing: 2) {
                             entryRowSubtitle(entry, traits: traits)
                             if !badges.isEmpty || disabled {

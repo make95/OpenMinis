@@ -210,7 +210,7 @@ struct EnvironmentVariablesView: View {
                 HStack(spacing: 6) {
                     Text(entry.key)
                         .font(.system(.body, design: .monospaced))
-                        .fontWeight(.medium)
+                        .minisFontWeight(.medium)
                         .foregroundStyle(isEnabled ? .primary : .secondary)
                     if !isEnabled {
                         // Own key, not the shared "Disabled": zh-Hans reads 已禁用

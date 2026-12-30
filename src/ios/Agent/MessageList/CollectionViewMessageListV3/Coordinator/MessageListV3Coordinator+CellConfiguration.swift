@@ -76,7 +76,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 let message = messages[msgIdx]
                 let bridge = getOrCreateBridge(for: message, in: messages)
                 cell.backgroundColor = .clear
-                let config = UIHostingConfiguration {
+                let config = MinisHostingConfiguration {
                     BridgedWholeMessageV3(
                         message: message,
                         bridge: bridge,
@@ -105,19 +105,19 @@ extension CollectionViewMessageListV3.Coordinator {
                     // must be handed to every hosted cell explicitly.
                     .environment(\.chatSearchHighlights, vm.chatSearch.highlights)
                 }.minSize(width: 0, height: 0).margins(.all, 0)
-                cell.applyContentConfiguration(config)
+                cell.applyContentConfiguration(config.makeConfiguration())
 
             case .assistantHeader(let msgId):
                 guard let msgIdx = messageIndex[msgId], msgIdx < messages.count else { return }
                 let message = messages[msgIdx]
                 cell.backgroundColor = .clear
-                let config = UIHostingConfiguration {
+                let config = MinisHostingConfiguration {
                     BridgedAssistantHeaderV3(message: message, maxWidth: width,
                                             onOpenSoulSettings: onOpenSoulSettings)
                         .transaction { $0.disablesAnimations = true }
                         .environmentObject(vm)
                 }.minSize(width: 0, height: 0).margins(.all, 0)
-                cell.applyContentConfiguration(config)
+                cell.applyContentConfiguration(config.makeConfiguration())
 
             case .assistantBlock(let msgId, let blockId):
                 guard let msgIdx = messageIndex[msgId], msgIdx < messages.count else {
@@ -131,7 +131,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
                 let bridge = getOrCreateBridge(for: message, in: messages)
                 cell.backgroundColor = .clear
-                let config = UIHostingConfiguration {
+                let config = MinisHostingConfiguration {
                     BridgedAssistantBlockV3(
                         block: block,
                         message: message,
@@ -145,7 +145,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     // preview thumbnail.
                     .environment(\.toolCapsuleCap, previewTuck.capsuleCap)
                 }.minSize(width: 0, height: 0).margins(.all, 0)
-                cell.applyContentConfiguration(config)
+                cell.applyContentConfiguration(config.makeConfiguration())
 
             case .toolGroup(let msgId, let firstBlockId):
                 guard let msgIdx = messageIndex[msgId], msgIdx < messages.count,
@@ -156,7 +156,7 @@ extension CollectionViewMessageListV3.Coordinator {
                 let message = messages[msgIdx]
                 let expanded = expandedToolGroups.contains(run.key)
                 cell.backgroundColor = .clear
-                let config = UIHostingConfiguration {
+                let config = MinisHostingConfiguration {
                     BridgedToolGroupV3(
                         message: message,
                         firstBlockId: firstBlockId,
@@ -168,14 +168,14 @@ extension CollectionViewMessageListV3.Coordinator {
                     .transaction { $0.disablesAnimations = true }
                     .environment(\.toolCapsuleCap, previewTuck.capsuleCap)
                 }.minSize(width: 0, height: 0).margins(.all, 0)
-                cell.applyContentConfiguration(config)
+                cell.applyContentConfiguration(config.makeConfiguration())
 
             case .assistantFooter(let msgId):
                 guard let msgIdx = messageIndex[msgId], msgIdx < messages.count else { return }
                 let message = messages[msgIdx]
                 let bridge = getOrCreateBridge(for: message, in: messages)
                 cell.backgroundColor = .clear
-                let config = UIHostingConfiguration {
+                let config = MinisHostingConfiguration {
                     BridgedAssistantFooterV3(
                         message: message,
                         bridge: bridge,
@@ -186,7 +186,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     .environmentObject(vm)
                     .environment(\.chatSearchHighlights, vm.chatSearch.highlights)
                 }.minSize(width: 0, height: 0).margins(.all, 0)
-                cell.applyContentConfiguration(config)
+                cell.applyContentConfiguration(config.makeConfiguration())
             }
 
             // [T-ios-scroll-decel-height-drift] Seed this cell with the real

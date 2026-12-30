@@ -84,7 +84,7 @@ struct ModelGroupDetailView: View {
         .navigationTitle(group?.name ?? "Group")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .secondaryAction) {
+            ToolbarItem(placement: .minisSecondaryAction) {
                 if let group {
                     Button {
                         Pasteboard.string = "group:\(group.id)"

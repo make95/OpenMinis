@@ -157,7 +157,7 @@ private struct ConfigConfirmRow: View {
                         .foregroundStyle(item.risk == .destructive ? .red
                                          : item.risk == .sensitive ? .orange
                                          : .primary)
-                        .fontWeight(.medium)
+                        .minisFontWeight(.medium)
                 }
             }
             .font(.system(.footnote, design: .monospaced))

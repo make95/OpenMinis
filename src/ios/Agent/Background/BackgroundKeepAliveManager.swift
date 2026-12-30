@@ -1160,7 +1160,8 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
                                    draftAliases: SessionActivityTracker.shared.draftAliases,
                                    subAgentSessions: SessionActivityTracker.shared.subAgentSessions)
         lastBadgeTotal = total
-        UNUserNotificationCenter.current().setBadgeCount(total) { err in
+        // [ios15-port] setBadgeCount 为 iOS 16+；MinisBadge 在 iOS 15 回退 applicationIconBadgeNumber。
+        MinisBadge.set(total) { err in
             if let err {
                 logger.error("[Badge] setBadgeCount failed: \(err.localizedDescription)")
             }
@@ -2269,7 +2270,7 @@ struct BackgroundInterruptionBanner: View {
         .padding(.top, 4)
         .background(
             RoundedRectangle(cornerRadius: 16)
-                .fill(Color.orange.gradient)
+                .fill(Color.orange.minisGradient)
                 .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
         )
         .padding(.horizontal, 12)

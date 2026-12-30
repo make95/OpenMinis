@@ -520,7 +520,7 @@ struct BackupRestoreView: View {
                     } else {
                         BackupActionIcon(systemName: "arrow.down.doc.fill", tint: .indigo)
                         Text("Start Restore")
-                            .fontWeight(.semibold)
+                            .minisFontWeight(.semibold)
                     }
                     Spacer(minLength: 0)
                 }

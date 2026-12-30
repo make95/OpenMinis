@@ -213,7 +213,7 @@ struct NetworkSettingsView: View {
                 NavigationLink {
                     TailscaleControlServerView()
                 } label: {
-                    LabeledContent {
+                    MinisLabeledContent {
                         Text(hub.settings.controlURL.isEmpty
                              ? AppLocalized("Tailscale (Default)")
                              : (URL(string: hub.settings.controlURL)?.host ?? hub.settings.controlURL))
@@ -257,7 +257,7 @@ struct NetworkSettingsView: View {
                     NavigationLink {
                         TailscalePeersView()
                     } label: {
-                        LabeledContent {
+                        MinisLabeledContent {
                             Text(verbatim: "\(hub.tailscale.peers.filter(\.online).count)/\(hub.tailscale.peers.count)")
                         } label: {
                             NetworkRowLabel("Devices", symbol: "desktopcomputer", color: .indigo)
@@ -557,7 +557,7 @@ private struct AddProviderRoutesView: View {
                             if selected.contains(instance.id) {
                                 Image(systemName: "checkmark")
                                     .foregroundStyle(Color.accentColor)
-                                    .fontWeight(.semibold)
+                                    .minisFontWeight(.semibold)
                             }
                         }
                         .contentShape(Rectangle())

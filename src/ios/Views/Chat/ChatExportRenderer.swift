@@ -322,6 +322,8 @@ private struct ChatExportHeaderView: View {
     /// bitmap (see `avatar`). Nil only if rendering fails; the emoji sparkle is
     /// drawn instead.
     @MainActor private static let defaultSparkle: UIImage? = {
+        // [ios15-port] ImageRenderer 为 iOS 16+；iOS 15 返回 nil，调用方以 emoji sparkle 兜底。
+        guard #available(iOS 16.0, *) else { return nil }
         let points = avatarSize * glyphScale
         let renderer = ImageRenderer(content:
             Image(systemName: "sparkles")
@@ -344,9 +346,10 @@ private struct ChatExportHeaderView: View {
     @ViewBuilder
     private var subtitleLine: some View {
         let font = UIFont.systemFont(ofSize: 13)
-        ViewThatFits(in: .horizontal) {
+        MinisViewThatFits {
             ExportLabel(text: subtitle.joined(separator: " · "), font: font, color: .secondaryLabel, lines: 1)
                 .fixedSize()
+        } second: {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(subtitle.enumerated()), id: \.offset) { i, part in
                     ExportLabel(text: i < subtitle.count - 1 ? part + " ·" : part,

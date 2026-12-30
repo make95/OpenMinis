@@ -752,6 +752,17 @@ extension View {
             self
         }
     }
+
+    /// [ios15-port] `navigationSplitViewColumnWidth(_:)` 固定宽度形式（iOS 16+）。
+    /// iOS 15 退化为 no-op（单列布局下列宽无意义）。
+    @ViewBuilder
+    func minisNavigationSplitViewColumnWidth(_ width: CGFloat) -> some View {
+        if #available(iOS 16.0, *) {
+            self.navigationSplitViewColumnWidth(width)
+        } else {
+            self
+        }
+    }
 }
 
 extension ToolbarItemPlacement {
@@ -1288,6 +1299,37 @@ extension View {
             self.presentationSizing(.page)
         } else {
             self
+        }
+    }
+}
+
+// MARK: - 21. ViewThatFits（iOS 16）
+
+/// [ios15-port] `ViewThatFits(in: .horizontal)`（iOS 16+）的兼容版本。
+///
+/// iOS 16+ 转发到系统实现（行为不变）；iOS 15 直接渲染第二个（紧凑）变体 ——
+/// ViewThatFits 的变体按「偏好/更宽」到「更紧凑」排序，第二变体被设计为
+/// 在任意宽度下都放得下，因此无需测量即可安全回退。
+///
+/// 只覆盖水平方向（本工程 5 处调用点全部是 `.horizontal`）。
+/// 三个及以上变体的调用点不适用本 shim，请在调用点手写 `#available` 分支。
+struct MinisViewThatFits<First: View, Second: View>: View {
+    private let first: () -> First
+    private let second: () -> Second
+
+    init(@ViewBuilder first: () -> First, @ViewBuilder second: () -> Second) {
+        self.first = first
+        self.second = second
+    }
+
+    var body: some View {
+        if #available(iOS 16.0, *) {
+            ViewThatFits(in: .horizontal) {
+                first()
+                second()
+            }
+        } else {
+            second()
         }
     }
 }

@@ -83,7 +83,8 @@ struct BridgedAssistantBlockV3: View {
         // (same pattern as BridgedAssistantFooterV3).
         .overlay {
             Color.clear.frame(width: 0, height: 0)
-                .contextMenu {
+                // [ios15-port] contextMenu preview: 为 iOS 16+；minisContextMenu 在 iOS 15 保留菜单、放弃自定义预览。
+                .minisContextMenu {
                     Button {
                         let text = message.blocks
                             .filter { if case .text = $0.kind { return true }; return false }

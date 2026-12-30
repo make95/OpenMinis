@@ -551,7 +551,8 @@ struct SelectableMarkdownView: UIViewRepresentable {
         // becomes a measurable chunk of every updateUIView pass (and
         // updateUIView runs on each SwiftUI body re-evaluation, so it
         // multiplies during streaming and self-sizing measurement loops).
-        let imageMatches = markdown.ranges(of: /!\[([^\]]*)\]\(([^)]+)\)/)
+        // [ios15-port] Swift Regex 字面量与 String.ranges(of:) 运行时需要 iOS 16+；用 MinisRegex 等价实现。
+        let imageMatches = MinisRegex.ranges(of: "!\\[([^\\]]*)\\]\\(([^)]+)\\)", in: markdown)
         if !imageMatches.isEmpty {
             for match in imageMatches {
                 let matchStr = String(markdown[match])

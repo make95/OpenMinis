@@ -228,10 +228,8 @@ struct BrowserSheetView: View {
 
             Group {
                 if let url = manager.flatMap({ URL(string: $0.currentURL) }), url.scheme?.hasPrefix("http") == true {
-                    ShareLink(item: url) {
-                        Image(systemName: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity, minHeight: 32)
-                    }
+                    // [ios15-port] ShareLink 为 iOS 16+；MinisShareLink 在 iOS 15 退化为复制按钮。
+                    MinisShareLink(item: url)
                 } else {
                     Image(systemName: "square.and.arrow.up")
                         .frame(maxWidth: .infinity, minHeight: 32)

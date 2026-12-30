@@ -673,25 +673,37 @@ private struct UserAskPendingCard: View {
             // A long locale at a large font falls back to the pair on its own
             // right-aligned row with Previous below on the left, then to a stack.
             let showsPrevious = PendingAsk.showsPrevious(at: index)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    if showsPrevious {
-                        previousButton(fill: false)
-                    }
-                    Spacer(minLength: 12)
-                    cancelButton
-                    allowOnceButton
-                }
-                VStack(alignment: .leading, spacing: 12) {
+            // [ios15-port] ViewThatFits 为 iOS 16+；iOS 15 直接用窄变体（必定放得下）。
+            if #available(iOS 16.0, *) {
+                ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
-                        Spacer(minLength: 0)
+                        if showsPrevious {
+                            previousButton(fill: false)
+                        }
+                        Spacer(minLength: 12)
                         cancelButton
                         allowOnceButton
                     }
-                    if showsPrevious {
-                        previousButton(fill: false)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 8) {
+                            Spacer(minLength: 0)
+                            cancelButton
+                            allowOnceButton
+                        }
+                        if showsPrevious {
+                            previousButton(fill: false)
+                        }
+                    }
+                    VStack(alignment: .trailing, spacing: 8) {
+                        cancelButton
+                        allowOnceButton
+                        if showsPrevious {
+                            previousButton(fill: false)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                 }
+            } else {
                 VStack(alignment: .trailing, spacing: 8) {
                     cancelButton
                     allowOnceButton

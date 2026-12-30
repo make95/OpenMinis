@@ -115,7 +115,7 @@ extension AIChatView {
                         vm.removePastedText(id: id)
                     }
                     // [FIX-261026-01] For `composerChromeHeight`.
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerPastedRowHeight = $0 }
+                    .minisOnGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerPastedRowHeight = $0 }
                 }
                 // Attachment preview chips — 3 per row
                 if !vm.attachments.isEmpty || vm.loadingVideoCount > 0 {
@@ -139,7 +139,7 @@ extension AIChatView {
                     // [T-ios-geometry-observer-crash] traced an async-renderer
                     // SIGTRAP to that scaffold, and this file already
                     // standardised on the observer for exactly that reason.
-                    .onGeometryChange(for: CGFloat.self) { proxy in
+                    .minisOnGeometryChange(for: CGFloat.self) { proxy in
                         proxy.size.width
                     } action: { w in
                         guard w > 0, abs(w - inputBottomRowWidth) > 0.5 else { return }
@@ -151,7 +151,7 @@ extension AIChatView {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 10)
                     // [FIX-261026-01] For `composerChromeHeight`.
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerBottomRowHeight = $0 }
+                    .minisOnGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerBottomRowHeight = $0 }
             })
             .contentShape(RoundedRectangle(cornerRadius: 20))
             .onTapGesture { inputFocused = true }
@@ -202,7 +202,7 @@ extension AIChatView {
             // floating-bar site). Fires with the initial value too, so the
             // old onAppear seeding AND its diagnostic log are preserved as
             // a single unified line.
-            .onGeometryChange(for: CGRect.self) { proxy in
+            .minisOnGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .global)
             } action: { frame in
                 let newH = frame.size.height

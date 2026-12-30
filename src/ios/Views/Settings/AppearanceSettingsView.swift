@@ -509,7 +509,7 @@ struct AppearanceSettingsView: View {
                     NavigationLink {
                         AppIconPickerView()
                     } label: {
-                        LabeledContent {
+                        MinisLabeledContent {
                             Text(LocalizedStringKey(currentIcon.title))
                         } label: {
                             Text("App Icon")
@@ -520,7 +520,7 @@ struct AppearanceSettingsView: View {
                 NavigationLink {
                     LanguagePickerView()
                 } label: {
-                    LabeledContent {
+                    MinisLabeledContent {
                         // The System row's name is localized; the others are native names.
                         currentLanguage.id.isEmpty ? Text("System") : Text(verbatim: currentLanguage.name)
                     } label: {
@@ -667,7 +667,7 @@ struct LanguagePickerView: View {
                             if appLanguage == lang.id {
                                 Image(systemName: "checkmark")
                                     .foregroundStyle(.blue)
-                                    .fontWeight(.semibold)
+                                    .minisFontWeight(.semibold)
                             }
                         }
                         .contentShape(Rectangle())

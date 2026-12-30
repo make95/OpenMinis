@@ -209,18 +209,18 @@ private struct FolderSurface: ViewModifier {
     /// column no longer raises it a step (FIX-261026-04), by user decision.
     private var fill: Color { folderCardFill }
 
-    private var shape: AnyShape {
+    private var shape: MinisAnyShape {
         switch kind {
         case .lone:
-            return AnyShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            return MinisAnyShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         case .top:
-            return AnyShape(UnevenRoundedRectangle(
+            return MinisAnyShape(MinisUnevenRoundedRectangle(
                 topLeadingRadius: 16, bottomLeadingRadius: 0,
                 bottomTrailingRadius: 0, topTrailingRadius: 16, style: .continuous))
         case .middle:
-            return AnyShape(Rectangle())
+            return MinisAnyShape(Rectangle())
         case .bottom:
-            return AnyShape(UnevenRoundedRectangle(
+            return MinisAnyShape(MinisUnevenRoundedRectangle(
                 topLeadingRadius: 0, bottomLeadingRadius: 16,
                 bottomTrailingRadius: 16, topTrailingRadius: 0, style: .continuous))
         }
@@ -318,12 +318,12 @@ struct FolderCardBackground: ViewModifier {
     let isDropTarget: Bool
     let isExpanded: Bool
 
-    private var dropShape: AnyShape {
+    private var dropShape: MinisAnyShape {
         isExpanded
-            ? AnyShape(UnevenRoundedRectangle(
+            ? MinisAnyShape(MinisUnevenRoundedRectangle(
                 topLeadingRadius: 16, bottomLeadingRadius: 0,
                 bottomTrailingRadius: 0, topTrailingRadius: 16, style: .continuous))
-            : AnyShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            : MinisAnyShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     func body(content: Content) -> some View {
@@ -361,7 +361,7 @@ struct FolderMemberRowDropTint: View {
     let isLast: Bool
 
     var body: some View {
-        UnevenRoundedRectangle(
+        MinisUnevenRoundedRectangle(
             topLeadingRadius: 0, bottomLeadingRadius: isLast ? 16 : 0,
             bottomTrailingRadius: isLast ? 16 : 0, topTrailingRadius: 0, style: .continuous)
             .fill(Color.accentColor.opacity(0.15))

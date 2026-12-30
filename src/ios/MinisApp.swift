@@ -933,7 +933,8 @@ struct MinisApp: App {
                 }
                 lifecycleLog.info("[FileProvider] force-reset snapshot OK files=\(snapshotResult.files) bytes=\(snapshotResult.bytes)")
 
-                NSFileProviderManager.remove(fileProviderDomain, mode: .removeAll) { preservedLocation, removeErr in
+                // [ios15-port] remove(_:mode:) 为 iOS 16+；MinisFileProviderCompat 在 iOS 15 回退老式 remove。
+                MinisFileProviderCompat.removeAll(domain: fileProviderDomain) { preservedLocation, removeErr in
                     if let removeErr {
                         lifecycleLog.warning("[FileProvider] force-reset remove(.removeAll) failed: \(removeErr.localizedDescription) — leaving snapshot for next try")
                         // Don't bump generation; snapshot stays for next launch.

@@ -847,7 +847,7 @@ extension FloatingToolBar {
                 previewInset: toolPreviewEnabled ? Self.thumbnailWidth + 18 : 0,
                 previewTrailing: trailing
             )
-            .onGeometryChange(for: CGFloat.self) { proxy in
+            .minisOnGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.height
             } action: { [height = $statusBarHeight] in
                 height.wrappedValue = $0
@@ -864,7 +864,7 @@ extension FloatingToolBar {
                 // preview off. Mounted here, not inside ToolPreviewThumbnail,
                 // because that view renders itself again for a sub agent's
                 // inner tool and the menus would nest.
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8))
+                .minisContextMenuPreviewShape(RoundedRectangle(cornerRadius: 8))
                 .contextMenu {
                     // [UI-261025-08] Move to the other side - the same switch
                     // as the drag. Worded and drawn by the physical side it
@@ -892,7 +892,7 @@ extension FloatingToolBar {
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: toolPreviewTrailing)
         // The bar's own frame: the thumbnail's drag offset does not move it,
         // so a drag in progress does not re-publish the dock every frame.
-        .onGeometryChange(for: CGRect.self) { proxy in
+        .minisOnGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .global)
         } action: { [frame = $barFrame] in
             frame.wrappedValue = $0
@@ -3166,7 +3166,7 @@ private struct ToolPreviewThumbnail: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 2)
                     .background(Color.black.opacity(0.6))
-                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8))
+                    .clipShape(MinisUnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8))
             }
         }
         .shadow(color: .black.opacity(0.3), radius: 10, x: 0, y: 3)

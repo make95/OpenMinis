@@ -471,10 +471,12 @@ final class EnvVarStore: ObservableObject {
     // MARK: - Validation
 
     /// Valid env var name: starts with a letter, contains only letters, digits, and underscores.
-    static let keyRegex = /^[A-Za-z][A-Za-z0-9_]*$/
+    // [ios15-port] Swift Regex 字面量与 String.wholeMatch(of:) 运行时需要 iOS 16+；
+    // 改用 MinisRegex（NSRegularExpression 等价实现），pattern 本身不变。
+    static let keyRegex = "^[A-Za-z][A-Za-z0-9_]*$"
 
     static func isValidKey(_ key: String) -> Bool {
-        key.wholeMatch(of: keyRegex) != nil
+        MinisRegex.wholeMatch(of: keyRegex, in: key)
     }
 
     // MARK: - Value Sanitization

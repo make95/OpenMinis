@@ -699,7 +699,7 @@ final class SessionDataSimulator: ObservableObject {
                 ```swift
                 let cellRegistration = UICollectionView.CellRegistration<UICollectionViewCell, Item> {
                     cell, indexPath, item in
-                    cell.contentConfiguration = UIHostingConfiguration {
+                    cell.contentConfiguration = MinisHostingConfiguration {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.title)
                                 .font(.headline)

@@ -210,7 +210,7 @@ struct UsageStatsView: View {
             // Cache hit rate over cache-reporting rows only; hidden below a 5%
             // basis (design §2.3), and "—" when no row reports a cache.
             let rate = (t.cacheBasis ?? 0) >= 0.05 ? t.hitRate : nil
-            LabeledContent {
+            MinisLabeledContent {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(rate.map(UsageFormat.percent) ?? "—").monospacedDigit()
                     if rate != nil, let basis = t.cacheBasis, basis < 0.995 {
@@ -288,6 +288,7 @@ struct UsageStatsView: View {
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
 
+                if #available(iOS 16.0, *) {
                 Chart(r.series, id: \.start) { b in
                     BarMark(x: .value("Time", b.start, unit: unit),
                             y: .value("Tokens", b.total))
@@ -319,6 +320,20 @@ struct UsageStatsView: View {
                 .accessibilityValue(Text(peak.map {
                     AppLocalized("Total \(UsageFormat.tokens(r.totals.total)), highest \(UsageFormat.tokens($0.total)) on \(UsageFormat.bucketLabel($0.start, granularity: r.granularity))")
                 } ?? UsageFormat.tokens(r.totals.total)))
+                } else {
+                    // [ios15-port] Charts 框架为 iOS 16+；iOS 15 用纯 SwiftUI 矩形画静态趋势条。
+                    HStack(alignment: .bottom, spacing: 2) {
+                        ForEach(r.series, id: \.start) { b in
+                            Rectangle()
+                                .fill(b.start == selectedBucket ? Color.accentColor : Color.accentColor.opacity(0.55))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: max(2, 180 * CGFloat(b.total) / CGFloat(max(peak?.total ?? 1, 1))))
+                        }
+                    }
+                    .frame(height: 180, alignment: .bottom)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("Usage trend"))
+                }
             }
             .padding(.vertical, 4)
         }

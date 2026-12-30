@@ -312,7 +312,7 @@ private struct ToolCapsuleWidthCapModifier: ViewModifier {
 
         func body(content: Content) -> some View {
             CappedWidthLayout(maxWidth: maxWidth) { content }
-                .onGeometryChange(for: CGRect.self) { proxy in
+                .minisOnGeometryChange(for: CGRect.self) { proxy in
                     proxy.frame(in: .global)
                 } action: { frame = $0 }
         }
