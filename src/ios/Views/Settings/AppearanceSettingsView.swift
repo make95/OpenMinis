@@ -197,8 +197,9 @@ private struct SteppedSlider: View {
 
 struct AppearanceSettingsView: View {
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
-    @AppStorage("appIconMode") private var appIconMode: Int = 0
-    @AppStorage("appLanguage") private var appLanguage: String = ""
+    // [iOS15-port batch 12] appIconMode / appLanguage moved out of this view:
+    // they were only read by the MinisLabeledContent row labels (now plain
+    // Text) and by the child pickers, which own their own @AppStorage.
     @AppStorage("launchScreen") private var launchScreen: Int = 0  // 0=Auto, 1=Last Session, 2=New Chat, 3=Home
     /// [FIX-261108-01] The global auto-grouping switch. @AppStorage writes the
     /// same UserDefaults key title generation reads, and it observes the key,
@@ -207,7 +208,25 @@ struct AppearanceSettingsView: View {
     @AppStorage(AutoGroupingSetting.key) private var autoGroupingOn = AutoGroupingSetting.defaultValue
     @AppStorage("toolPreviewEnabled") private var toolPreviewEnabled: Bool = true
     /// [FEAT-261024-04] Show Unread Section / its size.
-    @ObservedObject private var unreadSection = UnreadSectionModel.shared
+    ///
+    /// [iOS15-port batch 12] Deliberately NOT `@ObservedObject UnreadSectionModel.shared`.
+    /// The shared model re-publishes `snapshot` every 0.2–0.5 s while any
+    /// session streams or runs (its `objectWillChange` subscription on the
+    /// badge store → debounced `applyNow`). Subscribing to it here redrew this
+    /// whole settings page — and, through the sheet host, the presenting
+    /// navigation stack — several times a second, right on top of the iOS 15
+    /// legacy stack's push transitions. The result was the reported intermittent
+    /// freeze when opening Appearance and its sub-pages (theme / launch session
+    /// pickers included), which only went away after killing the app: the
+    /// trigger was a stream running underneath, not the tap itself.
+    ///
+    /// The two settings this page owns are plain UserDefaults keys that the
+    /// model reads on the next apply, so they are bound directly through
+    /// @AppStorage (which observes the key) and pushed into the model on change.
+    /// The page keeps rendering from its own state; the model's high-frequency
+    /// `snapshot` churn no longer touches it.
+    @AppStorage(UnreadSectionModel.enabledKey) private var unreadSectionEnabled = true
+    @AppStorage(UnreadSectionModel.maxVisibleKey) private var unreadSectionMaxVisible = 5
     /// [FEAT-261107-09] The section follows the Recent rules.
     private var isRecent: Bool { UnreadPartition.mode == .recent }
     /// 0 = Return inserts a newline (default), 1 = Return sends the message.
@@ -249,14 +268,10 @@ struct AppearanceSettingsView: View {
     #endif
     @ObservedObject private var fontSettings = FontSettings.shared
 
-    #if os(iOS)
-    private var currentIcon: AppIconOption {
-        appIconOptions.first { $0.id == appIconMode } ?? appIconOptions[0]
-    }
-    #endif
-    private var currentLanguage: LanguageOption {
-        supportedLanguages.first { $0.id == appLanguage } ?? supportedLanguages[0]
-    }
+    /// [iOS15-port batch 12] currentIcon / currentLanguage were only used by
+    /// the MinisLabeledContent row labels, which batch 12 replaced with plain
+    /// Text to avoid the iOS 15 List-row measurement problem. The pickers show
+    /// the selection themselves, so these computed properties are gone.
 
     /// Settings' choices, plus a value set from `minis-config` that is not one
     /// of them, so the picker never shows an empty selection.
@@ -302,9 +317,21 @@ struct AppearanceSettingsView: View {
                 #if os(macOS)
                 AppearanceMode.apply()
                 #else
-                guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
-                windowScene.windows.forEach { window in
-                    window.overrideUserInterfaceStyle = appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : .unspecified
+                // [iOS15-port batch 12] Defer the imperative window-trait
+                // override to the next runloop. The dropdown picker's dismiss
+                // animation and SettingsSheet's .preferredColorScheme(...) both
+                // write the appearance in the SAME transaction as this onChange;
+                // forcing a trait invalidation across every window (including
+                // the keyboard window) mid-dismiss is the classic iOS 15
+                // trait-invalidation deadlock — the reported intermittent freeze
+                // when changing the theme. One runloop turn later the dismissal
+                // has settled and the override is a clean no-conflict write.
+                let mode = appearanceMode
+                DispatchQueue.main.async {
+                    guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
+                    windowScene.windows.forEach { window in
+                        window.overrideUserInterfaceStyle = mode == 1 ? .light : mode == 2 ? .dark : .unspecified
+                    }
                 }
                 #endif
             }
@@ -340,16 +367,24 @@ struct AppearanceSettingsView: View {
             // [FEAT-261024-04] The home list's Unread section. On by default.
             Section {
                 // [FEAT-261107-09] Named after the rules the section follows.
-                Toggle(isOn: $unreadSection.isEnabled) {
+                Toggle(isOn: $unreadSectionEnabled) {
                     isRecent ? Text("Show Recent Section") : Text("Show Unread Section")
                 }
-                if unreadSection.isEnabled {
-                    Picker(selection: $unreadSection.maxVisible) {
+                .onChange(of: unreadSectionEnabled) { newValue in
+                    // Push into the model so the live list reacts immediately
+                    // (the model persists the same key in its didSet).
+                    UnreadSectionModel.shared.isEnabled = newValue
+                }
+                if unreadSectionEnabled {
+                    Picker(selection: $unreadSectionMaxVisible) {
                         ForEach(UnreadSectionModel.sizeChoices, id: \.self) { n in
                             Text(verbatim: "\(n)").tag(n)
                         }
                     } label: {
                         isRecent ? Text("Recent Section Size") : Text("Unread Section Size")
+                    }
+                    .onChange(of: unreadSectionMaxVisible) { newValue in
+                        UnreadSectionModel.shared.maxVisible = newValue
                     }
                 }
             } footer: {
@@ -503,29 +538,30 @@ struct AppearanceSettingsView: View {
 
             // [UI-261108-03] App icon and language are long lists, so each has
             // its own page; this page shows the current choice.
+            //
+            // [iOS15-port batch 12] The row label is a plain Text, NOT
+            // MinisLabeledContent. On iOS 15 that shim expands to
+            // HStack { label; Spacer; content } inside a List row's
+            // NavigationLink, and the Spacer makes the row's proposed width
+            // ambiguous — the cell re-proposes repeatedly during the push
+            // transition (same family as the intrinsicContentSize loss). A
+            // single Text lets the NavigationLink lay its own label and
+            // disclosure chevron; the current choice moves to the row's
+            // detail text via the label's trailing value.
             Section {
                 #if os(iOS)
                 if UIApplication.shared.supportsAlternateIcons {
                     NavigationLink {
                         AppIconPickerView()
                     } label: {
-                        MinisLabeledContent {
-                            Text(LocalizedStringKey(currentIcon.title))
-                        } label: {
-                            Text("App Icon")
-                        }
+                        Text("App Icon")
                     }
                 }
                 #endif
                 NavigationLink {
                     LanguagePickerView()
                 } label: {
-                    MinisLabeledContent {
-                        // The System row's name is localized; the others are native names.
-                        currentLanguage.id.isEmpty ? Text("System") : Text(verbatim: currentLanguage.name)
-                    } label: {
-                        Text("Language")
-                    }
+                    Text("Language")
                 }
             }
 
@@ -708,7 +744,18 @@ private struct InteractivePopGestureDisabler: UIViewRepresentable {
     private class GestureDisablerView: UIView {
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            setPopGesture(enabled: false)
+            // [iOS15-port batch 12] didMoveToWindow fires DURING the push
+            // transition that brought this page in. Toggling
+            // interactivePopGestureRecognizer.isEnabled while the transition
+            // coordinator is active is a known iOS 15 hang vector: the
+            // coordinator waits on a gesture state that never settles, and the
+            // page freezes half-pushed (the reported "进外观子页偶发卡死").
+            // Defer one runloop turn so the change lands after the transition
+            // has been handed over; the disable still applies before the user
+            // can drag.
+            DispatchQueue.main.async { [weak self] in
+                self?.setPopGesture(enabled: false)
+            }
         }
         override func willMove(toWindow newWindow: UIWindow?) {
             super.willMove(toWindow: newWindow)
