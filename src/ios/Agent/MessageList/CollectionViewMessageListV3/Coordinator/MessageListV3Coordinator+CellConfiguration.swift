@@ -301,8 +301,25 @@ extension CollectionViewMessageListV3.Coordinator {
                     // skips the measure. The seed is exact (see
                     // SelectableMarkdownView+FirstSeed), so it is also what a
                     // measure would have memoized.
-                    cell.seedMeasuredHeight(seed, width: cvW)
-                    layout.recordMeasuredHeight(forKey: memoKey, height: seed, boundsWidth: cvW)
+                    //
+                    // [iOS15-port batch 12] On iOS 15 the seed is deliberately
+                    // NOT taken. Its whole purpose is skipping the hosting
+                    // measure that would rebuild the text view — but on iOS 15
+                    // the representable's sizeThatFits(_:uiView:context:) is
+                    // dead code (ProposedViewSize is iOS 16+) and the cell's
+                    // height comes from intrinsicContentSize, a different
+                    // measurement engine than the seed's scratch-view
+                    // sizeThatFits. A seed that disagrees by even a fraction of
+                    // a line freezes the row at the wrong height and the
+                    // short-circuit never re-measures — the reported "会话内
+                    // 文字排版偶发错位，重进会话才恢复" (re-entering rebuilds
+                    // the per-session memo and clears the bad seed). The memo
+                    // branch above (a REAL prior self-size at this width) is
+                    // engine-consistent on both platforms and stays.
+                    if #available(iOS 16.0, *) {
+                        cell.seedMeasuredHeight(seed, width: cvW)
+                        layout.recordMeasuredHeight(forKey: memoKey, height: seed, boundsWidth: cvW)
+                    }
                 }
                 // [T-ios-user-msg-truncate-seed-starve] DO NOT seed from precalc.
                 //

@@ -578,6 +578,14 @@ struct SelectableMarkdownView: UIViewRepresentable {
             if textView.textContainer.size.width > 1 {
                 textView.updateAttachmentViews()
             }
+            // [iOS15-port batch 12] On iOS 15 the cell height comes from
+            // intrinsicContentSize (sizeThatFits(_:uiView:context:) is iOS 16+
+            // dead code), and this early return skips every invalidate below.
+            // A recycled view whose intrinsic was never (re)reported — e.g.
+            // bounds changed while detached — would keep a stale height.
+            // invalidateIntrinsicContentSize is cheap and idempotent; on iOS 16+
+            // it is likewise harmless (the representable measure path re-runs).
+            textView.invalidateIntrinsicContentSize()
             return
         }
         #if DEBUG

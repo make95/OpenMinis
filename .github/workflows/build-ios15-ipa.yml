@@ -199,14 +199,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "ios15.4-b${{ github.run_number }}" out/*.ipa \
-            --title "OpenMinis iOS 15.4 移植版 build ${{ github.run_number }}" \
-            --notes "OpenMinis 的 iOS 15.4 降级移植版（未签名 IPA）。
+          # 从 IOS15_CHANGELOG.md 提取本次构建号对应的条目作为发布说明。
+          # 找不到对应条目时回退到通用说明（不阻塞发布）。
+          TAG="ios15.4-b${{ github.run_number }}"
+          NOTES_FILE=$(mktemp)
+          python3 - "$TAG" > "$NOTES_FILE" <<'PYEOF'
+          import re, sys
+          tag = sys.argv[1]
+          try:
+              text = open("IOS15_CHANGELOG.md", encoding="utf-8").read()
+          except OSError:
+              sys.exit(0)
+          # 按 "## <tag>" 切块，取该 tag 的条目（到下一个 ## 为止）
+          m = re.search(r"^## " + re.escape(tag) + r"[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+          if m:
+              print(f"### {tag}")
+              print(m.group(1).strip())
+          PYEOF
+          if [ ! -s "$NOTES_FILE" ]; then
+            cat > "$NOTES_FILE" <<EOF
+          OpenMinis 的 iOS 15.4 降级移植版（未签名 IPA）。
 
           - 最低系统版本：iOS 15.4
           - 安装方式：TrollStore / 自签工具
           - 构建提交：${{ github.sha }}
-          - 上游项目：https://github.com/OpenMinis/OpenMinis （GPLv3）"
+          - 上游项目：https://github.com/OpenMinis/OpenMinis （GPLv3）
+          EOF
+          fi
+          echo "===== Release notes ====="; cat "$NOTES_FILE"
+          gh release create "$TAG" out/*.ipa \
+            --title "OpenMinis iOS 15.4 移植版 build ${{ github.run_number }}" \
+            --notes-file "$NOTES_FILE"
 
       - name: 失败时上传构建日志
         if: failure()
