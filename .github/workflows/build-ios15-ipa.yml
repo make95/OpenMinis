@@ -199,22 +199,38 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # 从 IOS15_CHANGELOG.md 提取本次构建号对应的条目作为发布说明。
-          # 找不到对应条目时回退到通用说明（不阻塞发布）。
+          # 从 IOS15_CHANGELOG.md 提取本次构建的更新日志作为发布说明。
+          # 匹配规则（按优先级）：
+          #   1. 本次构建号对应的条目（## ios15.4-b<run_number>）
+          #   2. 最新一个「待发布」条目（标题含「待分配构建号」占位符）
+          #   3. 都找不到 → 回退通用说明（不阻塞发布）
+          # 之所以要占位符回退：run_number 在构建前不可知（容量取消的 run
+          # 也会消耗编号），changelog 只能按提交写，构建号事后才知道。
           TAG="ios15.4-b${{ github.run_number }}"
+          SHA="${{ github.sha }}"
           NOTES_FILE=$(mktemp)
-          python3 - "$TAG" > "$NOTES_FILE" <<'PYEOF'
+          python3 - "$TAG" "$SHA" > "$NOTES_FILE" <<'PYEOF'
           import re, sys
-          tag = sys.argv[1]
+          tag, sha = sys.argv[1], sys.argv[2]
           try:
               text = open("IOS15_CHANGELOG.md", encoding="utf-8").read()
           except OSError:
               sys.exit(0)
-          # 按 "## <tag>" 切块，取该 tag 的条目（到下一个 ## 为止）
+          # 1) 精确匹配本次构建号
           m = re.search(r"^## " + re.escape(tag) + r"[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
           if m:
               print(f"### {tag}")
               print(m.group(1).strip())
+              sys.exit(0)
+          # 2) 最新一个含本提交哈希、且构建号未定（占位符）的条目
+          blocks = re.split(r"(?=^## )", text, flags=re.M)
+          for b in blocks:
+              if "待分配构建号" in b.split("\n", 1)[0] and sha[:10] in b:
+                  title = b.split("\n", 1)[0].lstrip("# ").strip()
+                  body = b.split("\n", 1)[1] if "\n" in b else ""
+                  print(f"### {title}")
+                  print(body.strip())
+                  sys.exit(0)
           PYEOF
           if [ ! -s "$NOTES_FILE" ]; then
             cat > "$NOTES_FILE" <<EOF
