@@ -59,6 +59,14 @@ extension SelectableMarkdownTextView {
     #endif
 
     override func layoutSubviews() {
+        // [ios15-port batch 11] 宽度变化时重新上报固有高度（见核心文件的
+        // intrinsicContentSize —— iOS 15 上 SwiftUI 用固有尺寸而非
+        // sizeThatFits(_:uiView:context:) 给 UIViewRepresentable 定尺寸，
+        // 宽度变了高度必须重报，否则单元格沿用旧宽度下测得的高度）。
+        if abs(bounds.width - lastIntrinsicLayoutWidth) > 0.5 {
+            lastIntrinsicLayoutWidth = bounds.width
+            invalidateIntrinsicContentSize()
+        }
         // TEMP(2026-05-13) — layoutSubviews slow-path probe. Most layout
         // work is fast; emit a direct-write line when a single
         // layoutSubviews pass takes >=50ms so a watchdog hang can be

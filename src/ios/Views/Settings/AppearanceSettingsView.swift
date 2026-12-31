@@ -69,7 +69,7 @@ private struct FontScaleRow: View {
     @Binding var level: FontScaleLevel
 
     private static let cases = FontScaleLevel.allCases
-    private let stepCount = FontScaleRow.cases.count  // 5
+    private let stepCount = FontScaleRow.cases.count  // 6 (xSmall…extraLarge)
 
     private var currentIndex: Int {
         Self.cases.firstIndex(of: level) ?? 0
@@ -622,6 +622,14 @@ struct LanguagePickerView: View {
             Section {
                 ForEach(supportedLanguages) { lang in
                     Button {
+                        // [ios15-port batch 11] Tapping the already-active language
+                        // must not rebuild anything: the `.id(appLanguage)` re-key
+                        // below is a whole-tree teardown + re-mount, and on the
+                        // iOS 15 legacy stack an unnecessary remount is exactly the
+                        // kind of rare, timing-dependent stall we saw on this page.
+                        // Mirrors AppIconPickerView's own `guard ... != option.id`
+                        // no-op guard.
+                        guard lang.id != appLanguage else { return }
                         // Persist a reopen-hint BEFORE flipping appLanguage —
                         // the @AppStorage write triggers the root
                         // `.id(appLanguage)` rebuild in MinisApp.swift, which

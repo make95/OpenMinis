@@ -165,6 +165,13 @@ extension ContentView {
                     selectedSessionId = target
                 }
             }
+            // [ios15-port batch 11] [T-ios-gh29-font-scale] iOS 15 回退栈同样需要
+            // 应用基础字体缩放。1.14 移植版把 .appFontScale() 挂在根 body 上覆盖
+            // 所有路径；1.16 只挂在 NavigationSplitView 两列（iOS 16+）和设置页，
+            // iOS 15 的聊天/侧栏完全收不到 appBaseScale —— 外观里调「应用基础」
+            // 滑块对会话页无效果的直接原因。只挂在 iOS 15 分支内部，
+            // 保持 iOS 16+ 路径与上游逐字节一致（GH#29 的列内注入方案不动）。
+            .appFontScale()
         }
     }
 
