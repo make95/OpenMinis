@@ -143,6 +143,22 @@ struct SessionSplitRow: View {
 
     var body: some View {
         let _ = HomeListPerf.rowBuilt()
+        if #unavailable(iOS 16.0) {
+            // [ios15-port] iOS 15 紧凑宽度下 `List(selection:)` 不会在点击时
+            // 写入选中值（选中只由 iPad 的 NavigationSplitView 侧栏由系统驱动），
+            // 因此 iOS 15 回退栈（MinisLegacyCompactStack）从 List 得不到任何
+            // 输入 —— 没有这个显式点击，点会话行没有任何反应。走动作通道
+            // （值语义，无闭包捕获视图，见 [T-ios-crash-contextmenu-uaf]）。
+            // iOS 16+ 保持系统选中原样，不加手势。
+            rowContent
+                .contentShape(Rectangle())
+                .onTapGesture { menuActions.send(.open(session.id)) }
+        } else {
+            rowContent
+        }
+    }
+
+    private var rowContent: some View {
         SessionRow(
             session: session,
             isHighlighted: isHighlighted,

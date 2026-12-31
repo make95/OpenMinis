@@ -85,10 +85,20 @@ extension ContentView {
         menuActions.handler = { [self] action in
             switch action {
             case .open(let sid):
-                // [T-nav-row-push-animation] A row tap keeps the push animation
-                // its NavigationLink used to give it (only when the stack is
-                // empty; see shouldAnimateSessionPush).
-                switchToSession(sid, animated: true)
+                if #unavailable(iOS 16.0) {
+                    // [ios15-port] iOS 15 回退栈（MinisLegacyCompactStack）由
+                    // selectedSessionId 驱动。系统返回按钮只清 selection、不清
+                    // navigationPath —— 返回后再点同一会话时路径值未变，
+                    // path→selection 的 onChange 不会触发，会话就打不开。
+                    // 因此这里直接写 selection（czl0614 的 1.14 移植同样做法）。
+                    searchFocused = false
+                    selectedSessionId = sid
+                } else {
+                    // [T-nav-row-push-animation] A row tap keeps the push animation
+                    // its NavigationLink used to give it (only when the stack is
+                    // empty; see shouldAnimateSessionPush).
+                    switchToSession(sid, animated: true)
+                }
             case .togglePin(let sid):
                 Task { @MainActor in
                     await ChatStore.shared.toggleSessionPin(sid)
