@@ -252,6 +252,51 @@ struct ProviderInstancesView: View {
         }
         store.reorderInstances(newGlobalIds)
     }
+    @ViewBuilder
+    private var providerSections: some View {
+                ForEach(ProviderType.allCases, id: \.self) { type in
+                    let instancesOfType = store.instances.filter { $0.providerType == type }
+                    if !instancesOfType.isEmpty {
+                        Section(type.displayName) {
+                            ForEach(instancesOfType) { instance in
+                                NavigationLink {
+                                    ProviderInstanceDetailView(instanceId: instance.id)
+                                } label: {
+                                    InstanceRow(instance: instance)
+                                }
+                                // [T-provider-group-swipe-actions] Swipe actions and
+                                // `.onMove` coexist without extra work: UIKit routes a
+                                // horizontal drag to the row's swipe actions and a
+                                // vertical one to the reorder engine, and in edit mode
+                                // the drag handles take over entirely. No custom
+                                // gesture is introduced here precisely so that
+                                // arbitration stays UIKit's.
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    // Destructive first = rightmost, the platform's
+                                    // position for Delete. `allowsFullSwipe: false`
+                                    // so a long swipe cannot delete a provider (and
+                                    // its keys) without the confirmation below.
+                                    Button(role: .destructive) {
+                                        pendingDeleteInstance = instance
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
+                                    Button {
+                                        editingInstanceId = instance.id
+                                    } label: {
+                                        Label("Edit", systemImage: "pencil")
+                                    }
+                                    .tint(.blue)
+                                }
+                            }
+                            .onMove { source, destination in
+                                moveInstances(in: type, from: source, to: destination)
+                            }
+                        }
+                    }
+                }
+    }
+
 }
 
 // MARK: - Instance Row
@@ -413,50 +458,6 @@ private extension ProviderConfigStore.ShadowVoiceProvider {
     /// The Voice Services row's identity in the providers List, distinct from
     /// the instance row's (`instanceId`) in the provider-type section.
     var voiceRowID: String { "voice:" + instanceId }
+
 }
 
-
-    @ViewBuilder
-    private var providerSections: some View {
-                ForEach(ProviderType.allCases, id: \.self) { type in
-                    let instancesOfType = store.instances.filter { $0.providerType == type }
-                    if !instancesOfType.isEmpty {
-                        Section(type.displayName) {
-                            ForEach(instancesOfType) { instance in
-                                NavigationLink {
-                                    ProviderInstanceDetailView(instanceId: instance.id)
-                                } label: {
-                                    InstanceRow(instance: instance)
-                                }
-                                // [T-provider-group-swipe-actions] Swipe actions and
-                                // `.onMove` coexist without extra work: UIKit routes a
-                                // horizontal drag to the row's swipe actions and a
-                                // vertical one to the reorder engine, and in edit mode
-                                // the drag handles take over entirely. No custom
-                                // gesture is introduced here precisely so that
-                                // arbitration stays UIKit's.
-                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                    // Destructive first = rightmost, the platform's
-                                    // position for Delete. `allowsFullSwipe: false`
-                                    // so a long swipe cannot delete a provider (and
-                                    // its keys) without the confirmation below.
-                                    Button(role: .destructive) {
-                                        pendingDeleteInstance = instance
-                                    } label: {
-                                        Label("Delete", systemImage: "trash")
-                                    }
-                                    Button {
-                                        editingInstanceId = instance.id
-                                    } label: {
-                                        Label("Edit", systemImage: "pencil")
-                                    }
-                                    .tint(.blue)
-                                }
-                            }
-                            .onMove { source, destination in
-                                moveInstances(in: type, from: source, to: destination)
-                            }
-                        }
-                    }
-                }
-    }

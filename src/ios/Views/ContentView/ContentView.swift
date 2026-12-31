@@ -1507,11 +1507,6 @@ struct ContentView: View {
     /// Namespace tying the search FAB and the expanded search bar together as one
     /// glass fragment, so the two morph instead of cross-fading (iOS 26+).
     @Namespace var fabGlassNamespace
-}
-
-
-    /// Extracted from the `navigationPath` observer: the inline closure was
-    /// too large for the iOS 15 type-checker.
     private func handleNavigationPathChanged() {
             // [PERF-261030-01] Remember the search field's focus on the way in.
             noteSearchFocusForNavigation()
@@ -1621,3 +1616,6 @@ struct ContentView: View {
             }
             fetchAlarmsIfNeeded()
     }
+
+}
+
