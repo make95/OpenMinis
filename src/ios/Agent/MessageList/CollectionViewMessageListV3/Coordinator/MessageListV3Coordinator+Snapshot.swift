@@ -737,6 +737,33 @@ extension CollectionViewMessageListV3.Coordinator {
                         footerProminent = isFooterProminent(footerMsgId, footerMessage: footerMsg,
                                                             messages: messages, vm: vm)
                         layout.setFooterHug(!footerProminent, at: i)
+                        // [batch21-A] A footer whose shape grew without a
+                        // bridge-binding edge (an error landing mid-turn
+                        // moves none of isProcessing/autoRetry/canResume)
+                        // keeps its old measured height here, and the
+                        // guard below then skips seeding entirely — the
+                        // banner crops into the quiet frame. If the held
+                        // height cannot contain the sections the footer
+                        // now stacks, raise it to the seed and clear the
+                        // cell's own cache so a PLAF cache-hit cannot
+                        // write the short height back. The empty-footer
+                        // shrink is the mirror: nothing renders, so a
+                        // banner-sized frame is pure phantom gap. Real
+                        // measurements taller than the seed (Dynamic
+                        // Type) are otherwise left alone.
+                        if let held = layout.cachedHeight(at: i) {
+                            let seed = footerSeedHeight(messageId: footerMsgId,
+                                                        messages: messages)
+                            if held < seed - 2 || (seed <= 4 && held > 12) {
+                                layout.setMeasuredHeight(seed, at: i)
+                                if let cv = viewController?.collectionView,
+                                   let cur = dataSource?.snapshot().itemIdentifiers
+                                       .firstIndex(of: item) {
+                                    (cv.cellForItem(at: IndexPath(item: cur, section: 0))
+                                        as? SelfSizingCell)?.clearCachedHeight()
+                                }
+                            }
+                        }
                     }
 
                     guard layout.cachedHeight(at: i) == nil else { continue }
@@ -783,18 +810,17 @@ extension CollectionViewMessageListV3.Coordinator {
 
                     case .assistantFooter(let footerMsgId):
                         // Prominent banners (error/resume/typing) measure
-                        // ~52-56pt; the quiet meta footer is ~0-4pt. Seeding
-                        // closer to the real height keeps the first-display
-                        // correction (and its scroll shift) small.
+                        // ~56pt alone, more stacked; the quiet meta footer
+                        // is ~0-4pt. Seeding closer to the real height
+                        // keeps the first-display correction (and its
+                        // scroll shift) small.
                         // (footerProminent computed above, pre-guard.)
-                        // [T-interrupt-banner-hit] 52pt prominent / 56pt for a
-                        // two-line error (was a flat 48pt, which under-seeded
-                        // every banner and cropped it on the first frame).
-                        let footerMsg = messageIndex[footerMsgId].flatMap {
-                            $0 < messages.count ? messages[$0] : nil
-                        }
-                        let footerSeed = footerSeedHeight(message: footerMsg,
-                                                          prominent: footerProminent)
+                        // [batch21-A] Section-sum seed (see +FooterHeight):
+                        // the old flat 52/56 tier forgot the footer's own
+                        // padding and any typing/usage row stacked with
+                        // the banner.
+                        let footerSeed = footerSeedHeight(messageId: footerMsgId,
+                                                          messages: messages)
                         layout.setEstimatedHeight(footerSeed, at: i)
                         #if DEBUG
                         // [BottomGapDiag] The footer is the item DIRECTLY BELOW

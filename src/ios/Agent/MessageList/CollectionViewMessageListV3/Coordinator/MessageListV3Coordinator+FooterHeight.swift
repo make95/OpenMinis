@@ -124,30 +124,50 @@ extension CollectionViewMessageListV3.Coordinator {
 
         /// [T-interrupt-banner-hit] Seed height for a footer that has not
         /// measured yet (or whose measured height was just invalidated).
-        /// A prominent footer (typing / resume / error banner) is 52pt — the
-        /// banner's 44pt button hit area plus its vertical padding — and a
-        /// two-line error is 56pt; the quiet meta footer keeps the old 4pt.
-        /// The previous flat 48pt under-seeded every banner, so the first
-        /// frame cropped it until a correction landed.
-        func footerSeedHeight(message: ChatMessage?, prominent: Bool) -> CGFloat {
-            if let error = message?.error {
-                return FooterHeightShape.errorLineBucket(for: error) >= 2 ? 56 : 52
-            }
-            return prominent ? 52 : 4
+        ///
+        /// [batch21-A] The seed is now the SUM of the sections the footer
+        /// actually stacks (BridgedAssistantFooterV3: VStack spacing 8,
+        /// vertical padding 2+2), not one flat prominent tier:
+        ///   typing row 20 (15pt medium line) · banner 52 (44pt button hit
+        ///   area + 4+4 banner padding) · usage row 18 (10pt capsule + 3+3)
+        /// so a lone banner seeds 56 — batch15's 52 forgot the footer's own
+        /// 4pt padding and under-seeded every banner by exactly that — and
+        /// typing-over-error (auto-retry: the indicator and the red banner
+        /// are on screen together) seeds 84 instead of cropping to 52.
+        /// The quiet footer keeps the old 4pt.
+        static func footerSeedHeight(typing: Bool, banner: Bool, usage: Bool) -> CGFloat {
+            var sections: [CGFloat] = []
+            if typing { sections.append(20) }
+            if banner { sections.append(52) }
+            if usage { sections.append(18) }
+            guard !sections.isEmpty else { return 4 }
+            return sections.reduce(0, +) + CGFloat(sections.count - 1) * 8 + 4
         }
 
         /// The seed for one message's footer in its CURRENT state, for the
         /// invalidation paths that run outside a snapshot apply (where the
-        /// seed loop never re-runs). Falls back to the prominent tier when
-        /// the message is no longer around: the row is about to leave the
-        /// snapshot anyway, and over-seeding beats the 200pt default.
-        func footerSeedHeight(messageId: UUID) -> CGFloat {
-            guard let vm,
-                  let message = vm.messages.first(where: { $0.id == messageId })
-            else { return 52 }
-            let prominent = isFooterProminent(messageId, footerMessage: message,
-                                              messages: vm.messages, vm: vm)
-            return footerSeedHeight(message: message, prominent: prominent)
+        /// seed loop never re-runs). Falls back to the lone-banner tier
+        /// when the message is no longer around: the row is about to leave
+        /// the snapshot anyway, and over-seeding beats the 200pt default.
+        ///
+        /// Section visibility mirrors BridgedAssistantFooterV3's branches.
+        /// The bridge is preferred where it exists (it carries the
+        /// tracker-active gate on canResume and the live-tail rule on
+        /// isActiveMessage, both already applied by updateBridge); the vm
+        /// derivation covers a footer whose bridge has not been created yet
+        /// (snapshot seed loop on first display).
+        func footerSeedHeight(messageId: UUID, messages: [ChatMessage]? = nil) -> CGFloat {
+            let msgs = messages ?? vm?.messages ?? []
+            guard let vm, let message = msgs.first(where: { $0.id == messageId })
+            else { return Self.footerSeedHeight(typing: false, banner: true, usage: false) }
+            let bridge = cellBridges[messageId]
+            let isLast = msgs.last?.id == messageId
+            let typing = (bridge?.isActiveMessage ?? (isLast && vm.isProcessing))
+                && message.shouldShowTypingIndicator
+            let banner = message.error != nil
+                || (bridge?.canResume ?? (isLast && vm.canResume && !vm.isProcessing))
+            return Self.footerSeedHeight(typing: typing, banner: banner,
+                                         usage: bridge?.showUsage ?? false)
         }
 
         /// [T-interrupt-banner-hit] Drop a footer's layout-side height AND
@@ -156,15 +176,40 @@ extension CollectionViewMessageListV3.Coordinator {
         /// old shape's seed, e.g. 4pt quiet under a fresh resume banner).
         /// `invalidateHeight` alone removes only the measured cache, so the
         /// frame stayed at the stale fallback until something re-measured —
-        /// which, with the hug unchanged, nothing did. The estimate is
-        /// rewritten synchronously to the new shape's seed (after
-        /// `invalidateHeight`, whose cache removal is what lets
-        /// `setEstimatedHeight` write), so the very next layout pass already
-        /// reserves banner-sized space.
+        /// which, with the hug unchanged, nothing did.
+        ///
+        /// [batch21-A] Why batch15's estimate rewrite did not hold on
+        /// iOS 15: the deferred reconfigure it scheduled runs
+        /// `configureCell`, whose tail re-estimates every unmeasured,
+        /// un-precalc'd row through the STATIC `estimateItemHeight` — and
+        /// that function cannot see the bridge, so a resume/typing footer
+        /// (no `message.error`) estimated back to the quiet 4pt, silently
+        /// overwriting the 52pt seed. `prepare()` then framed the banner
+        /// cell at 4pt, and nothing corrected it: on iOS 15 the legacy
+        /// hosting view's `invalidateIntrinsicContentSize` does not make
+        /// UIKit re-ask `preferredLayoutAttributesFitting` for an
+        /// already-visible cell (that invalidation plumbing is
+        /// UIHostingConfiguration's, iOS 16+), so the correction batch15
+        /// was waiting for never arrived. The banner rendered centred on
+        /// a 4pt frame, cropped by `contentView.clipsToBounds`, its
+        /// button outside the cell — misaligned and untappable.
+        ///
+        /// So the seed is written as the MEASURED height, not only the
+        /// estimate: `prepare()` prefers it over every fallback,
+        /// `configureCell`'s re-estimate tail is gated on
+        /// `cachedHeight == nil` and cannot clobber it, and the frame is
+        /// right on the next layout pass whether or not UIKit ever
+        /// re-measures. A real self-size that disagrees by >2pt still
+        /// wins through the normal invalidation context. The explicit
+        /// `invalidateLayout()` is the other half batch15 lacked: with
+        /// the hug unchanged, nothing else asked `prepare()` to re-flow.
         func invalidateFooterLayoutHeight(at index: Int, messageId: UUID, layout: MessageListLayout) {
             layout.invalidateHeight(at: index)
             layout.clearPrecalcHeight(at: index)
-            layout.setEstimatedHeight(footerSeedHeight(messageId: messageId), at: index)
+            let seed = footerSeedHeight(messageId: messageId)
+            layout.setEstimatedHeight(seed, at: index)
+            layout.setMeasuredHeight(seed, at: index)
+            layout.invalidateLayout()
         }
 
         /// [T-interrupt-banner-hit] Force the footer cell to re-measure on

@@ -350,14 +350,17 @@ extension CollectionViewMessageListV3.Coordinator {
                 }
             case .assistantFooter(let msgId):
                 // [T-interrupt-banner-hit] An error banner is not the quiet
-                // 4pt meta footer: seed it at the banner tiers (52pt, 56pt
-                // for a two-line error) so an estimate-driven first layout
-                // does not crop it. Typing/resume state lives on the bridge,
-                // which this static estimate cannot see; those seeds are
-                // written by the snapshot loop / footer invalidation.
-                guard let error = messages.first(where: { $0.id == msgId })?.error
+                // 4pt meta footer: seed it at the lone-banner height (52pt
+                // banner + the footer's 4pt padding = 56) so an
+                // estimate-driven first layout does not crop it.
+                // Typing/resume/usage state lives on the bridge, which
+                // this static estimate cannot see; the authoritative
+                // section-sum seed is `footerSeedHeight(messageId:)` in
+                // +FooterHeight, and configureCell routes footers there —
+                // this branch only serves the generic estimate callers.
+                guard messages.first(where: { $0.id == msgId })?.error != nil
                 else { return 4 }
-                return FooterHeightShape.errorLineBucket(for: error) >= 2 ? 56 : 52
+                return 56
             case .toolGroup:
                 return ToolGroupRowView.rowHeight
             }

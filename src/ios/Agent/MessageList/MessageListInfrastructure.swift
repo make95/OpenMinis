@@ -660,6 +660,14 @@ class SelfSizingCell: UICollectionViewCell {
         lastComputedHeight = nil
         lastComputedWidth = nil
         lastMeasureMediaTime = nil
+        // [batch21-A] The seed is a cached height too: it short-circuits
+        // PLAF and promotes itself into lastComputedHeight, so a clear
+        // that left it behind (every shape-flip / async-content
+        // invalidation) could resurrect the OLD shape's height on the
+        // next self-size and freeze it there. configureCell re-seeds
+        // after applyContentConfiguration when a seed is still valid.
+        seededHeight = nil
+        seededWidth = nil
     }
 
     override func prepareForReuse() {

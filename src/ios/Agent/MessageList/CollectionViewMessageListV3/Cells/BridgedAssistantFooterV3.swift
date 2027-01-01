@@ -247,10 +247,13 @@ struct BridgedAssistantFooterV3: View {
             }
         }
         // Vertical padding 10 → 4: the 44pt hit area now sets the banner
-        // height (52pt seeded, 56pt for a two-line error — see
-        // `footerSeedHeight` in +FooterHeight).
+        // height. [batch21-A] minHeight pins the banner section at the
+        // 52pt the layout seed assumes (44 + 4 + 4), so the rendered
+        // height and the seeded frame height agree by construction
+        // instead of depending on a self-size correction that iOS 15's
+        // legacy hosting view may never trigger.
         .padding(.horizontal, 10).padding(.vertical, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
         .background(Color.red.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
@@ -280,9 +283,10 @@ struct BridgedAssistantFooterV3: View {
             }
         }
         // Vertical padding 10 → 4: the 44pt hit area now sets the banner
-        // height (52pt seeded — see `footerSeedHeight` in +FooterHeight).
+        // height. [batch21-A] minHeight 52 = the layout seed's banner
+        // section, as on the error banner above.
         .padding(.horizontal, 10).padding(.vertical, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
         .background(Color.orange.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 10))
         .contentShape(Rectangle())
         .onTapGesture { bridge.onResume?() }

@@ -349,8 +349,21 @@ extension CollectionViewMessageListV3.Coordinator {
             if let layout = viewController?.messageListLayout,
                layout.cachedHeight(at: indexPath.item) == nil,
                !layout.hasPrecalcHeight(at: indexPath.item) {
-                let est = Self.estimateItemHeight(item, messages: messages,
+                // [batch21-A] A footer must not take the static estimate:
+                // it cannot see the bridge, so a resume/typing banner
+                // (no message.error) estimates to the quiet 4pt and this
+                // tail silently overwrote the banner seed the shape-flip
+                // invalidation had just written — the frame stayed 4pt
+                // tall under a full-height banner on iOS 15, where no
+                // hosting-intrinsic invalidation re-asks the cell to
+                // self-size. The section-sum seed knows the real shape.
+                let est: CGFloat
+                if case .assistantFooter(let footerMsgId) = item {
+                    est = footerSeedHeight(messageId: footerMsgId, messages: messages)
+                } else {
+                    est = Self.estimateItemHeight(item, messages: messages,
                                                   width: viewController?.collectionView.bounds.width ?? 390)
+                }
                 layout.setEstimatedHeight(est, at: indexPath.item)
             }
         }

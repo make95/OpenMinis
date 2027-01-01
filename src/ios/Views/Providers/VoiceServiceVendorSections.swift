@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import UIKit
 import UniformTypeIdentifiers
 
 // MARK: - TTS vendor settings  [T-tts-vendor-settings]
@@ -509,6 +510,69 @@ private struct VoiceRewardsLinkRow: View {
     }
 }
 
+// MARK: - Voice file picker [batch21-A]
+
+/// Presents the system document picker from UIKit instead of SwiftUI's
+/// `.fileImporter`.
+///
+/// Why: the three voice file entrances (FineVoice/Fish voice-pack import,
+/// MiMo clone sample, Fish clone audio) live on a `Section`/`Group` inside
+/// a `List`, stacked with `.alert` / `.confirmationDialog` on the same
+/// view. On iOS 15 a List section has no stable presentation host (the
+/// Shadow page already documents this for `.sheet`: "a .sheet on a Section
+/// inside a List has no stable host"), and multiple presentation modifiers
+/// on one view conflict — tapping "Import Voice File" simply never opened
+/// Files. `fileImporter` itself is native on iOS 15 and there is no
+/// LegacyIOSCompat shim swallowing it; the host is the problem, so the
+/// picker is presented from the topmost view controller, outside SwiftUI
+/// presentation entirely. `asCopy: true` hands back a sandbox copy, so
+/// callers never depend on security-scoped access outliving the picker.
+/// Cancellation reports `CocoaError.userCancelled`, matching what the
+/// existing handlers already check for.
+enum VoiceFilePicker {
+    private final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        var completion: ((Result<URL, Error>) -> Void)?
+        func documentPicker(_ controller: UIDocumentPickerViewController,
+                            didPickDocumentsAt urls: [URL]) {
+            let completion = self.completion
+            self.completion = nil
+            if let url = urls.first {
+                completion?(.success(url))
+            } else {
+                completion?(.failure(CocoaError(.userCancelled)))
+            }
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            let completion = self.completion
+            self.completion = nil
+            completion?(.failure(CocoaError(.userCancelled)))
+        }
+    }
+
+    /// Retained for the picker's lifetime; replaced on each presentation.
+    private static var activeCoordinator: Coordinator?
+
+    static func present(types: [UTType],
+                        completion: @escaping (Result<URL, Error>) -> Void) {
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+            ?? UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }.first
+        var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController
+        while let presented = top?.presentedViewController { top = presented }
+        guard let top, !(top is UIDocumentPickerViewController) else { return }
+        let coordinator = Coordinator()
+        coordinator.completion = completion
+        activeCoordinator = coordinator
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types,
+                                                    asCopy: true)
+        picker.delegate = coordinator
+        picker.allowsMultipleSelection = false
+        top.present(picker, animated: true)
+    }
+}
+
 // MARK: - Voice library / clone entry points
 
 struct VoiceVendorLibrarySection: View {
@@ -516,7 +580,6 @@ struct VoiceVendorLibrarySection: View {
     let vendor: VoiceServiceVendorKind
 
     @ObservedObject private var packStore = ImportedVoicePackStore.shared
-    @State private var showImporter = false
     @State private var importMessage: String?
     @State private var errorMessage: String?
     @State private var packToDelete: ImportedVoicePack?
@@ -553,7 +616,12 @@ struct VoiceVendorLibrarySection: View {
     var body: some View {
         Section {
             NavigationLink {
+                // [batch21-A] Stable identity: the parent page re-renders on
+                // every ProviderConfigStore publish, and on iOS 15 a
+                // recreated NavigationLink destination can reset the
+                // catalog's @State (items, scroll position) mid-browse.
                 VoiceCatalogListView(instanceId: instanceId, vendor: vendor)
+                    .id("voice-catalog-\(instanceId)-\(String(describing: vendor))")
             } label: {
                 Label(AppLocalized("Official Voice Library",
                                    comment: "Link to the vendor voice catalog"),
@@ -561,7 +629,9 @@ struct VoiceVendorLibrarySection: View {
             }
             if vendor.importedVendor != nil {
                 Button {
-                    showImporter = true
+                    VoiceFilePicker.present(types: [.json]) { result in
+                        handleImport(result)
+                    }
                 } label: {
                     Label(AppLocalized("Import Voice File",
                                        comment: "Button to import a voice pack JSON file"),
@@ -592,9 +662,6 @@ struct VoiceVendorLibrarySection: View {
         }
         .onAppear {
             packStore.loadIfNeeded()
-        }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
-            handleImport(result)
         }
         .alert(AppLocalized("Import Voice File",
                             comment: "Title of the voice pack import result alert"),
@@ -1107,7 +1174,6 @@ private struct VoiceVendorParametersForm: View {
     let vendor: VoiceServiceVendorKind
     @Binding var settings: VoiceVendorSettings
 
-    @State private var showCloneSamplePicker = false
     @State private var errorMessage: String?
     @State private var textSaveTask: Task<Void, Never>?
 
@@ -1126,10 +1192,6 @@ private struct VoiceVendorParametersForm: View {
             case .deepgram: deepgramRows
             case .xunfei: xunfeiRows
             }
-        }
-        .fileImporter(isPresented: $showCloneSamplePicker,
-                      allowedContentTypes: Self.cloneSampleTypes) { result in
-            handleCloneSamplePick(result)
         }
         .voiceCatalogErrorAlert($errorMessage)
         .onDisappear {
@@ -1424,7 +1486,9 @@ private struct VoiceVendorParametersForm: View {
                               comment: "MiMo voice-clone sample row label"))
         }
         Button {
-            showCloneSamplePicker = true
+            VoiceFilePicker.present(types: Self.cloneSampleTypes) { result in
+                handleCloneSamplePick(result)
+            }
         } label: {
             Label(AppLocalized("Choose Audio File",
                                comment: "MiMo clone sample file picker button"),
@@ -1800,16 +1864,19 @@ struct VoiceCatalogListView: View {
     }
 
     var body: some View {
+        // [batch21-A] Constant section structure. The no-key state used to
+        // REPLACE the whole list content (one section instead of three),
+        // and `hasKey` flips in onAppear — on iOS 15's UITableView-backed
+        // List a structural change like that reloads the table and resets
+        // the scroll offset to the top, which is the reported "scrolling
+        // the official library occasionally jumps back to the top" (any
+        // later store publish re-evaluating the branch could do the same).
+        // The no-key rows now live inside the results section; the three
+        // sections exist in every state.
         List {
-            if vendor.libraryNeedsKey && !hasKey {
-                Section {
-                    VoiceVendorNoKeyRows(instanceId: instanceId)
-                }
-            } else {
-                filterSection
-                resultsSection
-                manualAddSection
-            }
+            filterSection
+            resultsSection
+            manualAddSection
         }
         .navigationTitle(AppLocalized("Official Voice Library",
                                       comment: "Voice catalog page title"))
@@ -1909,7 +1976,9 @@ struct VoiceCatalogListView: View {
     @ViewBuilder
     private var resultsSection: some View {
         Section {
-            if isLoading && items.isEmpty {
+            if vendor.libraryNeedsKey && !hasKey {
+                VoiceVendorNoKeyRows(instanceId: instanceId)
+            } else if isLoading && items.isEmpty {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text(AppLocalized("Loading voices…",
@@ -1922,6 +1991,12 @@ struct VoiceCatalogListView: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(visibleItems, id: \.id) { item in
+                // [batch21-A] Equatable rows: this view observes the whole
+                // ProviderConfigStore, so any store publish (sync, quota,
+                // installing a voice) re-evaluates the body; without the
+                // gate every visible row re-renders and re-measures, and
+                // iOS 15's List answers that churn by reloading cells and
+                // snapping the offset to the top.
                 VoiceCatalogRow(
                     item: item,
                     isInstalled: installedVoiceIds.contains(item.id),
@@ -1929,6 +2004,7 @@ struct VoiceCatalogListView: View {
                     isPlaying: playingId == item.id,
                     onPreview: { preview(item) },
                     onUse: { use(item) })
+                .equatable()
             }
             if canLoadMore {
                 Button {
@@ -1990,12 +2066,21 @@ struct VoiceCatalogListView: View {
 
     // MARK: Loading
 
+    /// [batch21-A] First occurrence wins, order preserved. A vendor reply
+    /// (or static table) carrying the same voice id twice gave the
+    /// ForEach duplicate identities — undefined diffing in SwiftUI's
+    /// List, one of the ways the scroll position reset itself.
+    private static func deduped(_ batch: [VoiceCatalogItem]) -> [VoiceCatalogItem] {
+        var seen = Set<String>()
+        return batch.filter { seen.insert($0.id).inserted }
+    }
+
     @MainActor
     private func load(reset: Bool) async {
         guard !isLoading else { return }
         // Static tables need no key and no network.
         if let staticVoices = vendor.staticVoices {
-            items = staticVoices
+            items = Self.deduped(staticVoices)
             canLoadMore = false
             hasLoaded = true
             return
@@ -2010,10 +2095,12 @@ struct VoiceCatalogListView: View {
         do {
             let batch = try await fetchPage(credentials: credentials, page: page)
             if reset {
-                items = batch
+                items = Self.deduped(batch)
             } else {
+                // Append-only: existing rows keep their identity and
+                // position, so pagination never re-diffs the rows above.
                 let known = Set(items.map(\.id))
-                items.append(contentsOf: batch.filter { !known.contains($0.id) })
+                items.append(contentsOf: Self.deduped(batch).filter { !known.contains($0.id) })
             }
             nextPage = page + 1
             // Only Fish / FineVoice paginate; the other APIs return the
@@ -2121,13 +2208,22 @@ struct VoiceCatalogListView: View {
     }
 }
 
-private struct VoiceCatalogRow: View {
+private struct VoiceCatalogRow: View, Equatable {
     let item: VoiceCatalogItem
     let isInstalled: Bool
     let isPreviewLoading: Bool
     let isPlaying: Bool
     let onPreview: () -> Void
     let onUse: () -> Void
+
+    /// Closures are recreated on every parent render and always capture
+    /// the same item, so equality is the rendered inputs only.
+    static func == (lhs: VoiceCatalogRow, rhs: VoiceCatalogRow) -> Bool {
+        lhs.item == rhs.item
+            && lhs.isInstalled == rhs.isInstalled
+            && lhs.isPreviewLoading == rhs.isPreviewLoading
+            && lhs.isPlaying == rhs.isPlaying
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -2245,7 +2341,6 @@ private struct FishCloneForm: View {
     @State private var transcript = ""
     @State private var pickedFileURL: URL?
     @State private var pickedFileName: String?
-    @State private var showFilePicker = false
     @State private var isUploading = false
     @State private var isChecking = false
     @State private var clonedVoiceId: String?
@@ -2269,7 +2364,9 @@ private struct FishCloneForm: View {
                 TextField(AppLocalized("Voice name", comment: "Fish clone name field placeholder"),
                           text: $title)
                 Button {
-                    showFilePicker = true
+                    VoiceFilePicker.present(types: Self.audioTypes) { result in
+                        handleFilePick(result)
+                    }
                 } label: {
                     Label(pickedFileName
                             ?? AppLocalized("Choose Audio File",
@@ -2318,10 +2415,6 @@ private struct FishCloneForm: View {
         .onAppear {
             hasKey = VoiceVendorCredentials.hasKey(instanceId: instanceId)
         }
-        .fileImporter(isPresented: $showFilePicker,
-                      allowedContentTypes: Self.audioTypes) { result in
-            handleFilePick(result)
-        }
         .voiceCatalogErrorAlert($errorMessage)
     }
 
@@ -2334,7 +2427,9 @@ private struct FishCloneForm: View {
     private func handleFilePick(_ result: Result<URL, Error>) {
         switch result {
         case .failure(let error):
-            errorMessage = voiceCatalogErrorMessage(error)
+            if (error as NSError).code != CocoaError.userCancelled.rawValue {
+                errorMessage = voiceCatalogErrorMessage(error)
+            }
         case .success(let url):
             let ext = url.pathExtension.lowercased()
             guard ["wav", "mp3", "flac"].contains(ext) else {
