@@ -216,6 +216,9 @@ jobs:
               text = open("IOS15_CHANGELOG.md", encoding="utf-8").read()
           except OSError:
               sys.exit(0)
+          # 去掉 markdown 标题行里的代码围栏，避免文件头部的格式模板（含「待分配构建号」
+          # 占位符）被当成候选条目。只对匹配用，不改文件本身。
+          text = re.sub(r"^```[A-Za-z0-9_-]*\n.*?^```", "", text, flags=re.M | re.S)
           # 1) 精确匹配本次构建号
           m = re.search(r"^## " + re.escape(tag) + r"[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
           if m:
