@@ -233,6 +233,9 @@ struct MinisApp: App {
                 // copy). It lays itself out full-screen (bottom-trailing capsule +
                 // tap-to-dismiss catcher), so no positioning wrapper here.
                 SpeechPlayerControl()
+                // [batch21-D] Automatic update-check popup over the main
+                // page. Below AppLockOverlay so the lock screen covers it.
+                UpdatePopupOverlay(origin: .automatic)
                 AppLockOverlay()
             }
                 .onReceive(SessionLockStore.shared.$appIsLocked) { locked in
@@ -608,6 +611,10 @@ struct MinisApp: App {
                 // actives catch up a scheduled time that passed while the
                 // app was closed. Also re-check the TTS cache size limit.
                 VoiceCheckInManager.shared.onAppBecameActive()
+                // [batch21-D] Automatic update check: once per cold
+                // launch, only when the Settings > About toggle is on
+                // (the checker guards both).
+                UpdateChecker.shared.checkOnLaunchIfNeeded()
                 Task.detached(priority: .utility) {
                     TTSAudioCache.shared.enforceLimit()
                 }

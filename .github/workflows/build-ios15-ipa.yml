@@ -37,6 +37,26 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: 读取版本号（单一出处 Configs/Version.xcconfig）
+        run: |
+          # [batch21-D] 版本号只在 src/ios/Configs/Version.xcconfig 里维护
+          # （1.16-1、1.16-2…，递增只改 MINIS_BUILD_NUMBER）。App 显示版本、
+          # IPA 文件名、Release 标签/标题都从这里派生，保证一致。
+          XC=src/ios/Configs/Version.xcconfig
+          MARKETING=$(sed -n 's/^MINIS_MARKETING_VERSION[[:space:]]*=[[:space:]]*//p' "$XC" | tr -d ' \r')
+          BUILD_NO=$(sed -n 's/^MINIS_BUILD_NUMBER[[:space:]]*=[[:space:]]*//p' "$XC" | tr -d ' \r')
+          if ! echo "$MARKETING" | grep -Eq '^[0-9]+(\.[0-9]+)+$' || ! echo "$BUILD_NO" | grep -Eq '^[0-9]+$'; then
+            echo "::error::Version.xcconfig 解析失败：MARKETING='$MARKETING' BUILD_NO='$BUILD_NO'" >&2
+            exit 1
+          fi
+          VERSION="${MARKETING}-${BUILD_NO}"
+          echo "版本号：${VERSION}（MARKETING_VERSION=${MARKETING}，CURRENT_PROJECT_VERSION=${BUILD_NO}）"
+          {
+            echo "MINIS_MARKETING_VERSION=${MARKETING}"
+            echo "MINIS_BUILD_NUMBER=${BUILD_NO}"
+            echo "MINIS_VERSION=${VERSION}"
+          } >> "$GITHUB_ENV"
+
       - name: 安装 Go 1.25（rclone 需要）
         uses: actions/setup-go@v5
         with:
@@ -172,6 +192,15 @@ jobs:
           echo "--- Info.plist 关键项 ---"
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist"
+          # [batch21-D] App 内版本必须与 Version.xcconfig 一致（显示版本
+          # = CFBundleShortVersionString-CFBundleVersion，如 1.16-1）。
+          APP_MARKETING=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
+          APP_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
+          echo "App 版本：${APP_MARKETING}-${APP_BUILD}（期望 ${MINIS_VERSION}）"
+          if [ "$APP_MARKETING" != "$MINIS_MARKETING_VERSION" ] || [ "$APP_BUILD" != "$MINIS_BUILD_NUMBER" ]; then
+            echo "::error::App 版本 ${APP_MARKETING}-${APP_BUILD} 与 Version.xcconfig 的 ${MINIS_VERSION} 不一致" >&2
+            exit 1
+          fi
           echo "--- 主二进制 LC_BUILD_VERSION minos ---"
           otool -l "$APP/Minis" | grep -A4 LC_BUILD_VERSION | head -12
           echo "--- 内嵌扩展 ---"
@@ -184,14 +213,16 @@ jobs:
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry "Minis-ios15.4-unsigned.ipa" Payload
-          ls -lh Minis-ios15.4-unsigned.ipa
-          unzip -l Minis-ios15.4-unsigned.ipa | head -5
+          # [batch21-D] 文件名带版本号，如 Minis-1.16-1-ios15.4-unsigned.ipa
+          IPA="Minis-${MINIS_VERSION}-ios15.4-unsigned.ipa"
+          zip -qry "$IPA" Payload
+          ls -lh "$IPA"
+          unzip -l "$IPA" | head -5
 
       - name: 上传 IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Minis-ios15.4-unsigned-ipa
+          name: Minis-${{ env.MINIS_VERSION }}-ios15.4-unsigned-ipa
           path: out/*.ipa
           if-no-files-found: error
 
@@ -212,14 +243,17 @@ jobs:
           # 提交短 sha。发布前再做一遍清洗 + 校验，绝不把占位符发出去
           # （b89 的发布说明曾原样带出占位符，就是漏了这一步替换）。
           RUN_NUMBER="${{ github.run_number }}"
-          TAG="ios15.4-b${RUN_NUMBER}"
+          # [batch21-D] 标签带版本号（App 内更新检测从标签解析 1.16-N），
+          # 同时保留构建号保证并行/重跑构建标签不冲突。
+          TAG="ios15.4-v${MINIS_VERSION}-b${RUN_NUMBER}"
+          LEGACY_TAG="ios15.4-b${RUN_NUMBER}"
           SHA="${{ github.sha }}"
           SHORT_SHA="${SHA:0:7}"
           NOTES_FILE=$(mktemp)
           # || true：提取脚本异常时不让 set -e 直接终止，下面有带构建号的兜底。
-          python3 - "$TAG" "$SHA" "$RUN_NUMBER" > "$NOTES_FILE" <<'PYEOF' || true
+          python3 - "$TAG" "$LEGACY_TAG" "$SHA" "$RUN_NUMBER" "$MINIS_VERSION" > "$NOTES_FILE" <<'PYEOF' || true
           import re, sys
-          tag, sha, run_number = sys.argv[1], sys.argv[2], sys.argv[3]
+          tag, legacy_tag, sha, run_number, version = sys.argv[1:6]
           short = sha[:7]
           def clean(s):
               # 占位符 → 实际值。注意只替换 batch<序号>-本次提交 这一占位
@@ -231,10 +265,11 @@ jobs:
               return s
           def emit(title, body):
               title = clean(title).strip()
-              if tag not in title:
-                  title = f"{tag} — {title}" if title else tag
+              if version not in title:
+                  title = f"{version} — {title}" if title else version
               print(f"### {title}")
               print()
+              print(f"- 版本：{version}")
               print(f"- 构建号：b{run_number}（{tag}）")
               print(f"- 构建提交：{short}（{sha}）")
               body = clean(body).strip()
@@ -256,7 +291,7 @@ jobs:
           # 1) 精确匹配本次构建号（(?![0-9]) 防止 b89 误配 b890 的条目）
           for b in blocks:
               title, body = title_body(b)
-              if re.match(re.escape(tag) + r"(?![0-9])", title):
+              if re.match(re.escape(legacy_tag) + r"(?![0-9])", title):
                   emit(title, body)
                   sys.exit(0)
           # 2) 含本提交哈希、且构建号未定（占位符）的条目
@@ -276,7 +311,7 @@ jobs:
                   emit(title, body)
                   sys.exit(0)
           # 4) 兜底：没有匹配条目也要带实际构建号与提交 sha。
-          emit(tag, "OpenMinis 的 iOS 15.4 降级移植版（未签名 IPA）。\n\n"
+          emit(version, "OpenMinis 的 iOS 15.4 降级移植版（未签名 IPA）。\n\n"
                     "- 最低系统版本：iOS 15.4\n"
                     "- 安装方式：TrollStore / 自签工具\n"
                     "- 上游项目：https://github.com/OpenMinis/OpenMinis （GPLv3）")
@@ -284,8 +319,9 @@ jobs:
           if [ ! -s "$NOTES_FILE" ]; then
             # python 异常退出时的最后兜底，同样必须带实际构建号。
             cat > "$NOTES_FILE" <<EOF
-          ### ${TAG}
+          ### ${MINIS_VERSION}
 
+          - 版本：${MINIS_VERSION}
           - 构建号：b${RUN_NUMBER}（${TAG}）
           - 构建提交：${SHORT_SHA}（${SHA}）
 
@@ -318,9 +354,14 @@ jobs:
             cat "$NOTES_FILE" >&2
             exit 1
           fi
+          if ! grep -q "${MINIS_VERSION}" "$NOTES_FILE"; then
+            echo "::error::Release notes 缺少版本号 ${MINIS_VERSION}，拒绝发布" >&2
+            cat "$NOTES_FILE" >&2
+            exit 1
+          fi
           echo "===== Release notes ====="; cat "$NOTES_FILE"
           gh release create "$TAG" out/*.ipa \
-            --title "OpenMinis iOS 15.4 移植版 build ${RUN_NUMBER}（${TAG}）" \
+            --title "OpenMinis iOS 15.4 移植版 ${MINIS_VERSION}（build ${RUN_NUMBER}）" \
             --notes-file "$NOTES_FILE"
 
       - name: 失败时上传构建日志
