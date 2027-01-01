@@ -108,12 +108,24 @@ struct VoiceVendorSettings: Codable, Equatable, Sendable {
     var xunfeiSpeed: Int = 50
     var xunfeiVolume: Int = 50
     var xunfeiPitch: Int = 50
+    /// [batch21-B] Speech models the user typed in by hand (model picker /
+    /// model-availability test). Kept per instance so they stay listed —
+    /// and swipe-deletable — instead of vanishing once another model is
+    /// picked. For vendors whose voice IS the model (FineVoice, Azure,
+    /// Deepgram, iFlytek) these are the manually entered voice-model ids
+    /// the test page offers.
+    var manualModels: [String] = []
+    /// [batch21-B] Built-in / online model ids the user swipe-deleted from
+    /// the model picker. Hiding (not forgetting) keeps the deletion
+    /// reversible from the picker's restore row, and the availability
+    /// test still lists the official defaults.
+    var hiddenModels: [String] = []
 
     /// Fish TTS engine models (docs.fish.audio, verified 2027-01-01).
     /// Fish has no engine-model list endpoint — GET /model lists voices —
     /// so this is the fixed official list, plus manual entry in the UI.
-    static let fishModels = ["s3-pro", "s3-pro-free", "s2.1-pro", "s2-pro",
-                             "drama-3", "s1"]
+    static let fishModels = ["s3-pro", "s3-pro-free", "s2.1-pro",
+                             "s2.1-pro-free", "s2-pro", "drama-3", "s1"]
     static let fishLatencies = ["normal", "balanced", "low"]
     static let openAIModels = ["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]
     static let elevenModels = ["eleven_multilingual_v2", "eleven_flash_v2_5",
@@ -204,6 +216,8 @@ struct VoiceVendorSettings: Codable, Equatable, Sendable {
         xunfeiSpeed = try c.decodeIfPresent(Int.self, forKey: .xunfeiSpeed) ?? d.xunfeiSpeed
         xunfeiVolume = try c.decodeIfPresent(Int.self, forKey: .xunfeiVolume) ?? d.xunfeiVolume
         xunfeiPitch = try c.decodeIfPresent(Int.self, forKey: .xunfeiPitch) ?? d.xunfeiPitch
+        manualModels = try c.decodeIfPresent([String].self, forKey: .manualModels) ?? d.manualModels
+        hiddenModels = try c.decodeIfPresent([String].self, forKey: .hiddenModels) ?? d.hiddenModels
     }
 
     /// Every value clamped to the range the vendor accepts, so a hand-edited
@@ -259,7 +273,22 @@ struct VoiceVendorSettings: Codable, Equatable, Sendable {
         s.xunfeiSpeed = min(max(s.xunfeiSpeed, 0), 100)
         s.xunfeiVolume = min(max(s.xunfeiVolume, 0), 100)
         s.xunfeiPitch = min(max(s.xunfeiPitch, 0), 100)
+        s.manualModels = Self.cleanedModelIds(s.manualModels)
+        s.hiddenModels = Self.cleanedModelIds(s.hiddenModels)
         return s
+    }
+
+    /// Trimmed, de-duplicated model ids, order kept, capped so a corrupt
+    /// blob cannot grow the picker without bound.
+    private static func cleanedModelIds(_ ids: [String]) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for raw in ids {
+            let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !id.isEmpty, seen.insert(id).inserted { out.append(id) }
+            if out.count >= 50 { break }
+        }
+        return out
     }
 
     /// Whitespace-free base64 that decodes within the size cap, or "" — a
@@ -401,11 +430,49 @@ enum VoiceVendorCatalog {
     static func fineVoiceBase(fromBaseURL baseURL: String) -> String {
         var base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         while base.hasSuffix("/") { base.removeLast() }
-        if base.lowercased().hasSuffix("/v1") {
-            base = String(base.dropLast(3))
-            while base.hasSuffix("/") { base.removeLast() }
+        // [batch21-B] The documented API host is apis.finevoice.ai. A base
+        // pointing at the website (finevoice.ai / www.finevoice.ai) — an
+        // easy paste from the browser — answers the library request with
+        // the site's HTML, which read as "cannot connect". Route the
+        // website hosts to the API host; any other custom host is kept.
+        if let host = URLComponents(string: base)?.host?.lowercased(),
+           host == "finevoice.ai" || host == "www.finevoice.ai" {
+            return "https://apis.finevoice.ai"
+        }
+        for suffix in ["/v1/voice/pagevoices", "/v1/voice", "/v1"] {
+            if base.lowercased().hasSuffix(suffix) {
+                base = String(base.dropLast(suffix.count))
+                while base.hasSuffix("/") { base.removeLast() }
+                break
+            }
         }
         return base.isEmpty ? "https://apis.finevoice.ai" : base
+    }
+
+    /// FineVoice's `language` filter takes locale codes (en-US, zh-CN,
+    /// ja-JP — official API reference). A bare language code the user
+    /// typed (en / zh) is expanded to the common locale instead of being
+    /// sent as-is and matching nothing.
+    static func fineVoiceLanguage(_ raw: String) -> String {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.contains("-"), !value.contains("_") else {
+            return value.replacingOccurrences(of: "_", with: "-")
+        }
+        switch value.lowercased() {
+        case "zh": return "zh-CN"
+        case "en": return "en-US"
+        case "ja": return "ja-JP"
+        case "ko": return "ko-KR"
+        case "es": return "es-ES"
+        case "fr": return "fr-FR"
+        case "de": return "de-DE"
+        case "pt": return "pt-BR"
+        case "ru": return "ru-RU"
+        case "it": return "it-IT"
+        case "ar": return "ar-SA"
+        case "hi": return "hi-IN"
+        default: return value
+        }
     }
 
     /// The ElevenLabs API base: the configured base with any trailing `/v1`
@@ -458,12 +525,16 @@ enum VoiceVendorCatalog {
     static func fishVoices(key apiKey: String?, baseURL: String,
                            page: Int = 1, query title: String = "",
                            selfOnly: Bool = false,
+                           language: String? = nil,
                            providerId: String? = nil) async throws -> [VoiceCatalogItem] {
         let key = try requireKey(apiKey, vendor: "Fish Audio")
         var query: [(String, String)] = [("page_size", "50"),
                                          ("page_number", "\(max(1, page))")]
         if !title.isEmpty { query.append(("title", title)) }
         if selfOnly { query.append(("self", "true")) }
+        // [batch21-B] Official `language` filter (docs.fish.audio List
+        // Models): the library defaults to the app language's voices.
+        if let language, !language.isEmpty { query.append(("language", language)) }
         let data = try await request(vendor: "Fish Audio", providerId: providerId,
                                      url: url(fishOrigin(fromBaseURL: baseURL) + "/model", query: query),
                                      method: "GET", apiKey: key)
@@ -564,16 +635,26 @@ enum VoiceVendorCatalog {
 
     // MARK: FineVoice
 
-    /// `GET {base}/v1/voice/pagevoices?page=&limit=&language=` — one page of
-    /// the voice library.
+    /// `GET {base}/v1/voice/pagevoices` — one page of the voice library.
+    /// Verified against the official API reference (api.finevoice.ai,
+    /// List AI Voices) [batch21-B]: `page` is 0-based (the UI counts from
+    /// 1, converted here — page=1 skipped the whole first page), the
+    /// category parameter is spelled `categroy` upstream, `tts=true`
+    /// keeps TTS-compatible voices, and `language` is a locale code.
     static func fineVoices(key apiKey: String?, baseURL: String,
                            page: Int = 1,
                            language: String? = nil,
+                           keyword: String? = nil,
                            providerId: String? = nil) async throws -> [VoiceCatalogItem] {
         let key = try requireKey(apiKey, vendor: "FineVoice")
-        var query: [(String, String)] = [("page", "\(max(1, page))"),
-                                         ("limit", "50")]
-        if let language, !language.isEmpty { query.append(("language", language)) }
+        var query: [(String, String)] = [("page", "\(max(1, page) - 1)"),
+                                         ("limit", "50"),
+                                         ("categroy", "all"),
+                                         ("tts", "true")]
+        if let language, !language.isEmpty {
+            query.append(("language", fineVoiceLanguage(language)))
+        }
+        if let keyword, !keyword.isEmpty { query.append(("keyword", keyword)) }
         let data = try await request(vendor: "FineVoice", providerId: providerId,
                                      url: url(fineVoiceBase(fromBaseURL: baseURL) + "/v1/voice/pagevoices",
                                               query: query),
@@ -1115,6 +1196,16 @@ extension VoiceVendorCatalog {
     private static func errorEnvelopeMessage(in data: Data) -> String? {
         guard let obj = jsonValue(data) as? [String: Any], obj["error"] != nil,
               !(obj["error"] is NSNull) else { return nil }
+        // [batch21-B] FineShare-style envelopes carry `error` on SUCCESS
+        // too, with a success code (the site API's "0000" / "0001", see
+        // FineVoiceSiteAPI). Treating any `error` object as a failure made
+        // a successful FineVoice library reply read as a connection
+        // failure. Only a non-success code is an error.
+        if let error = obj["error"] as? [String: Any],
+           let code = firstString(error, ["code", "status"]),
+           ["0000", "0001", "0", "200", "success", "ok"].contains(code.lowercased()) {
+            return nil
+        }
         return errorMessage(inObject: obj) ?? "unknown error"
     }
 
@@ -1150,16 +1241,27 @@ extension VoiceVendorCatalog {
         func asRows(_ value: Any?) -> [[String: Any]]? {
             (value as? [Any])?.compactMap { $0 as? [String: Any] }
         }
-        let keys = ["items", "list", "records", "results", "voices", "models", "data"]
+        let keys = ["items", "list", "records", "results", "voices", "models",
+                    "content", "rows", "data"]
         guard let value = jsonValue(data) else { return nil }
         if let rows = asRows(value) { return rows }
         guard let obj = value as? [String: Any] else { return nil }
         for key in keys {
             if let rows = asRows(obj[key]) { return rows }
         }
-        if let inner = obj["data"] as? [String: Any] {
-            for key in keys {
-                if let rows = asRows(inner[key]) { return rows }
+        // One more envelope level (data.page.list and friends), still only
+        // through named containers so a samples/tags array is never taken
+        // for the voice list.
+        for containerKey in ["data", "page", "result"] {
+            if let inner = obj[containerKey] as? [String: Any] {
+                for key in keys {
+                    if let rows = asRows(inner[key]) { return rows }
+                }
+                if let page = inner["page"] as? [String: Any] {
+                    for key in keys {
+                        if let rows = asRows(page[key]) { return rows }
+                    }
+                }
             }
         }
         return nil
@@ -1178,7 +1280,8 @@ extension VoiceVendorCatalog {
     private static func sampleURL(in obj: [String: Any]) -> URL? {
         if let raw = firstString(obj, ["sampleURL", "sampleUrl", "sample_url", "previewURL",
                                        "previewUrl", "preview_url", "audioURL", "audioUrl",
-                                       "audio_url", "sample", "preview", "audio"]),
+                                       "audio_url", "demoUrl", "demo_url", "auditionUrl",
+                                       "mp3url", "mp3Url", "sample", "preview", "audio"]),
            let url = URL(string: raw), url.scheme != nil {
             return url
         }
@@ -1203,11 +1306,18 @@ extension VoiceVendorCatalog {
             return value
         }
         if let languages = obj["languages"] as? [Any] {
+            // Keep every language (Fish voices are often multilingual):
+            // the library's app-language prioritisation matches against
+            // the whole list, not just the first entry. [batch21-B]
+            var codes: [String] = []
             for entry in languages {
-                if let value = entry as? String, !value.isEmpty { return value }
+                if let value = entry as? String, !value.isEmpty { codes.append(value) }
                 if let dict = entry as? [String: Any],
-                   let value = firstString(dict, ["code", "language", "name"]) { return value }
+                   let value = firstString(dict, ["code", "language", "name"]) {
+                    codes.append(value)
+                }
             }
+            if !codes.isEmpty { return codes.joined(separator: ", ") }
         }
         return nil
     }
@@ -1219,8 +1329,10 @@ extension VoiceVendorCatalog {
             throw VoiceCatalogError.invalidResponse(vendor: "Fish Audio",
                                                     detail: "no voice list in the response")
         }
+        var seen = Set<String>()
         return rows.compactMap { row in
-            guard let id = firstString(row, ["_id", "id", "modelId", "model_id"]) else { return nil }
+            guard let id = firstString(row, ["_id", "id", "modelId", "model_id"]),
+                  seen.insert(id).inserted else { return nil }
             return VoiceCatalogItem(
                 id: id,
                 title: firstString(row, ["title", "name"]) ?? id,
@@ -1235,13 +1347,20 @@ extension VoiceVendorCatalog {
             throw VoiceCatalogError.invalidResponse(vendor: "FineVoice",
                                                     detail: "no voice list in the response")
         }
+        var seen = Set<String>()
         return rows.compactMap { row in
-            guard let id = firstString(row, ["id", "voiceId", "voice_id", "modelName",
-                                             "model_name", "name", "title"]) else { return nil }
+            // The TTS `voice` value is the voice's name/slug (the imported
+            // packs' `vid`); prefer it over a numeric row id when both are
+            // present, or synthesis would send the row id as the voice.
+            guard let id = firstString(row, ["vid", "voiceId", "voice_id", "modelName",
+                                             "model_name", "slug", "name", "title",
+                                             "id", "uuid"]),
+                  seen.insert(id).inserted else { return nil }
             return VoiceCatalogItem(
                 id: id,
-                title: firstString(row, ["title", "name", "voiceName", "voice_name"]) ?? id,
-                description: firstString(row, ["description", "desc", "intro"]) ?? "",
+                title: firstString(row, ["title", "name", "voiceName", "voice_name",
+                                          "displayName", "display_name", "nickName"]) ?? id,
+                description: firstString(row, ["description", "desc", "intro", "remark"]) ?? "",
                 language: language(in: row) ?? "",
                 sampleURL: sampleURL(in: row))
         }

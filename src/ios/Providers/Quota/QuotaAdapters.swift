@@ -1272,7 +1272,9 @@ enum QuotaConsoleLink {
         // your current usage in the console").
         case .openCode: raw = "https://opencode.ai/auth"
         case .fishAudio: raw = "https://fish.audio/app/developers"
-        case .fineVoice: raw = "https://finevoice.ai/rewards"
+        // [batch21-B] FineVoice points / characters / check-in /
+        // redemption are in-page (ProviderQuotaSection); no web jump.
+        case .fineVoice: raw = nil
         case .elevenLabs: raw = "https://elevenlabs.io/app/subscription"
         // Bailian console; the international (Model Studio) console for the
         // -intl DashScope hosts.

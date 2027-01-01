@@ -26,7 +26,33 @@ struct ProviderQuotaSection: View {
     @ObservedObject private var quota = QuotaStore.shared
     @State private var blockedMessage: String?
 
+    /// [batch21-B] FineVoice's quota is its points / character balance,
+    /// shown in-page with check-in and redemption — never the rewards
+    /// web page. Detected by voice routing (or the finevoice host), so
+    /// an edited base URL still lands here.
+    private var isFineVoice: Bool {
+        instance.customVoiceVendor == .fineVoice
+            || (instance.effectiveCustomBaseURL ?? "").lowercased().contains("finevoice")
+    }
+
     var body: some View {
+        if isFineVoice {
+            Section {
+                FineVoiceQuotaRows(instance: instance)
+            } header: {
+                Text(AppLocalized("Credits & Rewards",
+                                  comment: "Voice vendor credits section header"))
+            } footer: {
+                Text(AppLocalized("Points, character balance, daily check-in and redemption, queried in-page with the same token as text-to-speech.",
+                                  comment: "FineVoice in-page credits footer"))
+            }
+        } else {
+            quotaSection
+        }
+    }
+
+    @ViewBuilder
+    private var quotaSection: some View {
         let display = quota.display(for: instance)
         if display != .hidden {
             Section {
@@ -475,5 +501,216 @@ struct QuotaConsoleLinkRow: View {
         .buttonStyle(.plain)
         .contentShape(Rectangle())
         .accessibilityHint(Text("Opens in the in-app browser"))
+    }
+}
+
+
+// MARK: - FineVoice in-page account [batch21-B]
+
+/// FineVoice points / character balance / daily check-in / redemption,
+/// in-page through the finevoice.ai site API (FineVoiceSiteAPI) with the
+/// same token as TTS — the settings page no longer jumps to the
+/// official rewards page for any of it. Redemption always confirms
+/// first, spelling out the spend and the credit (250 points → 10,000
+/// characters per unit, the one confirmed tier).
+private struct FineVoiceQuotaRows: View {
+    let instance: ProviderInstance
+
+    @State private var points: Int?
+    @State private var usage: FineVoiceSiteAPI.CharacterUsage?
+    @State private var checkInMessage: String?
+    @State private var busy = false
+    @State private var loaded = false
+    @State private var errorMessage: String?
+    @State private var redeemCount = 1
+    @State private var confirmingRedeem = false
+    /// Cached on appear so the body never reads the Keychain.
+    @State private var hasToken = false
+
+    private var token: String? {
+        guard let raw = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id) else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    var body: some View {
+        Group {
+            HStack {
+                Label(AppLocalized("Points", comment: "FineVoice points row"),
+                      systemImage: "star.circle")
+                Spacer()
+                if busy && points == nil {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(points.map { String($0) } ?? "—")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            HStack {
+                Label(AppLocalized("Characters", comment: "FineVoice character balance row"),
+                      systemImage: "textformat")
+                Spacer()
+                if busy && usage == nil {
+                    ProgressView().controlSize(.small)
+                } else if let usage {
+                    Text(AppLocalized("\(usage.available) left of \(usage.total)",
+                                      comment: "FineVoice character balance value"))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                } else {
+                    Text("—").foregroundStyle(.secondary)
+                }
+            }
+            if let checkInMessage {
+                Label(checkInMessage, systemImage: "checkmark.circle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.green)
+            }
+            Button {
+                Task { await checkIn() }
+            } label: {
+                Label(AppLocalized("Check In Today",
+                                   comment: "FineVoice manual daily check-in button"),
+                      systemImage: "calendar.badge.checkmark")
+            }
+            .disabled(busy || !hasToken)
+            Button {
+                Task { await refresh() }
+            } label: {
+                Label(AppLocalized("Query Points & Characters",
+                                   comment: "FineVoice query points and characters button"),
+                      systemImage: "arrow.clockwise")
+            }
+            .disabled(busy || !hasToken)
+            Stepper(value: $redeemCount, in: 1...20) {
+                Text(AppLocalized("Redeem \(redeemCount) × 10,000 characters",
+                                  comment: "FineVoice redemption count stepper"))
+            }
+            .disabled(busy || !hasToken)
+            Button {
+                confirmingRedeem = true
+            } label: {
+                Label(AppLocalized("Redeem Characters (\(redeemCount * FineVoiceSiteAPI.redemptionPointsPerUnit) points → \(redeemCount * FineVoiceSiteAPI.redemptionCharsPerUnit) characters)",
+                                   comment: "FineVoice redeem button with cost and credit"),
+                      systemImage: "arrow.left.arrow.right")
+            }
+            .disabled(busy || !hasToken)
+            if !hasToken {
+                Text(AppLocalized("Add the FineVoice token first — check-in, points and redemption share it with text-to-speech.",
+                                  comment: "FineVoice account rows need token note"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .confirmationDialog(
+            AppLocalized("Spend \(redeemCount * FineVoiceSiteAPI.redemptionPointsPerUnit) points for \(redeemCount * FineVoiceSiteAPI.redemptionCharsPerUnit) characters?",
+                         comment: "FineVoice redemption confirmation title"),
+            isPresented: $confirmingRedeem, titleVisibility: .visible) {
+            Button(AppLocalized("Redeem", comment: "Confirm FineVoice redemption")) {
+                Task { await redeem() }
+            }
+            Button(AppLocalized("Cancel", comment: "Cancel FineVoice redemption"),
+                   role: .cancel) {}
+        } message: {
+            Text(AppLocalized("This deducts points from your FineVoice account immediately and cannot be undone.",
+                              comment: "FineVoice redemption confirmation message"))
+        }
+        .alert(AppLocalized("Error", comment: "FineVoice account error title"),
+               isPresented: Binding(get: { errorMessage != nil },
+                                    set: { if !$0 { errorMessage = nil } })) {
+            Button(AppLocalized("OK", comment: "Dismiss FineVoice account error")) {
+                errorMessage = nil
+            }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+        .task {
+            hasToken = token != nil
+            if !loaded {
+                loaded = true
+                await refresh()
+            }
+        }
+    }
+
+    private func refresh() async {
+        guard let token, !busy else { return }
+        busy = true
+        defer { busy = false }
+        // Points and characters are independent queries: one failing
+        // (with its reason shown) must not hide the other.
+        var failures: [String] = []
+        do {
+            points = try await FineVoiceSiteAPI.credits(token: token,
+                                                        providerId: instance.id)
+        } catch {
+            failures.append(voiceCatalogErrorMessage(error))
+        }
+        do {
+            usage = try await FineVoiceSiteAPI.characterUsage(token: token,
+                                                              providerId: instance.id)
+        } catch {
+            failures.append(voiceCatalogErrorMessage(error))
+        }
+        if !failures.isEmpty {
+            errorMessage = failures.joined(separator: "\n")
+        }
+    }
+
+    private func checkIn() async {
+        guard let token, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await FineVoiceSiteAPI.checkIn(token: token,
+                                                            providerId: instance.id)
+            if result.alreadyCheckedIn {
+                checkInMessage = AppLocalized("Already checked in today",
+                                              comment: "FineVoice check-in already done message")
+            } else if let acquired = result.acquiredCredits {
+                checkInMessage = AppLocalized("Checked in, +\(acquired) points",
+                                              comment: "FineVoice check-in success with points earned")
+            } else {
+                checkInMessage = AppLocalized("Checked in",
+                                              comment: "FineVoice check-in success message")
+            }
+            await refreshAfterAction(token: token)
+        } catch {
+            errorMessage = voiceCatalogErrorMessage(error)
+        }
+    }
+
+    private func redeem() async {
+        guard let token, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await FineVoiceSiteAPI.redeemCharacters(
+                token: token, count: redeemCount, providerId: instance.id)
+            if let available = result.availableCredits { points = available }
+            MinisToast.showTop(
+                AppLocalized("FineVoice: redeemed \(redeemCount * FineVoiceSiteAPI.redemptionCharsPerUnit) characters.",
+                             comment: "FineVoice redemption success notice"),
+                duration: 2, systemImage: "checkmark.circle.fill")
+            await refreshAfterAction(token: token)
+        } catch {
+            errorMessage = voiceCatalogErrorMessage(error)
+        }
+    }
+
+    /// Refresh after check-in / redemption while `busy` is held by the
+    /// caller; failures here stay silent (the action itself succeeded).
+    private func refreshAfterAction(token: String) async {
+        if let p = try? await FineVoiceSiteAPI.credits(token: token,
+                                                       providerId: instance.id) {
+            points = p
+        }
+        if let u = try? await FineVoiceSiteAPI.characterUsage(token: token,
+                                                              providerId: instance.id) {
+            usage = u
+        }
     }
 }
