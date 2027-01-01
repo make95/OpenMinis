@@ -900,6 +900,10 @@ final class SelectableMarkdownTextView: UITextView, UIGestureRecognizerDelegate 
     #if DEBUG
     var lastTableCellShortSignature: String?
     #endif
+    /// [iOS15-port batch 14] Overflow self-heal dedupe: signature of the last
+    /// (storage length, cell height, overflow) already handed to the cell
+    /// correction path, so a persistently short cell cannot loop layout.
+    var lastCellOverflowHealSignature: String?
 
     // Used by SelectableMarkdownTextView+CellSizing.swift.
     /// Called after content changes to detect height growth and invalidate the

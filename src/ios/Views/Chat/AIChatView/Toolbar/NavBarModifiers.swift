@@ -96,6 +96,16 @@ struct NavBarStyleModifier: ViewModifier {
             content
                 .minisToolbarBackground(ChatColors.background)
                 .minisToolbarBackground(.visible)
+                // [iOS15-port batch 14] toolbarBackground is iOS 16+; the
+                // shim is a no-op on iOS 15, leaving the bar translucent so
+                // message text shows through it half-clipped ("顶部一行被
+                // 导航栏压住半行"). Set an opaque UINavigationBarAppearance
+                // directly (available since iOS 13).
+                .background {
+                    if #unavailable(iOS 16) {
+                        LegacyOpaqueNavigationBar()
+                    }
+                }
                 .overlay(alignment: .top) {
                     if measuresSafeArea {
                         // [T-ios-geometry-observer-crash] onGeometryChange
@@ -114,5 +124,30 @@ struct NavBarStyleModifier: ViewModifier {
                     }
                 }
         }
+    }
+}
+
+/// [iOS15-port batch 14] Opaque navigation bar for iOS 15, where
+/// `toolbarBackground` does not exist. Applied from viewWillAppear so it
+/// lands on the enclosing navigation controller once the page is in it.
+private struct LegacyOpaqueNavigationBar: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIViewController {
+        LegacyOpaqueNavigationBarController()
+    }
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+}
+
+private final class LegacyOpaqueNavigationBarController: UIViewController {
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        guard let bar = navigationController?.navigationBar else { return }
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = .systemBackground
+        appearance.shadowColor = .separator
+        bar.standardAppearance = appearance
+        bar.scrollEdgeAppearance = appearance
+        bar.compactAppearance = appearance
+        bar.isTranslucent = false
     }
 }

@@ -31,6 +31,22 @@ extension AIChatView {
         return 0
     }
 
+    /// [iOS15-port batch 14] Resting height of the floating tool bar:
+    /// thumbnail window 65pt when the preview is enabled, else the 38pt
+    /// status/capsule bar alone (ToolLiveSheet). Used as a floor so a
+    /// stale/zero geometry report can never shrink the list's bottom
+    /// inset below the overlay's real height.
+    static var floatingBarFloorHeight: CGFloat {
+        let previewEnabled = (UserDefaults.standard.object(forKey: "toolPreviewEnabled") as? Bool) ?? true
+        return previewEnabled ? 65 : 38
+    }
+
+    /// Height handed to the list: the measured value, floored while tool
+    /// blocks exist (covers the first frames before any geometry report).
+    var effectiveFloatingBarHeight: CGFloat {
+        hasAnyToolBlocks ? max(floatingBarHeight, Self.floatingBarFloorHeight) : floatingBarHeight
+    }
+
     var messagesArea: some View {
         // [T-ios-crash-objectdestroy-sendbutton-uaf] The list stores every
         // closure below. Written as `{ vm.retry() }` each one captured the
@@ -71,7 +87,7 @@ extension AIChatView {
                 },
                 onShareMessages: { [composerActions] messageId in _ = composerActions.send(.shareMessage(messageId)) },
                 maxContentWidth: maxContentWidth ?? 0,
-                floatingBarHeight: floatingBarHeight,
+                floatingBarHeight: effectiveFloatingBarHeight,
                 inputBarHeight: inputBarHeight,
                 // [FIX-261025-06] The composer's vertical-bar drop (0 when none).
                 composerDrop: verticalBarComposerOffset,
@@ -233,7 +249,17 @@ extension AIChatView {
                 .minisOnGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
                 } action: { newH in
-                    floatingBarHeight = newH
+                    // [iOS15-port batch 14] The iOS 15 geometry shim
+                    // (GeometryReader+PreferenceKey) can report a zero or
+                    // status-bar-only height as its LAST value; with no
+                    // guard that froze floatingBarHeight at 0/38 and the
+                    // list's bottom inset came up 65/27pt short, leaving
+                    // the preview window + capsule covering the tail text
+                    // (finished sessions never re-render to correct it).
+                    // Ignore non-positive reports and floor at the bar's
+                    // known resting height (thumbnail 65 / status bar 38).
+                    guard newH > 0 else { return }
+                    floatingBarHeight = max(newH, Self.floatingBarFloorHeight)
                 }
                 // [FEAT-261025-03] Where the thumbnail rests, when trailing.
                 .onPreferenceChange(ToolPreviewDockKey.self) { dock in

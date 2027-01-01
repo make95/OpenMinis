@@ -389,12 +389,27 @@ extension CollectionViewMessageListV3.Coordinator {
         /// moved to the leading side, preview closed, tool bar gone) has its
         /// tuck taken back first and the inset agrees.
         func setPreviewDock(_ dock: ToolPreviewDock?, on vc: MessageListViewController) {
+            // [iOS15-port batch 14] No tuck on iOS 15. Tucking only reclaims
+            // the thumbnail's 27pt rise, but its inputs (bar frame, status
+            // bar height, list origin) arrive through three independent
+            // GeometryReader+PreferenceKey shims that are not frame-aligned
+            // on iOS 15, and its companion protection (capsule width cap)
+            // is already a no-op there because Layout is iOS 16+. A wrong
+            // transient dock therefore shrinks the bottom inset and parks
+            // the tail text under the preview window with nothing left to
+            // correct it in a finished session. Keep the full inset.
+            let effectiveDock: ToolPreviewDock?
+            if #available(iOS 16, *) {
+                effectiveDock = dock
+            } else {
+                effectiveDock = nil
+            }
             if vc.onListLayout == nil {
                 vc.onListLayout = { [weak self] in self?.schedulePreviewTuckCheck() }
             }
-            guard dock != previewTuck.dock else { return }
-            previewTuck.dock = dock
-            if dock == nil {
+            guard effectiveDock != previewTuck.dock else { return }
+            previewTuck.dock = effectiveDock
+            if effectiveDock == nil {
                 previewTuck.capsuleCap.set(nil)
                 setPreviewTuck(0, reason: "no dock")
             } else {

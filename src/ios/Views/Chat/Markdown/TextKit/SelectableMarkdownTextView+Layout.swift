@@ -58,6 +58,48 @@ extension SelectableMarkdownTextView {
     }
     #endif
 
+    /// [iOS15-port batch 14] Release-build overflow self-heal.
+    ///
+    /// The DEBUG probe above only *logged* a cell shorter than its laid-out
+    /// text (and only for tables). On iOS 15 the cell height can be frozen
+    /// short by any of the caches (same-width lastComputedHeight, content
+    /// memo seed, deferred settle) while the text itself lays out at full
+    /// height and draws over the next rows — the reported 排版遮挡. The
+    /// laid-out text is ground truth: if its bottom extends past the cell
+    /// by more than a line's slack, reset the sizing fingerprint (so the
+    /// dedupe cannot refuse) and hand it to the existing correction path.
+    /// Deduped per (length, cell height, overflow) so a cell that stays
+    /// short after correction cannot spin the layout.
+    private func healCellOverflowIfNeeded() {
+        let length = textStorage.length
+        guard length > 0, window != nil, bounds.width > 1 else { return }
+        var ancestor = superview
+        while let view = ancestor, !(view is UICollectionViewCell) { ancestor = view.superview }
+        guard let cell = ancestor as? UICollectionViewCell, cell.bounds.height > 0 else { return }
+        let used = layoutManager.usedRect(for: textContainer)
+        guard used.height > 0 else { return }
+        let contentBottom = textContainerInset.top + used.maxY + textContainerInset.bottom
+        let bottomInCell = convert(CGPoint(x: 0, y: contentBottom), to: cell).y
+        let overflow = bottomInCell - cell.bounds.height
+        guard overflow > 8 else {
+            lastCellOverflowHealSignature = nil
+            return
+        }
+        let signature = "\(length):\(Int(cell.bounds.height)):\(Int(overflow))"
+        guard signature != lastCellOverflowHealSignature else { return }
+        lastCellOverflowHealSignature = signature
+        AppLogger(category: "CellSizing").warning(
+            "[CellOverflowHeal] cellH=\(String(format: "%.1f", cell.bounds.height)) "
+            + "contentBottom=\(String(format: "%.1f", bottomInCell)) overflow=\(String(format: "%.1f", overflow)) storageLen=\(length)")
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.lastSizedStorageLen = -1
+            self.lastSizedWidth = -1
+            self.lastComputedHeight = 0
+            self.invalidateCellSizeIfNeeded()
+        }
+    }
+
     override func layoutSubviews() {
         // [ios15-port batch 11] 宽度变化时重新上报固有高度（见核心文件的
         // intrinsicContentSize —— iOS 15 上 SwiftUI 用固有尺寸而非
@@ -146,6 +188,7 @@ extension SelectableMarkdownTextView {
         #if DEBUG
         reportTableCellShortIfNeeded()
         #endif
+        healCellOverflowIfNeeded()
 
         let currentWidth = textContainer.size.width
 

@@ -17,6 +17,14 @@
 
 构建成功且发布后，可把占位符标题改成实际构建号（可选，不影响匹配）。
 
+## ios15.4-b<待分配构建号>（提交 batch14-本次提交）— 2027-01-01 — 会话排版遮挡根因修复（batch 14）
+
+- 修复（根因）：长/短会话、已完成/进行中都概率性出现正文多行互相重叠压叠。iOS 16 之前 `UIHostingController` 不会自动上报 `intrinsicContentSize`（`sizingOptions=.intrinsicContentSize` 与 `UIHostingConfiguration` 均为 iOS 16+），而 iOS 15 兼容层的 hosting 视图此前只靠四边 Auto Layout 约束 + 默认 `systemLayoutSizeFitting` 测高——SwiftUI 内容内部是 frame 式布局、没有约束可推导高度，测得高度取决于当时的 bounds/估计值，首次进入、cell 复用、流式时序不同就概率性偏小，偏小值再被同宽高度缓存与内容 memo 冻结复用。现在按 iOS 16 前的标准路径用 `host.sizeThatFits(in:)` 按提议宽度实测高度（纯测量，不 `layoutIfNeeded` 重入布局），并补 `intrinsicContentSize`、宽度/内容变化时失效、入窗后把 hosting controller 正确挂为 child VC（此前 init 时视图未入层级，父 VC 查找恒为 nil）。
+- 修复（自愈兜底）：markdown 文本实际排版底边超出宿主 cell 超过 8pt 时，重置尺寸指纹并走既有单元格纠正路径重测（此前只有 DEBUG 版表格探针记录日志、不纠正）。无论错误高度来自哪层缓存，渲染出来的文字本身就是判定依据；按（长度、cell 高、溢出量）去重，不会布局循环。
+- 修复：底部工具预览小窗 + 胶囊条遮挡少量会话正文（已完成会话明显）。浮层高度来自 iOS 15 的 GeometryReader 垫片，此前无零值防护、无下限，最后一次回调若是 0 或只量到状态条的 38，底部内边距就少 65/27pt 且已完成会话没有重渲染来纠正。现在忽略非正高度报告，并按预览开关给浮层高度下限（开启 65 / 关闭 38），传给列表时同样取有效高度，覆盖首帧未测量阶段。
+- 修复：iOS 15 上禁用 PreviewTuck（把底部内边距回收 27pt 的优化）。它的输入来自三路独立的几何垫片、帧不对齐，配套的胶囊限宽在 iOS 15 本就是 no-op；瞬态错误 dock 会缩小内边距并把尾行停在预览窗下。iOS 15 保持全额底部内边距。
+- 修复：顶部一行文字被导航栏压住半行。`toolbarBackground` 是 iOS 16+，iOS 15 垫片是 no-op，导航栏保持半透明、正文从栏下透出。现在 iOS 15 直接设置不透明 `UINavigationBarAppearance`（iOS 13+ 可用）。
+
 ## ios15.4-b<待分配构建号>（提交 batch13-本次提交）— 2027-01-01 — 排版遮挡自愈 + 保活加固（batch 13）
 
 - 修复：已完结会话偶发「文字排版遮挡」、要多次退出重进才恢复。文本视图宽度变化时只重报了自身的 intrinsic 高度，宿主单元格的宽度仍被 `SelfSizingCell` 那个无上限的同宽缓存冻结在「旧宽度下测得的高度」上，于是文字被裁剪或压到下一行。现在宽度变化同时走既有的单元格纠正路径（延迟一个 runloop 执行，避免重入正在进行的布局）。

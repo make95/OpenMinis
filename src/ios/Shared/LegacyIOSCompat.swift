@@ -966,25 +966,86 @@ final class MinisLegacyHostingContentView<Content: View>: UIView, UIContentView 
         }
     }
 
+    // MARK: - 父子 VC 关系
+    //
+    // [iOS15-port batch 14] init 里找父 VC 必然失败：makeContentView() 返回时
+    // 本视图还没被 UIKit 加进 cell，responder 链是断的，nearestViewController
+    // 恒为 nil，host 从未成为 child VC（trait/safeArea/尺寸环境全靠猜）。
+    // 改为入窗时再挂：此时 cell → collectionView → VC 链路完整。cell 复用时
+    // 本视图不离开层级，attachedParent 不变；deinit 时摘除（见上）。
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, attachedParent == nil,
+              let parent = Self.nearestViewController(from: self) else { return }
+        parent.addChild(host)
+        attachedParent = parent
+        host.didMove(toParent: parent)
+        invalidateIntrinsicContentSize()
+    }
+
     // MARK: - 尺寸
     //
-    // 用 **Auto Layout 约束** 表达尺寸，**不要**手写 systemLayoutSizeFitting。
+    // [iOS15-port batch 14] 根因修复：iOS 16 之前 UIHostingController 不会
+    // 自动上报 intrinsicContentSize（sizingOptions=.intrinsicContentSize 与
+    // UIHostingConfiguration 都是 iOS 16+）。旧实现只靠四边约束 + UIView
+    // 默认 systemLayoutSizeFitting，而 hosting view 内部是 frame 式 SwiftUI
+    // 布局、没有 Auto Layout 约束可推导高度，于是测得的高度取决于当时的
+    // bounds/估计值：首次进入、复用、流式时序不同，结果就概率性偏小，
+    // 且偏小值会被 SelfSizingCell 同宽缓存 + 内容 memo 冻结复用——正是
+    // 「长/短会话、已完成/进行中都概率性文字重叠，重进有时恢复」。
     //
-    // 历史教训（两次回归都出在这里）：
-    //   · 改成纯 frame 布局（frame = bounds）后，UIView 默认的
-    //     systemLayoutSizeFitting 失去约束依据 → 单元格高度算小 → 单元格重叠。
-    //   · 为补高度而手写 systemLayoutSizeFitting 并在其中调用 layoutIfNeeded()
-    //     更糟：本方法是从 UICollectionView 的布局过程中被调用的，
-    //     强制同步布局会重入集合视图布局，SwiftUI 视图图被并发修改 →
-    //     EXC_BAD_ACCESS（崩溃日志里 SelfSizingCell.preferredLayoutAttributesFitting
-    //     → AppLogger.emit → Swift 运行期，地址被踩成字符串数据）。
-    //
-    // 约束方案下，UIKit 走标准链路即可同时得到正确的宽度与高度，
-    // 且 systemLayoutSizeFitting 是**纯测量**、不触发布局重入。
+    // 正确做法是 iOS 16 前的标准路径：用 host.sizeThatFits(in:) 按提议
+    // 宽度实测 SwiftUI 内容高度。它是纯测量，不调用 layoutIfNeeded()，
+    // 不重入集合视图布局（历史崩溃是 layoutIfNeeded 强制同步布局所致，
+    // 与 sizeThatFits 无关；SelfSizingCell 的测量本身也已走同一条
+    // hosting 图重入路径并有 lifetime pin 保护）。
+
+    /// 按给定宽度实测内容高度；宽度不可用时返回 nil 让调用方回退。
+    private func measuredHeight(forWidth width: CGFloat) -> CGFloat? {
+        guard width > 1, width.isFinite else { return nil }
+        let cfg = configuration as? MinisLegacyHostingConfiguration<Content>
+        let size = host.sizeThatFits(in: CGSize(width: width,
+                                                height: CGFloat.greatestFiniteMagnitude))
+        guard size.height.isFinite, size.height >= 0 else { return nil }
+        return max(ceil(size.height), cfg?.minHeight ?? 0)
+    }
+
+    override var intrinsicContentSize: CGSize {
+        guard let h = measuredHeight(forWidth: bounds.width) else {
+            return CGSize(width: UIView.noIntrinsicMetric,
+                          height: UIView.noIntrinsicMetric)
+        }
+        return CGSize(width: UIView.noIntrinsicMetric, height: h)
+    }
+
+    override func systemLayoutSizeFitting(
+        _ targetSize: CGSize,
+        withHorizontalFittingPriority horizontalFittingPriority: UILayoutPriority,
+        verticalFittingPriority: UILayoutPriority
+    ) -> CGSize {
+        if let h = measuredHeight(forWidth: targetSize.width) {
+            return CGSize(width: targetSize.width, height: h)
+        }
+        return super.systemLayoutSizeFitting(
+            targetSize,
+            withHorizontalFittingPriority: horizontalFittingPriority,
+            verticalFittingPriority: verticalFittingPriority)
+    }
+
+    private var lastLayoutWidth: CGFloat = 0
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if abs(bounds.width - lastLayoutWidth) > 0.5 {
+            lastLayoutWidth = bounds.width
+            invalidateIntrinsicContentSize()
+        }
+    }
 
     private func applyConfiguration() {
         guard let cfg = configuration as? MinisLegacyHostingConfiguration<Content> else { return }
         host.rootView = cfg.content
+        invalidateIntrinsicContentSize()
     }
 
     /// 沿 responder 链向上找最近的 view controller（cell → collectionView → VC）。
