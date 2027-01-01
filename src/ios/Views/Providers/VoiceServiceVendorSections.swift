@@ -137,6 +137,7 @@ struct VoiceVendorNoKeyRows: View {
 
 /// Landing a chosen / cloned voice as a model entry in the Voice Output
 /// group — the same entry shape Add Custom Voice saves, plus text in/out.
+@MainActor
 enum VoiceVendorEntryInstaller {
     static func isInstalled(store: ProviderConfigStore, instanceId: String, voiceId: String) -> Bool {
         let entryId = "\(instanceId)/\(voiceId)"
