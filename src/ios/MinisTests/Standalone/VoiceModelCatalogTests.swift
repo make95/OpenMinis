@@ -133,6 +133,29 @@ CHECK("fixed official model lists present",
       && VoiceVendorSettings.doubaoModels.contains("seed-icl-2.0")
       && !VoiceVendorCatalog.xunfeiVoices.isEmpty)
 
+// [batch21-E] FineVoice TLS diagnosis: -1202 on any FineVoice host maps
+// to the actionable message (host + code kept); other hosts / non-TLS
+// errors stay generic (nil).
+let tls = URLError(.serverCertificateUntrusted)
+for host in ["aivoiceover.fineshare.net", "usage.fineshare.net",
+             "apis.finevoice.ai"] {
+    let msg = FineVoiceTLSDiagnostic.message(host: host, error: tls) ?? ""
+    CHECK("TLS diagnosis for \(host)",
+          msg.contains(host) && msg.contains("-1202")
+            && msg.contains("Quantumult X"), msg)
+}
+CHECK("TLS diagnosis nil for other hosts",
+      FineVoiceTLSDiagnostic.message(host: "api.openai.com", error: tls) == nil
+        && FineVoiceTLSDiagnostic.message(host: "evilfineshare.net", error: tls) == nil)
+CHECK("TLS diagnosis nil for non-TLS errors",
+      FineVoiceTLSDiagnostic.message(host: "aivoiceover.fineshare.net",
+                                     error: URLError(.timedOut)) == nil)
+let failing = NSError(domain: NSURLErrorDomain, code: -1203, userInfo: [
+    NSURLErrorFailingURLStringErrorKey: "https://usage.fineshare.net/api/getmyusage"])
+CHECK("TLS diagnosis resolves host from the failing URL",
+      (FineVoiceTLSDiagnostic.message(host: nil, error: failing) ?? "")
+        .contains("usage.fineshare.net"))
+
 print(fails == 0 ? "ALL PASS" : "\(fails) FAILURES")
 exit(fails == 0 ? 0 : 1)
 """#

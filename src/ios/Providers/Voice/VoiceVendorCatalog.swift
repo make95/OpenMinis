@@ -387,6 +387,75 @@ enum VoiceCatalogError: LocalizedError, Equatable {
     var errorDescription: String? { message }
 }
 
+/// [batch21-E] TLS-failure diagnosis for the FineVoice hosts
+/// (aivoiceover/usage.fineshare.net site API, apis.finevoice.ai TTS API).
+///
+/// Field report (iOS 15.4.1): check-in failed with the system's bare
+/// "此服务器的证书无效…伪装成 aivoiceover.fineshare.net" (-1202 class),
+/// while the same endpoints answer fine from outside the device and from
+/// a plugin inside WeChat. Code audit: nothing here tightens validation —
+/// site/catalog/TTS requests all run on `URLSessionConfiguration.default`
+/// via NetworkSessionFactory (its NetTrail delegate does not implement
+/// the auth-challenge selector, so the system default applies; the proxy
+/// it can set is iOS 17+ only and is a SOCKS tunnel, not MITM), and ATS
+/// allows arbitrary loads. So a -1202 on device means the chain presented
+/// on that device/network did not validate against the iOS 15 trust
+/// store — most plausibly a proxy (Quantumult X) MITM whose CA is not
+/// fully trusted, a wrong system clock, or a chain/root the old trust
+/// store lacks. We cannot determine the server's intermediate CA from
+/// here, so we do NOT pin or supplement certificates, and validation is
+/// never bypassed; instead the failure is translated into the concrete
+/// checks that distinguish those causes, keeping the original error
+/// code(s) and the device time so a screenshot is diagnosable.
+enum FineVoiceTLSDiagnostic {
+
+    /// FineVoice-owned domains this diagnosis applies to (any subdomain).
+    private static let domains = ["fineshare.net", "finevoice.ai"]
+
+    /// NSURLError codes that mean "the TLS handshake / certificate chain
+    /// was rejected", as opposed to plain connectivity failures.
+    private static let tlsCodes: Set<Int> = [
+        URLError.secureConnectionFailed.rawValue,          // -1200
+        URLError.serverCertificateHasBadDate.rawValue,     // -1201
+        URLError.serverCertificateUntrusted.rawValue,      // -1202
+        URLError.serverCertificateHasUnknownRoot.rawValue, // -1203
+        URLError.serverCertificateNotYetValid.rawValue,    // -1204
+    ]
+
+    static func isFineVoiceHost(_ host: String?) -> Bool {
+        guard let host = host?.lowercased(), !host.isEmpty else { return false }
+        return domains.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    /// The user-facing diagnosis for `error` against `host`, or nil when
+    /// the error is not a TLS rejection or the host is not FineVoice's
+    /// (callers then keep their generic transport message). `host` may
+    /// be nil, in which case the failing URL inside the error is used.
+    static func message(host: String?, error: Error) -> String? {
+        let nsError = error as NSError
+        guard nsError.domain == NSURLErrorDomain,
+              tlsCodes.contains(nsError.code) else { return nil }
+        let resolvedHost = host
+            ?? (nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.host
+            ?? (nsError.userInfo[NSURLErrorFailingURLStringErrorKey] as? String)
+                .flatMap { URL(string: $0)?.host }
+        guard let resolvedHost, isFineVoiceHost(resolvedHost) else { return nil }
+        // Primary code plus any underlying (OSStatus) codes, verbatim.
+        var codes = [String(nsError.code)]
+        var underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
+        while let current = underlying {
+            codes.append(String(current.code))
+            underlying = current.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm zzz"
+        return AppLocalized(
+            "TLS certificate validation failed for \(resolvedHost) (error \(codes.joined(separator: "/")), device time \(formatter.string(from: Date()))). This is usually local, not an account problem: 1) set the system date & time to automatic; 2) if Quantumult X or another proxy decrypts HTTPS (MITM) for this domain, add a direct / no-decrypt rule for fineshare.net and finevoice.ai, or install the proxy CA and fully trust it in Settings > General > About > Certificate Trust Settings; 3) turn the proxy off and retry to confirm. Certificate validation is never bypassed.",
+            comment: "FineVoice TLS certificate failure: local causes and fixes, with host, error code and device time")
+    }
+}
+
 // MARK: - VoiceVendorCatalog
 //
 // Voice-library listing for every TTS vendor (live APIs for Fish Audio,
@@ -1130,7 +1199,12 @@ extension VoiceVendorCatalog {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            throw VoiceCatalogError.transport(vendor: vendor, message: error.localizedDescription)
+            // [batch21-E] apis.finevoice.ai TLS rejections get the same
+            // actionable diagnosis as the fineshare.net site hosts.
+            throw VoiceCatalogError.transport(
+                vendor: vendor,
+                message: FineVoiceTLSDiagnostic.message(host: url.host, error: error)
+                    ?? error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else {
             throw VoiceCatalogError.invalidResponse(vendor: vendor, detail: "non-HTTP response")
@@ -1998,8 +2072,13 @@ enum FineVoiceSiteAPI {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            throw VoiceCatalogError.transport(vendor: "FineVoice",
-                                              message: error.localizedDescription)
+            // [batch21-E] A -1202 here is the device/network's chain
+            // (proxy MITM, clock, old trust store), not the account:
+            // say so, with the checks that tell them apart.
+            throw VoiceCatalogError.transport(
+                vendor: "FineVoice",
+                message: FineVoiceTLSDiagnostic.message(host: url.host, error: error)
+                    ?? error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else {
             throw VoiceCatalogError.invalidResponse(vendor: "FineVoice",

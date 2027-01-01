@@ -162930,6 +162930,29 @@
         }
       }
     },
+    "TLS certificate validation failed for %@ (error %@, device time %@). This is usually local, not an account problem: 1) set the system date & time to automatic; 2) if Quantumult X or another proxy decrypts HTTPS (MITM) for this domain, add a direct / no-decrypt rule for fineshare.net and finevoice.ai, or install the proxy CA and fully trust it in Settings > General > About > Certificate Trust Settings; 3) turn the proxy off and retry to confirm. Certificate validation is never bypassed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS certificate validation failed for %@ (error %@, device time %@). This is usually local, not an account problem: 1) set the system date & time to automatic; 2) if Quantumult X or another proxy decrypts HTTPS (MITM) for this domain, add a direct / no-decrypt rule for fineshare.net and finevoice.ai, or install the proxy CA and fully trust it in Settings > General > About > Certificate Trust Settings; 3) turn the proxy off and retry to confirm. Certificate validation is never bypassed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS 证书校验失败：%@（错误码 %@，设备时间 %@）。这通常是本机/网络环境问题，与账号无关：1）将系统日期与时间设为自动设置；2）若 Quantumult X 等代理对该域名做了 HTTPS 解密（MITM），请为 fineshare.net 与 finevoice.ai 添加直连/不解密规则，或安装代理 CA 并在「设置 > 通用 > 关于本机 > 证书信任设置」中完全信任；3）关闭代理重试以确认。应用不会绕过证书校验。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS 憑證驗證失敗：%@（錯誤碼 %@，裝置時間 %@）。這通常是本機/網路環境問題，與帳號無關：1）將系統日期與時間設為自動設定；2）若 Quantumult X 等代理對該網域做了 HTTPS 解密（MITM），請為 fineshare.net 與 finevoice.ai 新增直連/不解密規則，或安裝代理 CA 並在「設定 > 一般 > 關於本機 > 憑證信任設定」中完全信任；3）關閉代理重試以確認。應用程式不會繞過憑證驗證。"
+          }
+        }
+      }
+    },
     "Tab %d" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -198341,6 +198364,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "當回覆前連續出現 3 次或更多工具呼叫時，會將它們合併為一行顯示。輕點即可查看每次呼叫。"
+          }
+        }
+      }
+    },
+    "When on, checks the latest GitHub Release of make95/OpenMinis once at launch. When off, no automatic check runs; manual check always works." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, checks the latest GitHub Release of make95/OpenMinis once at launch. When off, no automatic check runs; manual check always works."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启时，打开应用会自动检测一次 make95/OpenMinis 的最新 GitHub Release；关闭时不自动检测，手动检测不受影响。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟時，打開應用程式會自動檢測一次 make95/OpenMinis 的最新 GitHub Release；關閉時不自動檢測，手動檢測不受影響。"
           }
         }
       }

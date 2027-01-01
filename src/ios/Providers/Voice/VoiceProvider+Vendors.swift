@@ -1996,7 +1996,20 @@ final class FineVoiceVoiceProvider: VoiceProvider {
     /// One synthesis/task request, interpreted. HTTP errors and in-body
     /// `error` envelopes (including inside a 200) throw here.
     private func perform(_ urlRequest: URLRequest) async throws -> TaskOutcome {
-        let (data, response) = try await session.data(for: urlRequest)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: urlRequest)
+        } catch {
+            // [batch21-E] Same TLS diagnosis as the site hosts, instead
+            // of the system's bare "certificate invalid" for
+            // apis.finevoice.ai.
+            if let diagnosis = FineVoiceTLSDiagnostic.message(
+                host: urlRequest.url?.host, error: error) {
+                throw VoiceProviderError.service(diagnosis)
+            }
+            throw error
+        }
         guard let http = response as? HTTPURLResponse else {
             throw VoiceProviderError.parseError("Non-HTTP response")
         }
@@ -2091,7 +2104,19 @@ final class FineVoiceVoiceProvider: VoiceProvider {
         guard let resolved else {
             throw VoiceProviderError.parseError("FineVoice synthesis: invalid audio URL")
         }
-        let (data, response) = try await session.data(from: resolved)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(from: resolved)
+        } catch {
+            // [batch21-E] Only fires for FineVoice-owned hosts; a CDN
+            // result URL keeps its original error.
+            if let diagnosis = FineVoiceTLSDiagnostic.message(
+                host: resolved.host, error: error) {
+                throw VoiceProviderError.service(diagnosis)
+            }
+            throw error
+        }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status), !data.isEmpty else {
             throw VoiceProviderError.httpError(status, nil)

@@ -153,7 +153,11 @@ struct AboutView: View {
             } header: {
                 Text(AppLocalized("Updates", comment: "About: updates section"))
             } footer: {
-                Text(AppLocalized("Checks the latest GitHub Release of make95/OpenMinis once at launch.",
+                // [batch21-E] State the toggle semantics outright: on =
+                // one automatic check at launch, off = no automatic
+                // check; the manual button above is never gated by it
+                // (UpdateChecker.checkManually has no toggle check).
+                Text(AppLocalized("When on, checks the latest GitHub Release of make95/OpenMinis once at launch. When off, no automatic check runs; manual check always works.",
                                   comment: "About: update check explanation"))
             }
 
