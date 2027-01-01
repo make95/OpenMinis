@@ -2262,7 +2262,7 @@ struct VoiceModelTestView: View {
                 if let result = results[id] {
                     Text(result.message)
                         .font(.footnote)
-                        .foregroundStyle(result.isSuccess ? .secondary : .red)
+                        .foregroundStyle(result.isSuccess ? Color.secondary : Color.red)
                         .multilineTextAlignment(.leading)
                 }
             }
