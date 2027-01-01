@@ -1105,14 +1105,18 @@ enum ProviderVendorIdentity {
         // A local host matches a template only by its exact endpoint URL:
         // every local server shares "localhost", so host equality there
         // would call any of them Ollama.
-        let host = hostAndPort(of: base)?.host.flatMap { isLocalHost($0) ? nil : $0 }
-        let template = ProviderTemplate.all.first { t in
+        let host: String? = hostAndPort(of: base).flatMap { hp in isLocalHost(hp.host) ? nil : hp.host }
+        var template: ProviderTemplate? = ProviderTemplate.all.first { t in
             t.endpoints.contains { ProviderEndpointTraits.normalized($0.baseURL) == ProviderEndpointTraits.normalized(base) }
-        } ?? host.flatMap { h in
-            ProviderTemplate.all.first { t in t.endpoints.contains { hostAndPort(of: $0.baseURL)?.host == h } }
-        } ?? host.flatMap { h in
-            ProviderTemplate.all.first { t in
-                t.endpoints.contains { e in e.baseURLMarkers.contains { h.range(of: $0) != nil } }
+        }
+        if template == nil, let h = host {
+            template = ProviderTemplate.all.first { t in
+                t.endpoints.contains { hostAndPort(of: $0.baseURL)?.host == h }
+            }
+        }
+        if template == nil, let h = host {
+            template = ProviderTemplate.all.first { t in
+                t.endpoints.contains { e in e.baseURLMarkers.contains { marker in h.range(of: marker) != nil } }
             }
         }
         if let t = template {
