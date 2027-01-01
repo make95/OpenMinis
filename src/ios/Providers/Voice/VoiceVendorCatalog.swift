@@ -1623,60 +1623,90 @@ enum FineVoiceSiteAPI {
     static let redemptionPointsPerUnit = 250
     static let redemptionCharsPerUnit = 10_000
 
+    /// The token exactly as the site expects it in `Bearer <token>`.
+    /// Users copy the JWT (ey…) from finevoice.ai, sometimes with the
+    /// "Bearer " prefix, surrounding quotes, or line-wrap whitespace
+    /// included; sending any of that verbatim makes every site call
+    /// fail auth while looking like a site problem. A JWT contains no
+    /// whitespace, so stripping it can only repair a paste.
+    static func normalizedToken(_ raw: String) -> String {
+        var t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.count >= 2,
+           (t.hasPrefix("\"") && t.hasSuffix("\""))
+            || (t.hasPrefix("'") && t.hasSuffix("'")) {
+            t = String(t.dropFirst().dropLast())
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        while t.lowercased().hasPrefix("bearer ") || t.lowercased() == "bearer" {
+            t = String(t.dropFirst("bearer".count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return t.components(separatedBy: .whitespacesAndNewlines).joined()
+    }
+
     static func checkIn(token: String, providerId: String?) async throws -> CheckInResult {
-        let obj = try await siteRequest(
+        let (obj, status) = try await siteRequest(
             url: "https://aivoiceover.fineshare.net/api/checkin",
             method: "GET", token: token, providerId: providerId,
-            referer: "https://finevoice.ai/")
+            referer: "https://finevoice.ai/", platform: "Windows",
+            cacheHeaders: true, clientHeader: false, body: nil)
         let (code, message) = errorFields(obj)
         if code == "0001" {
             return CheckInResult(acquiredCredits: intField(obj, "acquiredCredits"),
                                  alreadyCheckedIn: false)
         }
-        if let message, message.localizedCaseInsensitiveContains("already checked in") {
+        if let message,
+           message.localizedCaseInsensitiveContains("already checked in")
+            || message.contains("已签到") || message.contains("已经签到") {
             return CheckInResult(acquiredCredits: nil, alreadyCheckedIn: true)
         }
-        throw siteError(message)
+        throw siteError(status: status, code: code, message: message)
     }
 
     static func credits(token: String, providerId: String?) async throws -> Int {
-        let obj = try await siteRequest(
+        let (obj, status) = try await siteRequest(
             url: "https://aivoiceover.fineshare.net/api/getcredits",
             method: "GET", token: token, providerId: providerId,
-            referer: "https://finevoice.fineshare.net/")
+            referer: "https://finevoice.fineshare.net/", platform: "Windows",
+            cacheHeaders: true, clientHeader: false, body: nil)
         let (code, message) = errorFields(obj)
         guard code == "0000", let credits = intField(obj, "credits") else {
-            throw siteError(message)
+            throw siteError(status: status, code: code, message: message)
         }
         return credits
     }
 
     static func redeemCharacters(token: String, count: Int,
                                  providerId: String?) async throws -> RedemptionResult {
-        let body: [String: Any] = ["type": "chars", "limitId": 102,
-                                   "count": max(1, count)]
-        let obj = try await siteRequest(
+        // Literal body, byte-identical to the verified plugin request
+        // (key order included); limitId 102 is the one confirmed tier.
+        let body = "{\"type\":\"chars\",\"limitId\":102,\"count\":\(max(1, count))}"
+        let (obj, status) = try await siteRequest(
             url: "https://aivoiceover.fineshare.net/api/redemptioncredits",
             method: "POST", token: token, providerId: providerId,
-            referer: "https://finevoice.fineshare.net/",
-            body: body, clientHeader: true)
+            referer: "https://finevoice.fineshare.net/", platform: "macOS",
+            cacheHeaders: false, clientHeader: true, body: body)
         let (code, message) = errorFields(obj)
-        guard code == "0001" else { throw siteError(message) }
+        guard code == "0001" else {
+            throw siteError(status: status, code: code, message: message)
+        }
         return RedemptionResult(usedCredits: intField(obj, "usedCredits"),
                                 availableCredits: intField(obj, "availableCredits"))
     }
 
     static func characterUsage(token: String,
                                providerId: String?) async throws -> CharacterUsage {
-        let obj = try await siteRequest(
+        let (obj, status) = try await siteRequest(
             url: "https://usage.fineshare.net/api/getmyusage",
             method: "POST", token: token, providerId: providerId,
-            referer: "https://finevoice.fineshare.net/",
-            body: ["appId": "107"], clientHeader: true)
+            referer: "https://finevoice.fineshare.net/", platform: "macOS",
+            cacheHeaders: false, clientHeader: true, body: "{\"appId\":\"107\"}")
         let (code, message) = errorFields(obj)
-        guard code == "0001" else { throw siteError(message) }
-        let rows = (obj["usage"] as? [[String: Any]]) ?? []
-        guard let row = rows.first(where: { "\($0["featureid"] ?? "")" == "22" }),
+        guard code == "0001" else {
+            throw siteError(status: status, code: code, message: message)
+        }
+        let rows = usageRows(obj)
+        guard let row = rows.first(where: { fieldString($0, "featureid") == "22" }),
               let total = intField(row, "total_count"),
               let available = intField(row, "available_count") else {
             throw VoiceCatalogError.invalidResponse(
@@ -1689,35 +1719,121 @@ enum FineVoiceSiteAPI {
 
     // MARK: Plumbing
 
-    private static func siteError(_ message: String?) -> VoiceCatalogError {
-        .http(vendor: "FineVoice", status: 200,
-              message: message ?? AppLocalized(
+    /// Failure carrying the real HTTP status plus the site's own
+    /// code/message, so a rejection is diagnosable from the notice
+    /// alone (expired token vs WAF vs site change look different).
+    private static func siteError(status: Int, code: String?,
+                                  message: String?) -> VoiceCatalogError {
+        let detail: String
+        switch (code, message) {
+        case let (code?, message?) where !message.isEmpty:
+            detail = "\(code): \(message)"
+        case let (_, message?) where !message.isEmpty:
+            detail = message
+        case let (code?, _):
+            detail = code
+        default:
+            detail = AppLocalized(
                 "the FineVoice site rejected the request (the token may have expired — get a new one at finevoice.ai)",
-                comment: "FineVoice site API failure without a site message"))
+                comment: "FineVoice site API failure without a site message")
+        }
+        return .http(vendor: "FineVoice", status: status, message: detail)
     }
 
+    /// `error.code` / `error.message`, tolerating the shapes a site
+    /// change could plausibly produce: code as a JSON number (1) or an
+    /// unpadded string ("1") instead of "0001", fields at the top level
+    /// or under `data`, `msg` instead of `message`. Normalizing the
+    /// code to the zero-padded form keeps success detection exact —
+    /// only the verified success codes ever count as success.
     private static func errorFields(_ obj: [String: Any]) -> (code: String?, message: String?) {
-        let error = obj["error"] as? [String: Any]
-        return (error?["code"] as? String, error?["message"] as? String)
+        let scopes: [[String: Any]] = [obj,
+                                       obj["error"] as? [String: Any],
+                                       obj["data"] as? [String: Any],
+                                       (obj["data"] as? [String: Any])?["error"] as? [String: Any]]
+            .compactMap { $0 }
+        var code: String?
+        var message: String?
+        for scope in scopes {
+            if code == nil {
+                for key in ["code", "errorCode", "error_code"] {
+                    if let raw = fieldString(scope, key) {
+                        code = normalizedCode(raw)
+                        break
+                    }
+                }
+            }
+            if message == nil {
+                for key in ["message", "msg", "error_description", "errorMessage"] {
+                    if let raw = scope[key] as? String,
+                       !raw.trimmingCharacters(in: .whitespaces).isEmpty {
+                        message = raw
+                        break
+                    }
+                }
+            }
+        }
+        return (code, message)
     }
 
-    private static func intField(_ obj: [String: Any], _ key: String) -> Int? {
-        if let n = obj[key] as? NSNumber { return n.intValue }
-        if let s = obj[key] as? String { return Int(s) }
+    private static func normalizedCode(_ raw: String) -> String {
+        let t = raw.trimmingCharacters(in: .whitespaces)
+        if let n = Int(t), t.allSatisfy({ $0.isNumber }) {
+            return String(format: "%04d", n)
+        }
+        return t
+    }
+
+    /// A field as a string whether the JSON carried a string or a
+    /// number (featureid "22" vs 22, code "0001" vs 1).
+    private static func fieldString(_ obj: [String: Any], _ key: String) -> String? {
+        if let s = obj[key] as? String { return s }
+        if let n = obj[key] as? NSNumber { return n.stringValue }
         return nil
     }
 
-    /// One request to a fineshare.net site host with the browser-style
-    /// headers the site expects. Deliberately NOT VoiceVendorCatalog's
-    /// `request`: site replies always carry an `error` envelope, even on
-    /// success, so the caller interprets `error.code` itself.
+    private static func intField(_ obj: [String: Any], _ key: String) -> Int? {
+        for scope in [obj, obj["data"] as? [String: Any],
+                      obj["result"] as? [String: Any]].compactMap({ $0 }) {
+            if let n = scope[key] as? NSNumber { return n.intValue }
+            if let s = scope[key] as? String, let v = Int(s) { return v }
+        }
+        return nil
+    }
+
+    private static func usageRows(_ obj: [String: Any]) -> [[String: Any]] {
+        if let rows = obj["usage"] as? [[String: Any]] { return rows }
+        if let data = obj["data"] as? [String: Any],
+           let rows = data["usage"] as? [[String: Any]] { return rows }
+        return []
+    }
+
+    /// One request to a fineshare.net site host, with the header set
+    /// verified against the plugin that calls these endpoints
+    /// (pkc-reverse fv_checkin.txt / fv_credits.txt) [batch21-C]:
+    ///   • GET check-in/points: Accept, Accept-Language
+    ///     "zh-CN,zh;q=0.9", Authorization, Cache-Control/Pragma
+    ///     no-cache, Priority "u=1, i", Sec-CH-UA (Chrome 131),
+    ///     Sec-CH-UA-Mobile ?0, Sec-CH-UA-Platform "Windows",
+    ///     Sec-Fetch-*, Referer, Referrer-Policy. No `client`, no
+    ///     Content-Type, and no User-Agent override (the plugin sends
+    ///     the platform default; batch20's invented Chrome/Windows UA
+    ///     disagreed with its own Sec-CH-UA and is removed).
+    ///   • POST redeem/usage: same minus the cache headers, platform
+    ///     "macOS", plus `client: tts` and Content-Type
+    ///     application/json, with the literal JSON body.
+    /// Deliberately NOT VoiceVendorCatalog's `request`: site replies
+    /// always carry an `error` envelope, even on success, so the caller
+    /// interprets `error.code` itself. Non-2xx replies are parsed too —
+    /// their body carries the site's message, which must reach the user
+    /// with the HTTP status instead of being discarded.
     private static func siteRequest(url urlString: String, method: String,
                                     token: String, providerId: String?,
-                                    referer: String,
-                                    body: [String: Any]? = nil,
-                                    clientHeader: Bool = false) async throws -> [String: Any] {
-        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+                                    referer: String, platform: String,
+                                    cacheHeaders: Bool, clientHeader: Bool,
+                                    body: String?) async throws -> ([String: Any], Int) {
+        let normalized = normalizedToken(token)
+        guard !normalized.isEmpty else {
             throw VoiceCatalogError.missingAPIKey(vendor: "FineVoice")
         }
         guard let url = URL(string: urlString) else {
@@ -1725,27 +1841,29 @@ enum FineVoiceSiteAPI {
         }
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.setValue("Bearer \(trimmed)", forHTTPHeaderField: "Authorization")
+        req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
-        req.setValue("zh-CN,zh;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
-        req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        req.setValue("no-cache", forHTTPHeaderField: "Pragma")
-        req.setValue(referer, forHTTPHeaderField: "Referer")
-        req.setValue("strict-origin-when-cross-origin", forHTTPHeaderField: "Referrer-Policy")
-        req.setValue("\"Chromium\";v=\"131\", \"Google Chrome\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+        req.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
+        req.setValue("Bearer \(normalized)", forHTTPHeaderField: "Authorization")
+        if clientHeader { req.setValue("tts", forHTTPHeaderField: "client") }
+        if body != nil {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if cacheHeaders {
+            req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+            req.setValue("no-cache", forHTTPHeaderField: "Pragma")
+        }
+        req.setValue("u=1, i", forHTTPHeaderField: "Priority")
+        req.setValue("\"Google Chrome\";v=\"131\", \"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
                      forHTTPHeaderField: "Sec-CH-UA")
         req.setValue("?0", forHTTPHeaderField: "Sec-CH-UA-Mobile")
-        req.setValue("\"Windows\"", forHTTPHeaderField: "Sec-CH-UA-Platform")
+        req.setValue("\"\(platform)\"", forHTTPHeaderField: "Sec-CH-UA-Platform")
         req.setValue("empty", forHTTPHeaderField: "Sec-Fetch-Dest")
         req.setValue("cors", forHTTPHeaderField: "Sec-Fetch-Mode")
         req.setValue("same-site", forHTTPHeaderField: "Sec-Fetch-Site")
-        req.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                     forHTTPHeaderField: "User-Agent")
-        if clientHeader { req.setValue("tts", forHTTPHeaderField: "client") }
-        if let body {
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        }
+        req.setValue(referer, forHTTPHeaderField: "Referer")
+        req.setValue("strict-origin-when-cross-origin", forHTTPHeaderField: "Referrer-Policy")
+        if let body { req.httpBody = Data(body.utf8) }
         let tag = providerId.map { NetworkSessionFactory.tag(forProvider: $0) }
             ?? NetworkSessionFactory.ambientTag
         let session = NetworkSessionFactory.session("finevoice-site", tag: tag, make: {
@@ -1768,16 +1886,29 @@ enum FineVoiceSiteAPI {
             throw VoiceCatalogError.invalidResponse(vendor: "FineVoice",
                                                     detail: "non-HTTP response")
         }
-        guard (200..<300).contains(http.statusCode) else {
-            throw VoiceCatalogError.http(vendor: "FineVoice", status: http.statusCode,
-                                         message: nil)
+        let status = http.statusCode
+        if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            if (200..<300).contains(status) { return (obj, status) }
+            let (code, message) = errorFields(obj)
+            throw siteError(status: status, code: code,
+                            message: message ?? bodySnippet(data))
         }
-        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        // Not JSON (WAF/HTML error page, empty body…): surface the
+        // status and a short body excerpt instead of "not JSON".
+        if (200..<300).contains(status) {
             throw VoiceCatalogError.invalidResponse(
                 vendor: "FineVoice",
-                detail: AppLocalized("response was not JSON",
-                                     comment: "FineVoice site API non-JSON reply"))
+                detail: "HTTP \(status): \(bodySnippet(data) ?? AppLocalized("response was not JSON", comment: "FineVoice site API non-JSON reply"))")
         }
-        return obj
+        throw VoiceCatalogError.http(vendor: "FineVoice", status: status,
+                                     message: bodySnippet(data))
+    }
+
+    private static func bodySnippet(_ data: Data) -> String? {
+        guard let raw = String(data: data, encoding: .utf8) else { return nil }
+        let flat = raw.split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+        guard !flat.isEmpty else { return nil }
+        return String(flat.prefix(200))
     }
 }

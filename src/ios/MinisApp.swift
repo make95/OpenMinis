@@ -605,11 +605,14 @@ struct MinisApp: App {
                 // unread conversations, which only reading them clears.
                 BackgroundKeepAliveManager.shared.refreshActiveTaskBadge()
                 BackgroundInterruptionTracker.shared.checkOnForeground()
-                // [batch19-B] Voice check-in scheduling: the first active
-                // in this process is the cold start (first-open mode +
-                // the one retry for a failed/unacted reminder); later
-                // actives catch up a scheduled time that passed while the
-                // app was closed. Also re-check the TTS cache size limit.
+                // [batch19-B/batch21-C] Voice check-in scheduling: the
+                // first active in this process is the cold start
+                // (first-open attempt, or the one retry after a failed
+                // attempt the user has not manually retried); later
+                // actives can only catch up the day's first scheduled
+                // attempt, never retry. Max two automatic attempts per
+                // interface per day, persisted before each request.
+                // Also re-check the TTS cache size limit.
                 VoiceCheckInManager.shared.onAppBecameActive()
                 // [batch21-D] Automatic update check: once per cold
                 // launch, only when the Settings > About toggle is on
