@@ -207,6 +207,17 @@ struct ProviderTemplate: Identifiable {
 
     var kinds: [Kind] { Kind.allCases.filter { k in endpoints.contains { $0.kind == k } } }
 
+    /// [batch17-B] Chat and voice are listed separately: the AI provider list
+    /// offers only vendors with a chat endpoint, Voice Services only vendors
+    /// with a voice endpoint. A vendor with both appears in each list for
+    /// that use only; a voice-only vendor never appears in the AI list.
+    /// Judged from the endpoint data, never from a hand-kept id list, so a
+    /// future template lands on the right side by construction.
+    var isVoiceOnly: Bool { kinds == [.voice] }
+
+    static var chatTemplates: [ProviderTemplate] { all.filter { $0.kinds.contains(.chat) } }
+    static var voiceTemplates: [ProviderTemplate] { all.filter { $0.kinds.contains(.voice) } }
+
     /// [FEAT-261105-16] Where a vendor's keys are made, and how, in one line.
     struct KeyGuide {
         /// Key-creation page by site: a `Region` raw value ("cn", "global"),
@@ -1044,6 +1055,114 @@ struct ProviderTemplate: Identifiable {
         ),
     ]
 }
+
+// BEGIN ProviderVendorIdentity
+/// [batch17-B] Which vendor an existing instance belongs to, for the two
+/// places that need it after the chat / voice lists were separated: hiding a
+/// voice-only instance from the AI provider list (display only — the instance
+/// and its key are untouched, and it stays in Voice Services), and offering
+/// to reuse / switch to the key of a same-vendor instance on the other side.
+///
+/// Defensive by construction, strongest evidence first:
+///   1. the base URL is one of a template's endpoints (normalized);
+///   2. the base URL's host is one of a template's endpoint hosts (this is
+///      what joins Doubao chat on ark.cn-beijing.volces.com with Doubao
+///      voice on openspeech.bytedance.com: different hosts, one template);
+///   3. a voice endpoint's marker appears in the HOST (never the path, so a
+///      relay URL like relay.example.com/minimax is not MiniMax; region
+///      hosts like chinaeast2.tts.speech.azure.cn still match Azure);
+///   4. no template: the host itself is the identity, so a hand-made chat
+///      instance and a hand-made voice instance on one host can share a key.
+///      Local hosts are excluded — Ollama and LM Studio share localhost but
+///      are different services, and neither takes a key.
+/// A native instance with no custom base URL is its provider type; only
+/// OpenAI is named, as the one native type with a voice side to share with.
+///
+/// This only ever drives display and an explicit, user-tapped key copy. It
+/// never rewrites an instance, and a wrong guess costs a button the user
+/// can ignore — the candidate is always labelled with its instance name.
+enum ProviderVendorIdentity {
+    struct Identity: Equatable {
+        /// The matched template's id, nil for a native / hand-made host.
+        let templateId: String?
+        let displayName: String
+        let hasChat: Bool
+        let hasVoice: Bool
+        /// A mixed vendor's own caveat (Doubao: chat and voice keys are
+        /// issued by different consoles), shown beside the sharing offer.
+        let note: String?
+        /// Two instances are the same vendor exactly when this is equal.
+        let matchKey: String
+    }
+
+    static func identity(baseURL: String?, providerType: ProviderType? = nil) -> Identity? {
+        let base = baseURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if base.isEmpty {
+            guard providerType == .openAI || providerType == .openAIResponses else { return nil }
+            return Identity(templateId: nil, displayName: "OpenAI", hasChat: true, hasVoice: true,
+                            note: nil, matchKey: "type:openAI")
+        }
+        // A local host matches a template only by its exact endpoint URL:
+        // every local server shares "localhost", so host equality there
+        // would call any of them Ollama.
+        let host = hostAndPort(of: base)?.host.flatMap { isLocalHost($0) ? nil : $0 }
+        let template = ProviderTemplate.all.first { t in
+            t.endpoints.contains { ProviderEndpointTraits.normalized($0.baseURL) == ProviderEndpointTraits.normalized(base) }
+        } ?? host.flatMap { h in
+            ProviderTemplate.all.first { t in t.endpoints.contains { hostAndPort(of: $0.baseURL)?.host == h } }
+        } ?? host.flatMap { h in
+            ProviderTemplate.all.first { t in
+                t.endpoints.contains { e in e.baseURLMarkers.contains { h.contains($0) } }
+            }
+        }
+        if let t = template {
+            let hasChat = t.kinds.contains(.chat)
+            let hasVoice = t.kinds.contains(.voice)
+            return Identity(templateId: t.id, displayName: t.displayName, hasChat: hasChat, hasVoice: hasVoice,
+                            note: (hasChat && hasVoice) ? t.note : nil, matchKey: "template:\(t.id)")
+        }
+        // OpenAI typed as a custom base URL is still OpenAI, and joins the
+        // native (no base URL) instance above.
+        if host == "api.openai.com" {
+            return Identity(templateId: nil, displayName: "OpenAI", hasChat: true, hasVoice: true,
+                            note: nil, matchKey: "type:openAI")
+        }
+        guard let hp = hostAndPort(of: base), !isLocalHost(hp.host) else { return nil }
+        let key = hp.port.map { "host:\(hp.host):\($0)" } ?? "host:\(hp.host)"
+        return Identity(templateId: nil, displayName: hp.host, hasChat: false, hasVoice: false,
+                        note: nil, matchKey: key)
+    }
+
+    /// True only for an instance of a voice-only template vendor (ElevenLabs,
+    /// Fish Audio, ...). A mixed vendor's voice instance is NOT voice-only:
+    /// it is also that vendor's chat presence and stays in the AI list.
+    static func isVoiceOnly(baseURL: String?) -> Bool {
+        guard let id = identity(baseURL: baseURL), id.templateId != nil else { return false }
+        return id.hasVoice && !id.hasChat
+    }
+
+    static func sameVendor(baseURL a: String?, providerType typeA: ProviderType? = nil,
+                           baseURL b: String?, providerType typeB: ProviderType? = nil) -> Bool {
+        guard let ia = identity(baseURL: a, providerType: typeA),
+              let ib = identity(baseURL: b, providerType: typeB) else { return false }
+        return ia.matchKey == ib.matchKey
+    }
+
+    /// Host (lowercased) and non-default port of a base URL, tolerating a
+    /// hand-typed URL with no scheme.
+    private static func hostAndPort(of base: String) -> (host: String, port: Int?)? {
+        let withScheme = base.contains("://") ? base : "https://" + base
+        guard let components = URLComponents(string: withScheme),
+              let host = components.host?.lowercased(), !host.isEmpty else { return nil }
+        let port = components.port.flatMap { ($0 == 80 || $0 == 443) ? nil : $0 }
+        return (host, port)
+    }
+
+    private static func isLocalHost(_ host: String) -> Bool {
+        host == "localhost" || host == "127.0.0.1" || host == "::1" || host.hasSuffix(".local")
+    }
+}
+// END ProviderVendorIdentity
 
 // BEGIN ProviderEndpointTraits
 /// [FEAT-261104-08] Per-endpoint request quirks, read from the template an

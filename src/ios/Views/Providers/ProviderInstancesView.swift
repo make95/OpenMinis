@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 struct ProviderInstancesView: View {
     @ObservedObject private var store = ProviderConfigStore.shared
     @State private var showAddProvider = false
+    /// [batch17-B] Add a voice service (voice templates only), from the
+    /// Voice Services section or the + menu.
+    @State private var showAddVoiceService = false
     @State private var showImportFile = false
     @State private var importMessage: String?
     @State private var showImportResult = false
@@ -38,6 +41,11 @@ struct ProviderInstancesView: View {
                         Label(AppLocalized("Add Provider"), systemImage: "plus")
                     }
                     Button {
+                        showAddVoiceService = true
+                    } label: {
+                        Label(AppLocalized("Add Voice Service"), systemImage: "waveform")
+                    }
+                    Button {
                         showImportFile = true
                     } label: {
                         Label(AppLocalized("Import Provider"), systemImage: "square.and.arrow.down")
@@ -59,6 +67,12 @@ struct ProviderInstancesView: View {
         .sheet(isPresented: $showAddProvider) {
             MinisNavStack {
                 AddProviderView()
+            }
+            .macSheetFrame()
+        }
+        .sheet(isPresented: $showAddVoiceService) {
+            MinisNavStack {
+                AddProviderView(mode: .voice)
             }
             .macSheetFrame()
         }
@@ -147,17 +161,22 @@ struct ProviderInstancesView: View {
     /// to solve the whole screen in one expression (iOS 15's solver timed out).
     private var providerList: some View {
         List {
-            // [T-mimo-shadow-voice] Provider sections (extracted so the iOS 15
-            // type-checker does not solve the whole List in one expression).
-            providerSections
-            // [T-mimo-shadow-voice] Voice Services = a read-only SHADOW view of any
+            // [T-mimo-shadow-voice] Voice Services = a SHADOW view of any
             // instance that has audio-modality models, FOLDED by base URL so two
             // instances on the same host show one row (shares that instance's
-            // credential/endpoint). Tapping opens the shadow detail (voice models
-            // + a "disable this voice row" toggle).
+            // credential/endpoint). Tapping opens the shadow detail (voice
+            // models, vendor settings, and the way back to provider settings).
+            // Computed once: the AI sections below need the shadow ids to know
+            // which voice-only instances are already represented here.
             let shadows = store.shadowVoiceProviders()
-            if !shadows.isEmpty {
-                Section("Voice Services") {
+            // [T-mimo-shadow-voice] Provider sections (extracted so the iOS 15
+            // type-checker does not solve the whole List in one expression).
+            providerSections(shadowIds: Set(shadows.map(\.instanceId)))
+            // [batch17-B] Always shown, even with no voice service yet: this
+            // section is where voice services are added now, so hiding it
+            // until one exists would leave no way to add the first.
+            Section {
+                Group {
                     if store.hasFoldedShadowDuplicates() {
                         // Non-destructive hint: same MiMo service configured twice.
                         HStack(alignment: .top, spacing: 8) {
@@ -183,7 +202,16 @@ struct ProviderInstancesView: View {
                             ShadowVoiceRow(shadow: shadow)
                         }
                     }
+                    Button {
+                        showAddVoiceService = true
+                    } label: {
+                        Label(AppLocalized("Add Voice Service"), systemImage: "plus.circle")
+                    }
                 }
+            } header: {
+                Text("Voice Services")
+            } footer: {
+                Text(AppLocalized("Speech recognition and synthesis services live here, not in the chat provider list above. A vendor with both chat and voice can share one API key."))
             }
 
             if store.instances.isEmpty {
@@ -224,21 +252,39 @@ struct ProviderInstancesView: View {
         }
     }
 
+    /// [batch17-B] Whether an instance is hidden from the AI provider list
+    /// because it is a voice-only vendor's instance (ElevenLabs, Fish Audio,
+    /// ...) already represented in Voice Services. Display only: the
+    /// instance, its models and its key are untouched, and its settings stay
+    /// reachable from its Voice Services page ("Open Provider Settings").
+    ///
+    /// The shadow-row condition is the migration safety net. An old
+    /// voice-only instance that Voice Services does NOT show — disabled,
+    /// shadow hidden by the user, voice models deleted, or folded behind a
+    /// duplicate on the same host — stays in the AI list, so no configured
+    /// provider can become unreachable (and undeletable) by this change.
+    /// A mixed vendor's instance is never hidden: it is that vendor's chat
+    /// presence, whatever endpoint it was added from.
+    private func isHiddenFromAIList(_ instance: ProviderInstance, shadowIds: Set<String>) -> Bool {
+        shadowIds.contains(instance.id)
+            && ProviderVendorIdentity.isVoiceOnly(baseURL: instance.effectiveCustomBaseURL)
+    }
+
     // Section .onMove hands us section-relative indices. Map them back onto the
     // global store.instances order so the new order persists to disk and flows
     // through to SessionModelPicker.
-    private func moveInstances(in type: ProviderType, from source: IndexSet, to destination: Int) {
+    private func moveInstances(in type: ProviderType, shadowIds: Set<String>,
+                               from source: IndexSet, to destination: Int) {
         let all = store.instances
-        // [T-ios-provider-reorder] The section's ForEach renders llmInstances
-        // (voice-only providers filtered OUT into their own section), so the
-        // section-relative indices from onMove address THAT list. The filter
-        // here must match exactly — including voice-only instances of the same
-        // providerType shifted every index and made drops land on the wrong
-        // element (item jumps elsewhere / bounces back).
-        // [T-mimo-shadow-voice] All instances of this type are section members
-        // now (voice-only exclusion removed) — the section renders the full list.
+        // [T-ios-provider-reorder] The section-relative indices from onMove
+        // address the RENDERED list, so the filter here must match
+        // providerSections exactly — an instance counted here but not
+        // rendered (or the reverse) shifts every index and makes drops land
+        // on the wrong element (item jumps elsewhere / bounces back).
+        // [batch17-B] Rendered = this type, minus voice-only instances
+        // represented in Voice Services (isHiddenFromAIList).
         let isSectionMember: (ProviderInstance) -> Bool = {
-            $0.providerType == type
+            $0.providerType == type && !isHiddenFromAIList($0, shadowIds: shadowIds)
         }
         let sectionIds = all.filter(isSectionMember).map(\.id)
         var reorderedSectionIds = sectionIds
@@ -253,9 +299,13 @@ struct ProviderInstancesView: View {
         store.reorderInstances(newGlobalIds)
     }
     @ViewBuilder
-    private var providerSections: some View {
+    private func providerSections(shadowIds: Set<String>) -> some View {
                 ForEach(ProviderType.allCases, id: \.self) { type in
-                    let instancesOfType = store.instances.filter { $0.providerType == type }
+                    // [batch17-B] AI list: voice-only instances represented
+                    // in Voice Services are hidden here (display only).
+                    let instancesOfType = store.instances.filter {
+                        $0.providerType == type && !isHiddenFromAIList($0, shadowIds: shadowIds)
+                    }
                     if !instancesOfType.isEmpty {
                         Section(type.displayName) {
                             ForEach(instancesOfType) { instance in
@@ -290,7 +340,7 @@ struct ProviderInstancesView: View {
                                 }
                             }
                             .onMove { source, destination in
-                                moveInstances(in: type, from: source, to: destination)
+                                moveInstances(in: type, shadowIds: shadowIds, from: source, to: destination)
                             }
                         }
                     }

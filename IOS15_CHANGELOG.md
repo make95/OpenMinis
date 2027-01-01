@@ -17,6 +17,12 @@
 
 构建成功且发布后，可把占位符标题改成实际构建号（可选，不影响匹配）。
 
+## ios15.4-b<待分配构建号>（提交 batch17-本次提交）— 2027-01-01 — 语音设置统一 + 多 Key（batch 17）
+
+- 架构整理：纯语音服务商（ElevenLabs、Fish Audio、FineVoice、Deepgram、Azure TTS、讯飞）从「添加 AI 服务商」列表移除，统一在语音服务的「添加语音服务」里添加，音色库/试听/参数/额度/导入/克隆都在语音设置；AI+语音混合厂商（阿里百炼、MiniMax、豆包、MiMo）在 AI 列表只保留对话、在语音列表保留语音。旧实例不删、不丢 Key，仅展示位置调整，不可达时仍保留在 AI 列表兜底。
+- Key 通用：同一服务商 AI 与语音共用一个 API Key 只填一次即可，添加/详情页可一键复用同厂商已有 Key，也可两边分别设置不同 Key 并在两页切换使用（豆包等对话/语音 Key 不通的厂商有明确提示）。
+- 多 Key：每个 AI 服务商与语音接口都可添加多个 API Key 并加备注区分，点选快捷切换、只有选中一个生效，保额度充足；Key 全部存钥匙串，旧单 Key 自动迁移为“默认”条目不丢失。
+
 ## ios15.4-b<待分配构建号>（提交 batch16-本次提交）— 2027-01-01 — 更多语音合成接口补齐（batch 16）
 
 - 新增/补齐语音输出接口（选中音色加入 Voice Output 组后，朗读/试听都真实走该接口）：小米 MiMo（预置音色、风格指令、voicedesign 描述设计、voiceclone 样本克隆）、MiniMax（官方音色库 get_voice、emotion/pitch、国内站 endpoint、修正 speed/vol 倍率）、ElevenLabs（官方音色库含预览、模型/语速/稳定性/相似度、订阅额度查询）、OpenAI TTS（13 预置音色、tts-1/tts-1-hd/gpt-4o-mini-tts 模型选择与 instructions，兼容中转 base URL）、阿里 CosyVoice/Qwen（系统音色库与模型版本匹配、国际站 endpoint）、字节豆包（base URL 可改、老控制台鉴权拆分、speech_rate/loudness、静态音色表扩充）、Azure Speech（官方音色列表、prosody 语速、中国云 host）。

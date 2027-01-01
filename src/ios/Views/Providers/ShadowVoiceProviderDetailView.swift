@@ -77,6 +77,10 @@ struct ShadowVoiceProviderDetailView: View {
                      comment: "Shadow voice provenance note")
             }
 
+            // [batch17-B] Same-vendor key sharing: reuse / switch to the key
+            // of the vendor's other instance (chat side, or a duplicate).
+            SharedVendorKeySection(instanceId: instanceId)
+
             // Quota for every voice instance, not just Fish/Fine: the
             // section itself decides what the vendor can report (a real
             // figure, an unsupported note, a console link). Rendered once,
@@ -123,6 +127,18 @@ struct ShadowVoiceProviderDetailView: View {
                     if let hint = CustomVoiceEntryPolicy.hint(for: customVoiceVendor) {
                         Text(hint)
                     }
+                }
+            }
+
+            // [batch17-B] The full provider editor (label, key, endpoint,
+            // delete). A voice-only instance no longer appears in the AI
+            // provider list, so this is its way back to those settings —
+            // hiding it there must not orphan it.
+            Section {
+                NavigationLink {
+                    ProviderInstanceDetailView(instanceId: instanceId)
+                } label: {
+                    Label(AppLocalized("Open Provider Settings"), systemImage: "gearshape")
                 }
             }
 
@@ -178,5 +194,248 @@ struct ShadowVoiceProviderDetailView: View {
                     .foregroundStyle(.orange)
             }
         }
+    }
+}
+
+// MARK: - Shared vendor API key [batch17-B]
+
+/// One vendor, two sides (chat in the AI list, voice in Voice Services),
+/// usually one API key. Shown on both detail pages — the AI provider's and
+/// the voice service's — this section states that, and when another
+/// instance of the same vendor already holds a key it offers it:
+///
+///   - this side has no key: "Use the key from …" copies it here;
+///   - both sides have different keys: "Switch to the key from …" copies
+///     that key over this side's (after confirmation — the replaced key is
+///     not kept here, the other provider keeps its own, so switching back
+///     is the same offer on the other page while that key still exists
+///     there);
+///   - both sides already share one key: a checkmark row says so.
+///
+/// Copying is a plain read + write through the existing
+/// `ProviderKeychainHelper.loadAPIKey` / `saveAPIKey` pair — no new storage,
+/// so multi-key work elsewhere is unaffected (with a keyring, the copy
+/// becomes the key in use). Same-vendor matching is
+/// `ProviderVendorIdentity` (template id / endpoint host / voice marker /
+/// shared host); every offer is labelled with the instance it would copy
+/// from, and nothing happens without a tap. A vendor whose chat and voice
+/// keys are issued separately (Doubao) carries its own caveat here.
+struct SharedVendorKeySection: View {
+    let instanceId: String
+    /// Called after a copy lands, so a page with a key field can refresh it.
+    var onKeyChanged: (() -> Void)? = nil
+
+    @ObservedObject private var store = ProviderConfigStore.shared
+    @State private var pendingSwitch: Candidate?
+
+    struct Candidate: Identifiable {
+        let id: String
+        let label: String
+        let key: String
+    }
+
+    struct Snapshot {
+        let ownKey: String?
+        let candidates: [Candidate]
+    }
+
+    private var instance: ProviderInstance? { store.instance(for: instanceId) }
+
+    private var identity: ProviderVendorIdentity.Identity? {
+        instance.flatMap {
+            ProviderVendorIdentity.identity(baseURL: $0.effectiveCustomBaseURL, providerType: $0.providerType)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let instance, instance.credentialType == .apiKey, let identity {
+                // The snapshot decides visibility (a candidate on offer), so
+                // it cannot wait for onAppear: a section that starts hidden
+                // has no view to appear. It is cached by credential revision
+                // + instance-list fingerprint, so a body pass costs no
+                // Keychain round-trips once warm (ProviderRowCredentialCache
+                // is the same pattern for the provider list rows).
+                let snapshot = SharedVendorKeySnapshotCache.shared.value(
+                    for: instanceId, revision: store.authRevision,
+                    fingerprint: Self.fingerprint(store.instances)
+                ) {
+                    Self.loadSnapshot(instance: instance, identity: identity, instances: store.instances)
+                }
+                if isVisible(identity, candidates: snapshot.candidates) {
+                    Section {
+                        Text(hint(for: identity))
+                            .font(.subheadline)
+                        if let note = identity.note {
+                            Text(note)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(snapshot.candidates) { candidate in
+                            candidateRow(candidate, ownKey: snapshot.ownKey)
+                        }
+                    } header: {
+                        Text(AppLocalized("Shared API Key"))
+                    } footer: {
+                        if snapshot.ownKey != nil,
+                           snapshot.candidates.contains(where: { $0.key != snapshot.ownKey }) {
+                            Text(AppLocalized("Switching copies that key here and replaces this side's current key. The other provider keeps its key."))
+                        }
+                    }
+                }
+            }
+        }
+        .confirmationDialog(
+            AppLocalized("Switch to the key from \"\(pendingSwitch?.label ?? "")\""),
+            isPresented: Binding(
+                get: { pendingSwitch != nil },
+                set: { if !$0 { pendingSwitch = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(AppLocalized("Switch to the key from \"\(pendingSwitch?.label ?? "")\""), role: .destructive) {
+                if let candidate = pendingSwitch { copyKey(from: candidate) }
+                pendingSwitch = nil
+            }
+            Button("Cancel", role: .cancel) { pendingSwitch = nil }
+        } message: {
+            Text(AppLocalized("Switching copies that key here and replaces this side's current key. The other provider keeps its key."))
+        }
+    }
+
+    /// A mixed template vendor always gets the hint (its other side exists
+    /// as a list entry even before it is added). A native / hand-made
+    /// instance gets it only when a same-vendor key is actually on offer,
+    /// or it already has voice models of its own — otherwise every OpenAI
+    /// page would carry a section about a voice side it may not use.
+    private func isVisible(_ identity: ProviderVendorIdentity.Identity, candidates: [Candidate]) -> Bool {
+        if identity.templateId != nil && identity.hasChat && identity.hasVoice { return true }
+        if !candidates.isEmpty { return true }
+        return identity.hasChat && identity.hasVoice && store.hasVoiceModels(for: instanceId)
+    }
+
+    private func hint(for identity: ProviderVendorIdentity.Identity) -> String {
+        if identity.hasChat && identity.hasVoice {
+            return AppLocalized("\(identity.displayName) chat and voice can share one API key. Enter it once, or set a different key on each side.")
+        }
+        return AppLocalized("Another \(identity.displayName) provider is already configured. You can reuse its API key here.")
+    }
+
+    @ViewBuilder
+    private func candidateRow(_ candidate: Candidate, ownKey: String?) -> some View {
+        if let ownKey, candidate.key == ownKey {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(AppLocalized("Same key as \"\(candidate.label)\""))
+                    Text(Self.mask(candidate.key))
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+        } else {
+            Button {
+                // Filling an empty side is not destructive; replacing a
+                // key the user entered is, so that path confirms first.
+                if ownKey == nil {
+                    copyKey(from: candidate)
+                } else {
+                    pendingSwitch = candidate
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "key")
+                        .foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ownKey == nil
+                             ? AppLocalized("Use the key from \"\(candidate.label)\"")
+                             : AppLocalized("Switch to the key from \"\(candidate.label)\""))
+                            .foregroundStyle(Color(UIColor.label))
+                        Text(Self.mask(candidate.key))
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+            }
+        }
+    }
+
+    private func copyKey(from candidate: Candidate) {
+        ProviderKeychainHelper.saveAPIKey(candidate.key, instanceId: instanceId)
+        SharedVendorKeySnapshotCache.shared.invalidate(instanceId)
+        onKeyChanged?()
+    }
+
+    /// This side's key and every same-vendor candidate's. Reads the
+    /// Keychain only for instances that already match by vendor.
+    private static func loadSnapshot(instance: ProviderInstance,
+                                     identity: ProviderVendorIdentity.Identity,
+                                     instances: [ProviderInstance]) -> Snapshot {
+        let own = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidates = instances.compactMap { other -> Candidate? in
+            guard other.id != instance.id, other.credentialType == .apiKey,
+                  ProviderVendorIdentity.identity(baseURL: other.effectiveCustomBaseURL,
+                                                  providerType: other.providerType)?.matchKey == identity.matchKey,
+                  let key = ProviderKeychainHelper.loadAPIKey(instanceId: other.id),
+                  !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return Candidate(id: other.id, label: other.label, key: key)
+        }
+        return Snapshot(ownKey: (own?.isEmpty == false) ? own : nil, candidates: candidates)
+    }
+
+    /// What the snapshot depends on besides credentials: which instances
+    /// exist, under what label, pointing where.
+    private static func fingerprint(_ instances: [ProviderInstance]) -> String {
+        instances.map { "\($0.id)|\($0.label)|\($0.effectiveCustomBaseURL ?? "")|\($0.credentialType.rawValue)" }
+            .joined(separator: ";")
+    }
+
+    private static func mask(_ key: String) -> String {
+        guard key.count > 8 else { return "****" }
+        return String(key.prefix(6)) + "..." + String(key.suffix(4))
+    }
+}
+
+/// Cache for `SharedVendorKeySection` snapshots, keyed by instance and
+/// invalidated by credential revision (`authRevision` bumps on every
+/// credential write), by instance-list fingerprint, and by a short TTL
+/// backstop for credential changes that bump neither (Keychain iCloud sync).
+private final class SharedVendorKeySnapshotCache: @unchecked Sendable {
+    static let shared = SharedVendorKeySnapshotCache()
+    private static let ttl: TimeInterval = 15
+
+    private let lock = NSLock()
+    private var entries: [String: (value: SharedVendorKeySection.Snapshot,
+                                    revision: UInt, fingerprint: String, at: Date)] = [:]
+
+    private init() {}
+
+    func value(for instanceId: String, revision: UInt, fingerprint: String,
+               probe: () -> SharedVendorKeySection.Snapshot) -> SharedVendorKeySection.Snapshot {
+        let now = Date()
+        lock.lock()
+        if let e = entries[instanceId], e.revision == revision, e.fingerprint == fingerprint,
+           now.timeIntervalSince(e.at) < Self.ttl {
+            lock.unlock()
+            return e.value
+        }
+        lock.unlock()
+
+        let fresh = probe()
+
+        lock.lock()
+        entries[instanceId] = (fresh, revision, fingerprint, now)
+        lock.unlock()
+        return fresh
+    }
+
+    func invalidate(_ instanceId: String) {
+        lock.lock()
+        entries.removeValue(forKey: instanceId)
+        lock.unlock()
     }
 }

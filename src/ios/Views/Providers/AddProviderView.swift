@@ -153,7 +153,19 @@ struct AIDataSharingConsentView: View {
 }
 
 /// Flow to add a new provider instance: pick type → credential → enter key/OAuth → done.
+///
+/// [batch17-B] Two modes, one flow. `.ai` (the default, every existing call
+/// site) lists chat providers only: the native types plus templates with a
+/// chat endpoint, so voice-only vendors (ElevenLabs, Fish Audio, Deepgram,
+/// Azure TTS, FineVoice, iFlytek) no longer appear here, and a vendor with
+/// both sides is offered for chat only. `.voice`, opened from Voice
+/// Services, lists only templates with a voice endpoint — voice-only vendors
+/// and the voice side of mixed vendors — with no native types or import.
+/// The configure step's Use picker is pinned to the mode, so neither list
+/// can create the other side's instance.
 struct AddProviderView: View {
+    enum Mode { case ai, voice }
+    var mode: Mode = .ai
     /// [FIX-261108-09] A sheet on the Mac draws only the system placements
     /// (cancellation / confirmation): Back and Cancel at the iOS bar's leading
     /// corner (`.navigation` there) never appeared, so a step could only be
@@ -468,7 +480,7 @@ struct AddProviderView: View {
         } else if selectedType != nil {
             return AppLocalized("Auth Method")
         }
-        return AppLocalized("Add Provider")
+        return mode == .voice ? AppLocalized("Add Voice Service") : AppLocalized("Add Provider")
     }
 
     /// Vendor name for the configure step's title, set by whichever step
@@ -508,6 +520,9 @@ struct AddProviderView: View {
 
     @ViewBuilder
     private var typePickerSection: some View {
+        // [batch17-B] Voice mode is templates only: the native types are
+        // chat providers, and importing a chat provider belongs to the AI list.
+        if mode == .ai {
         Section {
             ForEach(visibleProviderTypes, id: \.self) { type in
                 Button {
@@ -556,9 +571,11 @@ struct AddProviderView: View {
                 Text("OpenAI and Anthropic also work with compatible third-party endpoints — set a custom API Base URL after choosing the matching protocol.")
             }
         }
+        }
 
         templateSections
 
+        if mode == .ai {
         Section {
             Button {
                 showImportFile = true
@@ -585,33 +602,45 @@ struct AddProviderView: View {
         } footer: {
             Text("Import a provider configuration that was exported from another device.")
         }
+        }
     }
 
     /// [FEAT-261104-08] Vendor templates, one row per vendor. Tapping a row
     /// prefills the provider type, base URL and "/v1" switch and opens the
-    /// configure step, where the vendor's region / plan / protocol (and chat or
-    /// voice) can be changed.
+    /// configure step, where the vendor's region / plan / protocol can be
+    /// changed.
     ///
     /// [FEAT-261104-09] Two sections only - Cloud Providers and Local Servers -
     /// in a fixed order (the data's order, most used first), whatever the UI
     /// language. A vendor's China and International sites are not separate
     /// rows; their keys do not work across sites, so the configure step's
-    /// region picker stays. Voice-only vendors sit in Cloud too.
+    /// region picker stays.
+    ///
+    /// [batch17-B] The rows are the mode's side of the data: chat templates
+    /// in the AI list (voice-only vendors are gone from it), voice templates
+    /// in Voice Services (including the voice side of mixed vendors). The
+    /// local servers have no voice endpoint, so voice mode shows one section.
     @ViewBuilder
     private var templateSections: some View {
         ForEach(ProviderTemplate.Group.allCases, id: \.self) { group in
-            let rows = ProviderTemplate.all.filter { $0.group == group }
+            let rows = (mode == .voice ? ProviderTemplate.voiceTemplates : ProviderTemplate.chatTemplates)
+                .filter { $0.group == group }
             if !rows.isEmpty {
                 Section {
                     ForEach(rows) { template in
-                        let kind: ProviderTemplate.Kind = template.kinds.contains(.chat) ? .chat : .voice
+                        let kind: ProviderTemplate.Kind = mode == .voice ? .voice : .chat
                         templateRow(template, kind: kind, subtitle: templateSubtitle(template))
                     }
                 } header: {
-                    Text(templateGroupTitle(group))
+                    Text(mode == .voice && group == .cloud
+                         ? AppLocalized("Voice Services") : templateGroupTitle(group))
                 } footer: {
                     if group == .cloud {
-                        Text("The provider type and base URL are prefilled; region, plan and protocol can be changed on the next screen.")
+                        if mode == .voice {
+                            Text(AppLocalized("The endpoint is prefilled; region can be changed on the next screen. If you already added this vendor for chat, its API key usually works here too."))
+                        } else {
+                            Text("The provider type and base URL are prefilled; region, plan and protocol can be changed on the next screen.")
+                        }
                     }
                 }
             }
@@ -628,6 +657,9 @@ struct AddProviderView: View {
     /// What the row offers beyond the name: regions, plans, protocols.
     private func templateSubtitle(_ t: ProviderTemplate) -> String {
         if t.noKey { return AppLocalized("No API key needed", comment: "Provider template subtitle") }
+        // [batch17-B] In Voice Services every row is a voice endpoint, mixed
+        // vendors included: its capability ("Speech synthesis (TTS)", ...).
+        if mode == .voice { return t.voiceTemplate?.capability ?? "" }
         // A voice-only vendor: its capability ("Speech synthesis (TTS)", ...).
         if !t.kinds.contains(.chat) { return t.voiceTemplate?.capability ?? "" }
         let chat = t.endpoints.filter { $0.kind == .chat }
@@ -641,7 +673,8 @@ struct AddProviderView: View {
         }
         let types = [ProviderType.openAI, .anthropic].filter { t in chat.contains { $0.providerType == t } }
         parts.append(types.map { $0 == .anthropic ? "Anthropic" : "OpenAI" }.joined(separator: " / "))
-        if t.kinds.contains(.voice) { parts.append(AppLocalized("Voice")) }
+        // [batch17-B] No "Voice" tag in the AI list: this row adds the chat
+        // side only; the voice side lives in Voice Services.
         return parts.joined(separator: " · ")
     }
 
@@ -749,7 +782,10 @@ struct AddProviderView: View {
     @ViewBuilder
     private var templateEndpointSection: some View {
         if let template = activeTemplate, let sel = templateSelection {
-            let kinds = template.kinds
+            // [batch17-B] The use is pinned to the list this flow was opened
+            // from, so the Use picker never offers the other side: chat is
+            // added from the AI list, voice from Voice Services.
+            let kinds = template.kinds.filter { $0 == (mode == .voice ? .voice : .chat) }
             let regions = template.regions(for: sel.kind)
             let plans = template.plans(for: sel.kind, region: sel.region)
             let types = template.protocols(for: sel.kind, region: sel.region, plan: sel.plan)
@@ -792,7 +828,16 @@ struct AddProviderView: View {
                     Text(template.displayName)
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
-                        if let note = endpoint?.note ?? (sel.kind == .chat ? template.note : nil) {
+                        // Both notes: the endpoint's credential note and the
+                        // vendor's caveat. [batch17-B] The caveat must show on
+                        // the voice side too — Doubao's says its chat and
+                        // voice keys are different keys, which is exactly
+                        // what someone adding voice with a chat key in hand
+                        // needs to read.
+                        if let note = endpoint?.note {
+                            Text(note)
+                        }
+                        if let note = template.note, note != endpoint?.note {
                             Text(note)
                         }
                     }
@@ -943,8 +988,60 @@ struct AddProviderView: View {
         }
     }
 
+    /// [batch17-B] Same-vendor instances that already hold a key, offered
+    /// for one-tap reuse so a vendor's chat and voice sides need the key
+    /// typed once. Only when voice is involved (adding voice, or adding the
+    /// chat side of a vendor that also has voice): reusing a key for a
+    /// second chat instance of a chat-only vendor is not this offer.
+    /// Matching is by template identity (see ProviderVendorIdentity); the
+    /// Keychain is read only for instances that already match.
+    private var existingVendorKeyCandidates: [(label: String, key: String)] {
+        guard let template = activeTemplate, template.kinds.contains(.voice) else { return [] }
+        return store.instances.compactMap { instance in
+            guard instance.credentialType == .apiKey,
+                  ProviderVendorIdentity.identity(baseURL: instance.effectiveCustomBaseURL,
+                                                  providerType: instance.providerType)?.templateId == template.id,
+                  let key = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id),
+                  !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return (label: instance.label, key: key)
+        }
+    }
+
     private var apiKeySection: some View {
         Group {
+            // [batch17-B] One tap fills the field with the same vendor's
+            // existing key; typing a different key remains possible, and
+            // the two sides can then hold different keys.
+            if apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let candidates = existingVendorKeyCandidates
+                if !candidates.isEmpty {
+                    Section {
+                        ForEach(Array(candidates.enumerated()), id: \.offset) { _, candidate in
+                            Button {
+                                apiKeyInput = candidate.key
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "key")
+                                        .foregroundStyle(Color.accentColor)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(AppLocalized("Use the key from \"\(candidate.label)\""))
+                                            .foregroundStyle(Color(UIColor.label))
+                                        Text(candidate.key.count > 8
+                                             ? String(candidate.key.prefix(6)) + "..." + String(candidate.key.suffix(4))
+                                             : "****")
+                                            .font(.system(.caption, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                }
+                            }
+                        }
+                    } header: {
+                        Text(AppLocalized("Shared API Key"))
+                    }
+                }
+            }
+
             if !templateNeedsNoKey {
             Section {
                     HStack {
@@ -970,6 +1067,12 @@ struct AddProviderView: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Your key is stored securely in the iOS Keychain and never leaves the device.")
+                        // [batch17-B] A vendor with both sides: one key is
+                        // enough for chat and voice (its own caveat, when it
+                        // has one, is shown above — Doubao's keys differ).
+                        if let template = activeTemplate, template.kinds.count > 1 {
+                            Text(AppLocalized("\(template.displayName) chat and voice can share one API key. Enter it once, or set a different key on each side."))
+                        }
                         // [FEAT-261105-16] How to get a key for this vendor, in one line.
                         if let guide = activeTemplate?.keyGuide {
                             Text(guide.text)
@@ -1015,7 +1118,7 @@ struct AddProviderView: View {
                             ProgressView()
                                 .controlSize(.small)
                         } else {
-                            Text("Add Provider")
+                            Text(mode == .voice ? AppLocalized("Add Voice Service") : AppLocalized("Add Provider"))
                                 .font(.body.weight(.semibold))
                         }
                         Spacer()

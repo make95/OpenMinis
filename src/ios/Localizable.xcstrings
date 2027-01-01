@@ -1077,6 +1077,29 @@
         }
       }
     },
+    "%@ chat and voice can share one API key. Enter it once, or set a different key on each side." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ chat and voice can share one API key. Enter it once, or set a different key on each side."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的对话与语音可以共用一个 API Key。只需填写一次，也可以为两边分别设置不同的 Key。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的對話與語音可以共用一個 API Key。只需填寫一次，也可以為兩邊分別設置不同的 Key。"
+          }
+        }
+      }
+    },
     "%@ chats, %@, %@ in %@ files (database version %@)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18634,6 +18657,29 @@
         }
       }
     },
+    "Add Voice Service" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Voice Service"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加语音服务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加語音服務"
+          }
+        }
+      }
+    },
     "Add a custom voice there with Add Custom Voice." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24406,6 +24452,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "還有 %lld 項"
+          }
+        }
+      }
+    },
+    "Another %@ provider is already configured. You can reuse its API key here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another %@ provider is already configured. You can reuse its API key here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已配置另一个 %@ 服务商，可在此复用其 API Key。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已配置另一個 %@ 服務商，可在此複用其 API Key。"
           }
         }
       }
@@ -139672,6 +139741,29 @@
         }
       }
     },
+    "Same key as \"%@\"" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Same key as \"%@\""
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与「%@」使用同一 Key"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與「%@」使用同一 Key"
+          }
+        }
+      }
+    },
     "Sat" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -145515,6 +145607,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分享日誌（已去識別化）"
+          }
+        }
+      }
+    },
+    "Shared API Key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared API Key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共用 API Key"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共用 API Key"
           }
         }
       }
@@ -154001,6 +154116,29 @@
         }
       }
     },
+    "Speech recognition and synthesis services live here, not in the chat provider list above. A vendor with both chat and voice can share one API key." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speech recognition and synthesis services live here, not in the chat provider list above. A vendor with both chat and voice can share one API key."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音识别与合成服务在这里管理，不在上方的对话服务商列表中。同时提供对话与语音的服务商可共用一个 API Key。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語音識別與合成服務在此管理，不在上方的對話服務商列表中。同時提供對話與語音的服務商可共用一個 API Key。"
+          }
+        }
+      }
+    },
     "Speech recognition timed out" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -159756,6 +159894,29 @@
         }
       }
     },
+    "Switch to the key from \"%@\"" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to the key from \"%@\""
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换为「%@」的 Key"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換為「%@」的 Key"
+          }
+        }
+      }
+    },
     "Switched" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -160090,6 +160251,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已切換到：%@"
+          }
+        }
+      }
+    },
+    "Switching copies that key here and replaces this side's current key. The other provider keeps its key." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switching copies that key here and replaces this side's current key. The other provider keeps its key."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换会把该 Key 复制到这里，并替换这一边当前的 Key。另一个服务商的 Key 不受影响。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換會把該 Key 複製到這裡，並替換這一邊當前的 Key。另一個服務商的 Key 不受影響。"
           }
         }
       }
@@ -166829,6 +167013,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "之前選擇的發行版已不再安裝。請選擇其他發行版。"
+          }
+        }
+      }
+    },
+    "The endpoint is prefilled; region can be changed on the next screen. If you already added this vendor for chat, its API key usually works here too." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The endpoint is prefilled; region can be changed on the next screen. If you already added this vendor for chat, its API key usually works here too."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接口地址已预填，可在下一页更改区域。如果你已为对话添加过该服务商，其 API Key 通常也可在这里使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接口地址已預填，可在下一頁更改區域。如果你已為對話添加過該服務商，其 API Key 通常也可在此使用。"
           }
         }
       }
@@ -189347,6 +189554,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用那裡的資料？"
+          }
+        }
+      }
+    },
+    "Use the key from \"%@\"" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the key from \"%@\""
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用「%@」的 Key"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用「%@」的 Key"
           }
         }
       }
@@ -503854,6 +504084,328 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "系统音色与模型版本绑定，“按音色匹配”会用各自模型朗读；选模型仅作覆盖，克隆音色始终用其创建模型。"
+          }
+        }
+      }
+    },
+    "Delete API Key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete API Key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 API Key"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 API Key"
+          }
+        }
+      }
+    },
+    "Add API Key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add API Key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加 API Key"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加 API Key"
+          }
+        }
+      }
+    },
+    "Edit API Key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit API Key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑 API Key"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑 API Key"
+          }
+        }
+      }
+    },
+    "No API key configured." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No API key configured."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未配置 API Key。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未配置 API Key。"
+          }
+        }
+      }
+    },
+    "Label (e.g. Personal, Work)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Label (e.g. Personal, Work)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备注（例如：个人、工作）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备注（例如：个人、工作）"
+          }
+        }
+      }
+    },
+    "A note to tell this key apart from the others." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A note to tell this key apart from the others."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用来区分这个 Key 的备注。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用来区分这个 Key 的备注。"
+          }
+        }
+      }
+    },
+    "Paste the API key. It is stored in the Keychain, never in plain text." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste the API key. It is stored in the Keychain, never in plain text."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴 API Key。它保存在钥匙串中，绝不明文存储。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴 API Key。它保存在钥匙串中，绝不明文存储。"
+          }
+        }
+      }
+    },
+    "Leave blank to keep the current key. Enter a new key to replace it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave blank to keep the current key. Enter a new key to replace it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空保留当前 Key；填入新 Key 则替换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空保留当前 Key；填入新 Key 则替换。"
+          }
+        }
+      }
+    },
+    "Use this key now" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use this key now"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即使用这个 Key"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即使用这个 Key"
+          }
+        }
+      }
+    },
+    "Only the key in use is sent with requests. You can switch keys any time by tapping one in the list." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the key in use is sent with requests. You can switch keys any time by tapping one in the list."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有正在使用的 Key 会随请求发送。点列表中任意 Key 即可随时切换。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有正在使用的 Key 会随请求发送。点列表中任意 Key 即可随时切换。"
+          }
+        }
+      }
+    },
+    "Delete the API key \"%@\"? This cannot be undone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the API key \"%@\"? This cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 API Key“%@”？此操作无法撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 API Key“%@”？此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "The next key in the list will become the one in use." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The next key in the list will become the one in use."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表中的下一个 Key 将成为正在使用的 Key。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表中的下一个 Key 将成为正在使用的 Key。"
+          }
+        }
+      }
+    },
+    "API keys are stored securely in the iOS Keychain. Tap a key to make it the one in use; only the selected key is used." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API keys are stored securely in the iOS Keychain. Tap a key to make it the one in use; only the selected key is used."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Key 安全保存在 iOS 钥匙串中。点选一个 Key 使其生效；只有选中的 Key 会被使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Key 安全保存在 iOS 钥匙串中。点选一个 Key 使其生效；只有选中的 Key 会被使用。"
+          }
+        }
+      }
+    },
+    "API keys are stored securely in the Keychain. Tap a key to make it the one in use; only the selected key is used." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API keys are stored securely in the Keychain. Tap a key to make it the one in use; only the selected key is used."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Key 安全保存在钥匙串中。点选一个 Key 使其生效；只有选中的 Key 会被使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Key 安全保存在钥匙串中。点选一个 Key 使其生效；只有选中的 Key 会被使用。"
           }
         }
       }

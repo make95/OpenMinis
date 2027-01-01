@@ -21,6 +21,9 @@
 //       an https page; site keys are real regions; the link follows the site
 //       and plan. OpenCode (Zen / Go): final URLs, and its instances are in
 //       the OpenCode channel (x-opencode-session)
+//   [2e]/[7] [batch17-B] chat/voice list separation (chat templates vs voice
+//       templates by endpoint kind), vendor identity for hiding voice-only
+//       instances from the AI list and for same-vendor key reuse/switch
 //
 // Standalone: `swift ProviderTemplateTests.swift` from this directory.
 import Foundation
@@ -148,6 +151,29 @@ R("noKey", all.filter(\.noKey).map(\.id).joined(separator: ","))
 R("groups", ProviderTemplate.Group.allCases.map(\.rawValue).joined(separator: ","))
 R("cloud", all.filter { $0.group == .cloud }.map(\.id).joined(separator: ","))
 R("local", all.filter { $0.group == .local }.map(\.id).joined(separator: ","))
+// [batch17-B] Chat / voice list separation, judged from endpoint kinds.
+R("b17.chatTemplates", ProviderTemplate.chatTemplates.map(\.id).joined(separator: ","))
+R("b17.voiceTemplates", ProviderTemplate.voiceTemplates.map(\.id).joined(separator: ","))
+R("b17.voiceOnly", all.filter(\.isVoiceOnly).map(\.id).joined(separator: ","))
+R("b17.mixed", all.filter { $0.kinds.count > 1 }.map(\.id).joined(separator: ","))
+// [batch17-B] Vendor identity: chat and voice bases of one vendor join;
+// lookalikes, relays and local hosts do not.
+func ident(_ base: String?, _ type: ProviderType? = nil) -> String {
+    ProviderVendorIdentity.identity(baseURL: base, providerType: type)?.matchKey ?? "nil"
+}
+R("b17.ident.doubao", ident("https://ark.cn-beijing.volces.com/api/v3") + " " + ident("https://openspeech.bytedance.com"))
+R("b17.ident.minimax", ident("https://api.minimaxi.com/anthropic") + " " + ident("https://api.minimax.io"))
+R("b17.ident.alibaba", ident("https://dashscope.aliyuncs.com/compatible-mode/v1") + " " + ident("https://ws1.cn-beijing.maas.aliyuncs.com/compatible-mode"))
+R("b17.ident.mimo", ident("https://api.xiaomimimo.com/v1") + " " + ident("https://api.xiaomimimo.com"))
+R("b17.ident.fish", ident("https://api.fish.audio/compat/v1") + " voiceOnly=" + "\(ProviderVendorIdentity.isVoiceOnly(baseURL: "https://api.fish.audio"))")
+R("b17.ident.mixedNotVoiceOnly", "\(ProviderVendorIdentity.isVoiceOnly(baseURL: "https://api.minimax.io")) \(ProviderVendorIdentity.isVoiceOnly(baseURL: "https://openspeech.bytedance.com"))")
+R("b17.ident.azureRegion", ident("https://chinaeast2.tts.speech.azure.cn"))
+R("b17.ident.openai", ident(nil, .openAI) + " " + ident("https://api.openai.com/v1", .openAI) + " " + ident(nil, .anthropic))
+R("b17.ident.relayPath", ident("https://relay.example.com/minimax/v1"))
+R("b17.ident.relaySameHost", "\(ProviderVendorIdentity.sameVendor(baseURL: "https://relay.example.com/v1", baseURL: "https://relay.example.com"))")
+R("b17.ident.local", ident("http://localhost:9999/v1") + " " + ident("http://localhost:11434/v1"))
+R("b17.ident.doubaoNote", ProviderVendorIdentity.identity(baseURL: "https://openspeech.bytedance.com")?.note != nil ? "note" : "none")
+R("b17.ident.fishNote", ProviderVendorIdentity.identity(baseURL: "https://api.fish.audio")?.note != nil ? "note" : "none")
 // A choice the vendor does not offer falls back; one it does is kept.
 let zp = all.first { $0.id == "zhipu" }!
 let coding = zp.settle(.init(kind: .chat, region: .global, plan: .coding, providerType: .anthropic), kind: .chat, preferChina: true)!
@@ -377,6 +403,35 @@ check("[FEAT-261104-09] two list sections: cloud, local", r["groups"] == "cloud,
 check("[FEAT-261104-09] cloud: one fixed order, most used first, voice-only vendors included",
       r["cloud"] == "deepseek,moonshot,zhipu,alibaba,minimax,doubao,stepfun,mimo,siliconflow,groq,mistral,together,fireworks,cerebras,opencode,nvidia,huggingface,modelscope,qianfan,longcat,elevenlabs,fishaudio,finevoice,deepgram,azure-tts,xunfei", r["cloud"] ?? "")
 check("[FEAT-261104-09] local: Ollama and LM Studio", r["local"] == "ollama,lmstudio")
+print("\n[2e] batch17-B chat / voice separation")
+check("AI list templates are exactly the chat-endpoint vendors (voice-only six excluded)",
+      r["b17.chatTemplates"] == "deepseek,moonshot,zhipu,alibaba,minimax,doubao,stepfun,mimo,siliconflow,groq,mistral,together,fireworks,cerebras,opencode,nvidia,huggingface,modelscope,qianfan,longcat,ollama,lmstudio",
+      r["b17.chatTemplates"] ?? "")
+check("voice list templates are exactly the voice-endpoint vendors (mixed four included)",
+      r["b17.voiceTemplates"] == "alibaba,minimax,doubao,mimo,elevenlabs,fishaudio,finevoice,deepgram,azure-tts,xunfei",
+      r["b17.voiceTemplates"] ?? "")
+check("voice-only vendors, by endpoint data not an id list",
+      r["b17.voiceOnly"] == "elevenlabs,fishaudio,finevoice,deepgram,azure-tts,xunfei", r["b17.voiceOnly"] ?? "")
+check("mixed chat+voice vendors", r["b17.mixed"] == "alibaba,minimax,doubao,mimo", r["b17.mixed"] ?? "")
+check("identity joins each mixed vendor's chat and voice bases",
+      r["b17.ident.doubao"] == "template:doubao template:doubao"
+      && r["b17.ident.minimax"] == "template:minimax template:minimax"
+      && r["b17.ident.alibaba"] == "template:alibaba template:alibaba"
+      && r["b17.ident.mimo"] == "template:mimo template:mimo",
+      [r["b17.ident.doubao"], r["b17.ident.minimax"], r["b17.ident.alibaba"], r["b17.ident.mimo"]].compactMap { $0 }.joined(separator: " / "))
+check("identity: Fish is voice-only; a mixed vendor's voice base is not",
+      r["b17.ident.fish"] == "template:fishaudio voiceOnly=true" && r["b17.ident.mixedNotVoiceOnly"] == "false false",
+      (r["b17.ident.fish"] ?? "") + " / " + (r["b17.ident.mixedNotVoiceOnly"] ?? ""))
+check("identity: an Azure region host matches by marker", r["b17.ident.azureRegion"] == "template:azure-tts", r["b17.ident.azureRegion"] ?? "")
+check("identity: native OpenAI and api.openai.com join; native Anthropic has no voice identity",
+      r["b17.ident.openai"] == "type:openAI type:openAI nil", r["b17.ident.openai"] ?? "")
+check("identity: a marker in a relay path is not the vendor; one relay host is one vendor",
+      r["b17.ident.relayPath"] == "host:relay.example.com" && r["b17.ident.relaySameHost"] == "true",
+      (r["b17.ident.relayPath"] ?? "") + " / " + (r["b17.ident.relaySameHost"] ?? ""))
+check("identity: an unknown local server is nobody; Ollama's exact endpoint is Ollama",
+      r["b17.ident.local"] == "nil template:ollama", r["b17.ident.local"] ?? "")
+check("identity: Doubao carries its different-keys caveat, a voice-only vendor none",
+      r["b17.ident.doubaoNote"] == "note" && r["b17.ident.fishNote"] == "none")
 check("a protocol the plan lacks falls back to one it has", r["settle.codingHasNoAnthropic"] == "global coding openAI", r["settle.codingHasNoAnthropic"] ?? "")
 check("switching use to voice lands on the China voice endpoint [batch16-A]", r["settle.useSwitchToVoice"] == "https://api.minimaxi.com")
 check("labels: plan and region named; a two-region voice endpoint names its site [batch16-A]",
@@ -640,9 +695,11 @@ check("a template only fills the add form (type, base URL, /v1, label)",
 check("local servers hide the key field; the key link follows the endpoint",
       add.contains("if !templateNeedsNoKey {") && add.contains("template.keyApplyURL(for: endpoint)"))
 // [FEAT-261104-09] No per-country sections and no language-dependent order.
+// [batch17-B] The rows are the mode's side of the data (chat templates in
+// the AI list, voice templates in Voice Services), still group-ordered.
 check("the list is the template groups in their fixed order, one row per vendor",
       add.contains("ForEach(ProviderTemplate.Group.allCases, id: \\.self) { group in")
-      && add.contains("let rows = ProviderTemplate.all.filter { $0.group == group }")
+      && add.contains("let rows = (mode == .voice ? ProviderTemplate.voiceTemplates : ProviderTemplate.chatTemplates)")
       && !add.contains("voiceProviderSection") && !add.contains(".domestic") && !add.contains(".overseas"))
 check("the UI language picks only a default region, not the list order",
       add.components(separatedBy: "prefersChinese").count - 1 == 3
@@ -650,6 +707,31 @@ check("the UI language picks only a default region, not the list order",
 check("a voice-only row keeps its capability line", add.contains("if !t.kinds.contains(.chat) { return t.voiceTemplate?.capability ?? \"\" }"))
 check("the region picker stays in the configure step",
       add.contains("Picker(AppLocalized(\"Region\", comment: \"Provider template picker\")"))
+// [batch17-B] Separation + shared key, source-level.
+check("Add Provider defaults to AI mode; voice mode is opt-in from Voice Services",
+      add.contains("enum Mode { case ai, voice }") && add.contains("var mode: Mode = .ai"))
+check("the configure step's use is pinned to the mode (no cross-side creation)",
+      add.contains("let kinds = template.kinds.filter { $0 == (mode == .voice ? .voice : .chat) }")
+      && add.contains("let kind: ProviderTemplate.Kind = mode == .voice ? .voice : .chat"))
+check("voice mode hides the native chat types and import",
+      add.components(separatedBy: "if mode == .ai {").count - 1 == 2)
+let instances = source("Views/Providers/ProviderInstancesView.swift")
+check("Voice Services always offers Add Voice Service in voice mode",
+      instances.contains("AddProviderView(mode: .voice)")
+      && instances.contains("Label(AppLocalized(\"Add Voice Service\"), systemImage: \"plus.circle\")"))
+check("a voice-only instance is hidden from the AI list only when Voice Services shows it",
+      instances.contains("shadowIds.contains(instance.id)")
+      && instances.contains("ProviderVendorIdentity.isVoiceOnly(baseURL: instance.effectiveCustomBaseURL)")
+      && instances.contains("moveInstances(in: type, shadowIds: shadowIds, from: source, to: destination)"))
+let shadow = source("Views/Providers/ShadowVoiceProviderDetailView.swift")
+let detail = source("Views/Providers/ProviderInstanceDetailView.swift")
+check("both detail pages carry the shared-key section; the voice page links back to provider settings",
+      shadow.contains("SharedVendorKeySection(instanceId: instanceId)")
+      && detail.contains("SharedVendorKeySection(instanceId: instance.id)")
+      && shadow.contains("ProviderInstanceDetailView(instanceId: instanceId)"))
+check("key reuse/switch is a plain load+save copy, labelled by source instance",
+      shadow.contains("ProviderKeychainHelper.saveAPIKey(candidate.key, instanceId: instanceId)")
+      && shadow.contains("Use the key from") && shadow.contains("Switch to the key from"))
 let catalog = source("Localizable.xcstrings")
 func zhHans(_ key: String) -> String? {
     guard let data = catalog.data(using: .utf8),
@@ -673,7 +755,15 @@ let newKeys = ["Chat and agents", "Mainland China site", "International site", "
                "Anthropic-compatible", "Local Servers", "No API key needed",
                "Use", "Plan", "Protocol", "Get an API Key",
                "The provider type and base URL are prefilled; region, plan and protocol can be changed on the next screen.",
-               "Copy a voice ID from the voice library on fish.audio (or from a voice you cloned) and paste it under Add Custom Model of this provider. For free development use fish-audio/s2.1-pro-free."]
+               "Copy a voice ID from the voice library on fish.audio (or from a voice you cloned) and paste it under Add Custom Model of this provider. For free development use fish-audio/s2.1-pro-free.",
+               // [batch17-B]
+               "Add Voice Service", "Shared API Key",
+               "Use the key from \"%@\"", "Switch to the key from \"%@\"", "Same key as \"%@\"",
+               "%@ chat and voice can share one API key. Enter it once, or set a different key on each side.",
+               "Another %@ provider is already configured. You can reuse its API key here.",
+               "Switching copies that key here and replaces this side's current key. The other provider keeps its key.",
+               "The endpoint is prefilled; region can be changed on the next screen. If you already added this vendor for chat, its API key usually works here too.",
+               "Speech recognition and synthesis services live here, not in the chat provider list above. A vendor with both chat and voice can share one API key."]
 func catalogValue(_ key: String, _ lang: String) -> String? {
     guard let data = catalog.data(using: .utf8),
           let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

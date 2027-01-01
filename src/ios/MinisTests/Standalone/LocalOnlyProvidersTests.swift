@@ -125,8 +125,11 @@ check("v3 group builder skips a local-only group",
       body(hydrators, "private static func buildProviderModelGroupV3(").contains("guard LocalOnlyProviders.rules.keepsGroup(id) else { return nil }"))
 
 print("▶️  the keychain")
-let save = body(read("Providers/ProviderConfigStore.swift"), "static func saveAPIKey(")
-check("saveAPIKey asks the rules", save.contains("let synchronizable = LocalOnlyProviders.rules.keySynchronizable(instanceID: instanceId)"))
+// [batch17-A] The Keychain write itself moved into writeAPIKeySecret (one
+// account per key in the keyring); saveAPIKey/addAPIKey/updateAPIKey all
+// funnel through it, so the rules check belongs on that body.
+let save = body(read("Providers/ProviderConfigStore.swift"), "private static func writeAPIKeySecret(")
+check("writeAPIKeySecret asks the rules", save.contains("let synchronizable = LocalOnlyProviders.rules.keySynchronizable(instanceID: instanceId)"))
 check("... and adds the item with that, not a constant true",
       save.contains("addQuery[kSecAttrSynchronizable as String] = synchronizable") && !save.contains("addQuery[kSecAttrSynchronizable as String] = true"))
 

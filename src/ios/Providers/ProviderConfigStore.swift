@@ -3599,6 +3599,102 @@ enum ModelRefreshError: LocalizedError {
     }
 }
 
+// MARK: - API Keyring (multiple API keys per instance) [batch17-A]
+
+/// One API key of a provider instance, as the settings UI lists it. The
+/// secret itself is never carried here — only its masked tail, computed
+/// inside `ProviderKeychainHelper` where the secret was read.
+struct ProviderAPIKeyEntry: Identifiable, Equatable {
+    let id: String
+    let label: String
+    let createdAt: Date
+    let isActive: Bool
+    /// "••••" + last 4 characters, or just "••••" when the secret is
+    /// missing or too short to show a tail safely.
+    let maskedTail: String
+}
+
+/// [batch17-A] The metadata half of an instance's API keys: which keys
+/// exist, their user labels, and which one is in use. Persisted as JSON in
+/// UserDefaults (`providerKeyring.<instanceId>`) — labels and ids only,
+/// never a secret. The secrets stay in the Keychain under the instance's
+/// existing service (`com.openminis.app.provider.<instanceId>`), one
+/// account per key: the migrated legacy key keeps the historic account
+/// `api-key` (id `default`, so migration copies nothing and cannot lose
+/// the key), later keys use `api-key#<keyId>`.
+///
+/// Pure value type with no storage access, so its transitions (add /
+/// remove / switch) are unit-testable without a Keychain.
+struct ProviderKeyring: Codable, Equatable {
+    struct Item: Codable, Equatable {
+        var id: String
+        var label: String
+        var createdAt: Date
+    }
+
+    /// Id of the entry a pre-keyring single key migrates into. Its secret
+    /// stays at the legacy Keychain account (see `account(forKeyId:)`).
+    static let defaultKeyId = "default"
+
+    var items: [Item] = []
+    var activeKeyId: String?
+
+    /// The entry in use: the selected one, or the first when the selection
+    /// is missing/stale (e.g. metadata written by a newer build).
+    var activeItem: Item? {
+        items.first(where: { $0.id == activeKeyId }) ?? items.first
+    }
+
+    /// Keychain account holding `keyId`'s secret, under the instance's
+    /// service. The default entry deliberately maps to the historic
+    /// single-key account, so an existing key needs no copy to migrate —
+    /// and a peer device still on the old build keeps reading it.
+    static func account(forKeyId keyId: String) -> String {
+        keyId == defaultKeyId ? "api-key" : "api-key#\(keyId)"
+    }
+
+    /// Repair a missing/stale selection in place. Returns whether anything
+    /// changed (so the caller can persist only then).
+    @discardableResult
+    mutating func normalize() -> Bool {
+        let repaired = activeItem?.id
+        guard repaired != activeKeyId else { return false }
+        activeKeyId = repaired
+        return true
+    }
+
+    mutating func add(_ item: Item, makeActive: Bool) {
+        items.append(item)
+        if makeActive || activeItem == nil {
+            activeKeyId = item.id
+        }
+    }
+
+    /// Remove an entry. When the removed entry was in use, the first
+    /// remaining entry becomes the one in use. Returns whether the removed
+    /// entry was the active one.
+    @discardableResult
+    mutating func remove(id: String) -> Bool {
+        let wasActive = activeItem?.id == id
+        items.removeAll(where: { $0.id == id })
+        if wasActive {
+            activeKeyId = items.first?.id
+        }
+        return wasActive
+    }
+
+    mutating func rename(id: String, label: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].label = label
+    }
+
+    /// "••••1234" for a secret long enough to show a tail, else "••••".
+    static func maskedTail(secret: String?) -> String {
+        guard let secret, secret.count > 4 else { return "••••" }
+        return "••••" + String(secret.suffix(4))
+    }
+}
+
 // MARK: - Keychain Helper
 
 enum ProviderKeychainHelper {
@@ -3629,13 +3725,298 @@ enum ProviderKeychainHelper {
         UserDefaults.standard.set(date, forKey: apiKeySavedAtUDKey(instanceId: instanceId))
     }
 
+    // MARK: - Keyring metadata [batch17-A]
+
+    /// Serializes keyring read-modify-write cycles (add / switch / delete /
+    /// migrate) so two callers cannot interleave metadata writes. Recursive
+    /// because the public operations compose the private helpers below.
+    private static let keyringLock = NSRecursiveLock()
+
+    private static func keyringUDKey(instanceId: String) -> String {
+        "providerKeyring.\(instanceId)"
+    }
+
+    /// The persisted keyring, or nil when none was ever written (a
+    /// pre-keyring install, or every key deleted). An empty or undecodable
+    /// value also reads as nil: the lazy migration in `keyring(instanceId:)`
+    /// then rebuilds it from the legacy Keychain entry if one exists, which
+    /// is the only secret an old build could have written.
+    private static func storedKeyring(instanceId: String) -> ProviderKeyring? {
+        guard let data = UserDefaults.standard.data(forKey: keyringUDKey(instanceId: instanceId))
+        else { return nil }
+        guard let ring = try? JSONDecoder().decode(ProviderKeyring.self, from: data),
+              !ring.items.isEmpty
+        else {
+            AppLogger(category: "Keychain").warning("keyring metadata unreadable instanceId=\(instanceId.prefix(8)) bytes=\(data.count) — rebuilding from legacy entry if present")
+            return nil
+        }
+        return ring
+    }
+
+    /// Persist the keyring. An empty ring removes the metadata entirely, so
+    /// a key that later arrives through iCloud Keychain / secret sync (at
+    /// the legacy account) is picked up by the lazy migration again instead
+    /// of being shadowed by an empty tombstone.
+    private static func persistKeyring(_ ring: ProviderKeyring, instanceId: String) {
+        let key = keyringUDKey(instanceId: instanceId)
+        guard !ring.items.isEmpty, let data = try? JSONEncoder().encode(ring) else {
+            UserDefaults.standard.removeObject(forKey: key)
+            return
+        }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+
+    /// The instance's keyring, lazily migrating a pre-keyring single key:
+    /// when no metadata exists but the legacy Keychain account holds a key,
+    /// that key becomes the first entry (label "Default", id `default`,
+    /// secret left exactly where it is — nothing is copied or rewritten,
+    /// so migration cannot lose it). Returns nil when the instance has no
+    /// API key at all.
+    private static func keyring(instanceId: String, caller: String) -> ProviderKeyring? {
+        resolveKeyring(instanceId: instanceId, caller: caller).ring
+    }
+
+    /// `keyring(instanceId:caller:)` plus the legacy secret it read while
+    /// checking for a migration, so `loadAPIKey` does not read the legacy
+    /// account twice on the no-key / just-migrated paths.
+    private static func resolveKeyring(instanceId: String, caller: String)
+        -> (ring: ProviderKeyring?, legacySecret: String?) {
+        if var ring = storedKeyring(instanceId: instanceId) {
+            if ring.normalize() {
+                keyringLock.lock()
+                // Re-read under the lock: another caller may have switched
+                // the active key since the unlocked read above.
+                if var fresh = storedKeyring(instanceId: instanceId), fresh.normalize() {
+                    persistKeyring(fresh, instanceId: instanceId)
+                    ring = fresh
+                }
+                keyringLock.unlock()
+            }
+            return (ring, nil)
+        }
+        let legacy = readAPIKeySecret(account: account, instanceId: instanceId, caller: caller)
+        guard let legacy, !legacy.isEmpty else { return (nil, legacy) }
+        keyringLock.lock()
+        defer { keyringLock.unlock() }
+        if let ring = storedKeyring(instanceId: instanceId) { return (ring, legacy) }
+        let ring = ProviderKeyring(
+            items: [ProviderKeyring.Item(
+                id: ProviderKeyring.defaultKeyId,
+                label: AppLocalized("Default", comment: "Label of the API key migrated from the single-key storage"),
+                createdAt: Date())],
+            activeKeyId: ProviderKeyring.defaultKeyId)
+        persistKeyring(ring, instanceId: instanceId)
+        AppLogger(category: "Keychain").info("keyring migrated legacy key instanceId=\(instanceId.prefix(8)) caller=\(caller)")
+        return (ring, legacy)
+    }
+
+    private static func entry(for item: ProviderKeyring.Item, in ring: ProviderKeyring,
+                              secret: String?) -> ProviderAPIKeyEntry {
+        ProviderAPIKeyEntry(id: item.id, label: item.label, createdAt: item.createdAt,
+                            isActive: ring.activeItem?.id == item.id,
+                            maskedTail: ProviderKeyring.maskedTail(secret: secret))
+    }
+
+    // MARK: - API keys (keyring-aware; legacy single-key API preserved)
+
+    /// Every API key of the instance, in the order they were added, with
+    /// the one in use flagged. Triggers the lazy migration, so a legacy
+    /// single key lists as one "Default" entry.
+    static func listAPIKeys(instanceId: String, caller: String = #function) -> [ProviderAPIKeyEntry] {
+        guard let ring = keyring(instanceId: instanceId, caller: caller) else { return [] }
+        return ring.items.map { item in
+            entry(for: item, in: ring,
+                  secret: readAPIKeySecret(account: ProviderKeyring.account(forKeyId: item.id),
+                                           instanceId: instanceId, caller: caller))
+        }
+    }
+
+    /// Add a key with a user label. The secret goes to the Keychain (same
+    /// service/accessibility/sync rules as the legacy single key); only
+    /// the label metadata lands in UserDefaults. Becomes the key in use
+    /// when `makeActive` or when it is the instance's first key.
+    @discardableResult
+    static func addAPIKey(label: String, secret: String, makeActive: Bool,
+                          instanceId: String, caller: String = #function) -> ProviderAPIKeyEntry? {
+        let trimmedSecret = secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedSecret.isEmpty else { return nil }
+        let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        keyringLock.lock()
+        defer { keyringLock.unlock() }
+        var ring = keyring(instanceId: instanceId, caller: caller) ?? ProviderKeyring()
+        let item = ProviderKeyring.Item(
+            id: UUID().uuidString,
+            label: trimmedLabel.isEmpty
+                ? AppLocalized("Default", comment: "Label of the API key migrated from the single-key storage")
+                : trimmedLabel,
+            createdAt: Date())
+        // Secret first, metadata second: a crash in between leaves an
+        // invisible orphan secret, never a listed key with no secret.
+        writeAPIKeySecret(trimmedSecret, account: ProviderKeyring.account(forKeyId: item.id),
+                          instanceId: instanceId, caller: caller)
+        ring.add(item, makeActive: makeActive)
+        persistKeyring(ring, instanceId: instanceId)
+        if ring.activeItem?.id == item.id {
+            stampAPIKeySavedAt(Date(), instanceId: instanceId)
+        }
+        AppLogger(category: "Keychain").info("keyring add instanceId=\(instanceId.prefix(8)) keyId=\(item.id.prefix(8)) count=\(ring.items.count) active=\(ring.activeItem?.id == item.id) caller=\(caller)")
+        notifyAuthChanged(instanceId: instanceId)
+        return entry(for: item, in: ring, secret: trimmedSecret)
+    }
+
+    /// Make `keyId` the one key in use. `loadAPIKey` — the single read
+    /// path every chat/voice/quota caller already goes through — returns
+    /// this key's secret from now on.
+    static func setActiveAPIKey(keyId: String, instanceId: String, caller: String = #function) {
+        keyringLock.lock()
+        defer { keyringLock.unlock() }
+        guard var ring = keyring(instanceId: instanceId, caller: caller),
+              ring.items.contains(where: { $0.id == keyId }),
+              ring.activeItem?.id != keyId
+        else { return }
+        ring.activeKeyId = keyId
+        persistKeyring(ring, instanceId: instanceId)
+        // The effective key changed, so stamp it like a save: secret sync
+        // exports the key in use with this timestamp, and a peer's older
+        // export must not overwrite the key the user just switched to.
+        stampAPIKeySavedAt(Date(), instanceId: instanceId)
+        AppLogger(category: "Keychain").info("keyring setActive instanceId=\(instanceId.prefix(8)) keyId=\(keyId.prefix(8)) caller=\(caller)")
+        notifyAuthChanged(instanceId: instanceId)
+    }
+
+    /// Rename a key and, when `newSecret` is non-empty, replace its
+    /// secret. A nil/empty `newSecret` keeps the stored secret.
+    static func updateAPIKey(keyId: String, label: String, newSecret: String?,
+                             instanceId: String, caller: String = #function) {
+        keyringLock.lock()
+        defer { keyringLock.unlock() }
+        guard var ring = keyring(instanceId: instanceId, caller: caller),
+              ring.items.contains(where: { $0.id == keyId })
+        else { return }
+        let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedLabel.isEmpty {
+            ring.rename(id: keyId, label: trimmedLabel)
+        }
+        persistKeyring(ring, instanceId: instanceId)
+        let trimmedSecret = newSecret?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !trimmedSecret.isEmpty else { return }
+        writeAPIKeySecret(trimmedSecret, account: ProviderKeyring.account(forKeyId: keyId),
+                          instanceId: instanceId, caller: caller)
+        if ring.activeItem?.id == keyId {
+            stampAPIKeySavedAt(Date(), instanceId: instanceId)
+        }
+        AppLogger(category: "Keychain").info("keyring update instanceId=\(instanceId.prefix(8)) keyId=\(keyId.prefix(8)) caller=\(caller)")
+        notifyAuthChanged(instanceId: instanceId)
+    }
+
+    /// Delete one key (secret + metadata). Deleting the key in use
+    /// switches to the first remaining key; deleting the last key clears
+    /// the metadata and the sync stamp, exactly like the legacy
+    /// single-key delete.
+    static func deleteAPIKey(keyId: String, instanceId: String, caller: String = #function) {
+        keyringLock.lock()
+        defer { keyringLock.unlock() }
+        guard var ring = keyring(instanceId: instanceId, caller: caller),
+              ring.items.contains(where: { $0.id == keyId })
+        else { return }
+        let wasActive = ring.remove(id: keyId)
+        deleteAPIKeySecret(account: ProviderKeyring.account(forKeyId: keyId),
+                           instanceId: instanceId, caller: caller)
+        persistKeyring(ring, instanceId: instanceId)
+        if ring.items.isEmpty {
+            UserDefaults.standard.removeObject(forKey: apiKeySavedAtUDKey(instanceId: instanceId))
+        } else if wasActive {
+            stampAPIKeySavedAt(Date(), instanceId: instanceId)
+        }
+        AppLogger(category: "Keychain").info("keyring delete instanceId=\(instanceId.prefix(8)) keyId=\(keyId.prefix(8)) remaining=\(ring.items.count) caller=\(caller)")
+        notifyAuthChanged(instanceId: instanceId)
+    }
+
+    /// The secret of one specific key (settings UI copy action). Request
+    /// paths must use `loadAPIKey(instanceId:)` — the key in use — instead.
+    static func loadAPIKey(instanceId: String, keyId: String, caller: String = #function) -> String? {
+        readAPIKeySecret(account: ProviderKeyring.account(forKeyId: keyId),
+                         instanceId: instanceId, caller: caller)
+    }
+
+    /// Legacy single-key write, preserved for every existing caller
+    /// (add-provider flow, import, secret sync, OpenRouter OAuth):
+    /// overwrites the secret of the key in use, or creates the "Default"
+    /// entry when the instance has no key yet.
     static func saveAPIKey(_ key: String, instanceId: String, caller: String = #function) {
+        keyringLock.lock()
+        defer { keyringLock.unlock() }
+        if let ring = keyring(instanceId: instanceId, caller: caller), let active = ring.activeItem {
+            writeAPIKeySecret(key, account: ProviderKeyring.account(forKeyId: active.id),
+                              instanceId: instanceId, caller: caller)
+        } else {
+            writeAPIKeySecret(key, account: account, instanceId: instanceId, caller: caller)
+            if !key.isEmpty {
+                persistKeyring(ProviderKeyring(
+                    items: [ProviderKeyring.Item(
+                        id: ProviderKeyring.defaultKeyId,
+                        label: AppLocalized("Default", comment: "Label of the API key migrated from the single-key storage"),
+                        createdAt: Date())],
+                    activeKeyId: ProviderKeyring.defaultKeyId), instanceId: instanceId)
+            }
+        }
+        // Stamp the local save time for iCloud LWW conflict resolution.
+        stampAPIKeySavedAt(Date(), instanceId: instanceId)
+        notifyAuthChanged(instanceId: instanceId)
+    }
+
+    /// The secret of the key in use — the single read path for chat,
+    /// voice, quota, backup and sync. Triggers the lazy migration, so a
+    /// pre-keyring key is returned exactly as before.
+    static func loadAPIKey(instanceId: String, caller: String = #function) -> String? {
+        let resolved = resolveKeyring(instanceId: instanceId, caller: caller)
+        guard let ring = resolved.ring, let active = ring.activeItem else {
+            // No keyring and no (non-empty) legacy key. Answer with the raw
+            // legacy read so a stored empty string keeps reading back as ""
+            // exactly as it did before the keyring.
+            return resolved.legacySecret
+        }
+        // Just migrated: the legacy secret read above IS the default
+        // entry's secret; do not read the same account again.
+        if active.id == ProviderKeyring.defaultKeyId, let legacy = resolved.legacySecret {
+            return legacy
+        }
+        return readAPIKeySecret(account: ProviderKeyring.account(forKeyId: active.id),
+                                instanceId: instanceId, caller: caller)
+    }
+
+    /// Legacy single-key delete, preserved for instance removal, sign-out
+    /// and add-flow cancellation: deletes EVERY key of the instance
+    /// (secrets + metadata), not just the one in use.
+    static func deleteAPIKey(instanceId: String, caller: String = #function) {
+        keyringLock.lock()
+        defer { keyringLock.unlock() }
+        var accounts: Set<String> = [account]
+        if let ring = storedKeyring(instanceId: instanceId) {
+            for item in ring.items {
+                accounts.insert(ProviderKeyring.account(forKeyId: item.id))
+            }
+        }
+        for acct in accounts {
+            deleteAPIKeySecret(account: acct, instanceId: instanceId, caller: caller)
+        }
+        UserDefaults.standard.removeObject(forKey: keyringUDKey(instanceId: instanceId))
+        // Clear the LWW stamp so any subsequent import (e.g. rebinding from another
+        // device) isn't blocked by a stale "local is newer" comparison.
+        UserDefaults.standard.removeObject(forKey: apiKeySavedAtUDKey(instanceId: instanceId))
+        notifyAuthChanged(instanceId: instanceId)
+    }
+
+    // MARK: - API key secret storage (one Keychain account per key)
+
+    private static func writeAPIKeySecret(_ key: String, account acct: String,
+                                          instanceId: String, caller: String) {
         let service = "com.openminis.app.provider.\(instanceId)"
         // Delete both legacy (non-sync) and synchronizable entries
         let deleteQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: acct,
         ]
         SecItemDelete(deleteQuery as CFDictionary)
         var syncDelete = deleteQuery
@@ -3650,20 +4031,17 @@ enum ProviderKeychainHelper {
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         addQuery[kSecAttrSynchronizable as String] = synchronizable
         let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
-        // Stamp the local save time for iCloud LWW conflict resolution.
-        stampAPIKeySavedAt(Date(), instanceId: instanceId)
-        AppLogger(category: "Keychain").info("write apiKey instanceId=\(instanceId.prefix(8)) keyLen=\(key.count) sync=\(synchronizable) addStatus=\(addStatus) caller=\(caller)")
-        // Refresh credential-derived UI (provider list "configured" dot, etc).
-        notifyAuthChanged(instanceId: instanceId)
+        AppLogger(category: "Keychain").info("write apiKey instanceId=\(instanceId.prefix(8)) acct=\(acct) keyLen=\(key.count) sync=\(synchronizable) addStatus=\(addStatus) caller=\(caller)")
     }
 
-    static func loadAPIKey(instanceId: String, caller: String = #function) -> String? {
+    private static func readAPIKeySecret(account acct: String, instanceId: String,
+                                         caller: String) -> String? {
         let service = "com.openminis.app.provider.\(instanceId)"
         // Try synchronizable first, then fallback to legacy
         let syncQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: acct,
             kSecAttrSynchronizable as String: true,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
@@ -3691,7 +4069,7 @@ enum ProviderKeychainHelper {
             // SecItemCopyMatching means the bytes were not valid UTF-8, which is
             // corruption rather than absence.
             if s == nil {
-                AppLogger(category: "Keychain").error("read apiKey instanceId=\(instanceId.prefix(8)) src=sync FOUND BUT NOT UTF-8 bytes=\(data.count) caller=\(caller)")
+                AppLogger(category: "Keychain").error("read apiKey instanceId=\(instanceId.prefix(8)) acct=\(acct) src=sync FOUND BUT NOT UTF-8 bytes=\(data.count) caller=\(caller)")
             }
             return s
         }
@@ -3699,38 +4077,35 @@ enum ProviderKeychainHelper {
         let legacyQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: acct,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         result = nil
         let legacyStatus = SecItemCopyMatching(legacyQuery as CFDictionary, &result)
         guard legacyStatus == errSecSuccess, let data = result as? Data else {
-            AppLogger(category: "Keychain").info("read apiKey instanceId=\(instanceId.prefix(8)) hit=false syncStatus=\(syncStatus) legacyStatus=\(legacyStatus) caller=\(caller)")
+            AppLogger(category: "Keychain").info("read apiKey instanceId=\(instanceId.prefix(8)) acct=\(acct) hit=false syncStatus=\(syncStatus) legacyStatus=\(legacyStatus) caller=\(caller)")
             noteLockedRead(syncStatus, legacyStatus)
             return nil
         }
         let s = String(data: data, encoding: .utf8)
-        AppLogger(category: "Keychain").info("read apiKey instanceId=\(instanceId.prefix(8)) src=legacy hit=\(s != nil) keyLen=\(s?.count ?? 0) syncStatus=\(syncStatus) caller=\(caller)")
+        AppLogger(category: "Keychain").info("read apiKey instanceId=\(instanceId.prefix(8)) acct=\(acct) src=legacy hit=\(s != nil) keyLen=\(s?.count ?? 0) syncStatus=\(syncStatus) caller=\(caller)")
         return s
     }
 
-    static func deleteAPIKey(instanceId: String, caller: String = #function) {
+    private static func deleteAPIKeySecret(account acct: String, instanceId: String,
+                                           caller: String) {
         let service = "com.openminis.app.provider.\(instanceId)"
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: acct,
         ]
         let s1 = SecItemDelete(query as CFDictionary)
         var syncQuery = query
         syncQuery[kSecAttrSynchronizable as String] = true
         let s2 = SecItemDelete(syncQuery as CFDictionary)
-        // Clear the LWW stamp so any subsequent import (e.g. rebinding from another
-        // device) isn't blocked by a stale "local is newer" comparison.
-        UserDefaults.standard.removeObject(forKey: apiKeySavedAtUDKey(instanceId: instanceId))
-        AppLogger(category: "Keychain").info("delete apiKey instanceId=\(instanceId.prefix(8)) legacyStatus=\(s1) syncStatus=\(s2) caller=\(caller)")
-        notifyAuthChanged(instanceId: instanceId)
+        AppLogger(category: "Keychain").info("delete apiKey instanceId=\(instanceId.prefix(8)) acct=\(acct) legacyStatus=\(s1) syncStatus=\(s2) caller=\(caller)")
     }
 
     // MARK: - OAuth Token (per-instance)

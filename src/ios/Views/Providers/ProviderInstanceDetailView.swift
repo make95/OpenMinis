@@ -38,6 +38,17 @@ struct ProviderInstanceDetailView: View {
     /// [T-hidden-models-group] Whether the "Hidden models (N)" group is open.
     @State private var showHiddenModels = false
     @State private var showKeyRevealed = false
+    /// [batch17-A] API keyring rows for the Credential section, loaded on
+    /// appear and after every key mutation (never read in `body`: listing
+    /// reads each secret's tail from the Keychain).
+    @State private var keyEntries: [ProviderAPIKeyEntry] = []
+    @State private var keyEntriesLoaded = false
+    @State private var showKeyEditor = false
+    /// nil while adding a key; the entry id while editing one.
+    @State private var editingKeyId: String?
+    @State private var keyLabelInput = ""
+    @State private var keyMakeActive = true
+    @State private var pendingDeleteKey: ProviderAPIKeyEntry?
 
     private var instance: ProviderInstance? {
         store.instance(for: instanceId)
@@ -169,6 +180,30 @@ struct ProviderInstanceDetailView: View {
             }
             .minisPresentationDetents([.medium])
         }
+        .sheet(isPresented: $showKeyEditor) {
+            if let instance = instance {
+                keyEditorSheet(instance)
+            }
+        }
+        .alert(
+            AppLocalized("Delete API Key", comment: "Title of the delete API key confirmation"),
+            isPresented: Binding(
+                get: { pendingDeleteKey != nil },
+                set: { if !$0 { pendingDeleteKey = nil } }
+            ),
+            presenting: pendingDeleteKey
+        ) { entry in
+            Button("Delete", role: .destructive) {
+                ProviderKeychainHelper.deleteAPIKey(keyId: entry.id, instanceId: instanceId)
+                pendingDeleteKey = nil
+                refreshKeyEntries(instanceId: instanceId)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingDeleteKey = nil
+            }
+        } message: { entry in
+            Text(deleteKeyMessage(entry))
+        }
         .alert("Delete Provider", isPresented: $showDeleteConfirm) {
             Button("Delete", role: .destructive) {
                 store.removeInstance(instanceId)
@@ -237,14 +272,20 @@ struct ProviderInstanceDetailView: View {
                 // The Mac's Keychain is not "the iOS Keychain".
                 #if os(macOS)
                 Text(instance.credentialType == .apiKey
-                     ? "API key is stored securely in the Keychain."
+                     ? "API keys are stored securely in the Keychain. Tap a key to make it the one in use; only the selected key is used."
                      : "OAuth tokens are stored per-instance in the Keychain.")
                 #else
                 Text(instance.credentialType == .apiKey
-                     ? "API key is stored securely in the iOS Keychain."
+                     ? "API keys are stored securely in the iOS Keychain. Tap a key to make it the one in use; only the selected key is used."
                      : "OAuth tokens are stored per-instance in the iOS Keychain.")
                 #endif
             }
+
+            // MARK: Shared vendor API key [batch17-B]
+            // Chat and voice of one vendor can share a key; offer the other
+            // side's key here (copy / switch), through load/saveAPIKey only.
+            // The credential list above refreshes itself on authRevision.
+            SharedVendorKeySection(instanceId: instance.id)
 
             // MARK: Custom Base URL
             customBaseURLSection(instance)
@@ -509,55 +550,246 @@ struct ProviderInstanceDetailView: View {
         }
     }
 
+    /// [batch17-A] The instance's API keys as a tappable list: label +
+    /// masked tail, the key in use checked. Tapping another key switches
+    /// the one `loadAPIKey` returns for chat and voice alike. Swipe or
+    /// long-press a row to edit/copy/delete it.
     @ViewBuilder
     private func apiKeyCredentialView(_ instance: ProviderInstance) -> some View {
-        let rawKey = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id)
-
-        HStack {
-            // [issue #441] Was a plain TextField with its glyphs cleared and a
-            // bullet overlay, chosen to avoid the "password keyboard". That kept
-            // the normal keyboard, including third-party IMEs, while the user
-            // typed a hidden key. `ProviderSecretField` is a real secure field
-            // while it is edited with the eye closed and a plain field once the
-            // eye is open. It is unfocused-masked by drawn bullets, so the field
-            // stays tappable without revealing first
-            // ([T-provider-key-field-masked-untappable]), and it is never secure
-            // while the Label above is edited (see `ProviderSecretEntryPolicy`).
-            ProviderSecretField(placeholder: keyPlaceholder(instance.providerType),
-                                text: $keyInputText,
-                                revealed: showKeyRevealed)
-            .onAppear {
-                AppLogger(category: "Provider").info("apiKeyTextField onAppear instanceId=\(instance.id.prefix(8)) rawKeyHit=\(rawKey != nil) rawKeyLen=\(rawKey?.count ?? 0) prevTextLen=\(keyInputText.count)")
-                keyInputText = rawKey ?? ""
-            }
-            .onChange(of: keyInputText) { newValue in
-                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.isEmpty {
-                    AppLogger(category: "Provider").warning("apiKeyTextField onChange→DELETE instanceId=\(instance.id.prefix(8)) prevRawKeyHit=\(rawKey != nil) prevRawKeyLen=\(rawKey?.count ?? 0) newLen=\(newValue.count)")
-                    ProviderKeychainHelper.deleteAPIKey(instanceId: instance.id)
-                } else {
-                    AppLogger(category: "Provider").info("apiKeyTextField onChange→SAVE instanceId=\(instance.id.prefix(8)) newLen=\(trimmed.count)")
-                    ProviderKeychainHelper.saveAPIKey(trimmed, instanceId: instance.id)
+        Group {
+            if !keyEntriesLoaded {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(AppLocalized("Loading…", comment: "Credential section while the API key list loads"))
+                        .foregroundStyle(.secondary)
+                }
+            } else if keyEntries.isEmpty {
+                Text(AppLocalized("No API key configured.", comment: "Credential section empty state"))
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(keyEntries) { entry in
+                    apiKeyRow(entry, instance)
                 }
             }
 
             Button {
-                showKeyRevealed.toggle()
+                openAddKey()
             } label: {
-                Image(systemName: showKeyRevealed ? "eye.slash" : "eye")
-                    .foregroundStyle(.secondary)
+                Label(AppLocalized("Add API Key", comment: "Add another API key to this provider instance"),
+                      systemImage: "plus.circle")
             }
-            .buttonStyle(.plain)
+            .onAppear { refreshKeyEntries(instanceId: instance.id) }
+            .onChange(of: store.authRevision) { _ in
+                refreshKeyEntries(instanceId: instance.id)
+            }
+            .onChange(of: instance.id) { newId in
+                refreshKeyEntries(instanceId: newId)
+            }
+        }
+    }
+
+    private func apiKeyRow(_ entry: ProviderAPIKeyEntry,
+                           _ instance: ProviderInstance) -> some View {
+        Button {
+            guard !entry.isActive else { return }
+            ProviderKeychainHelper.setActiveAPIKey(keyId: entry.id, instanceId: instance.id)
+            refreshKeyEntries(instanceId: instance.id)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: entry.isActive ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(entry.isActive ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.label)
+                        .foregroundStyle(.primary)
+                    Text(entry.maskedTail)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .keepsLeftToRight()
+                }
+                Spacer()
+                if entry.isActive {
+                    Text(AppLocalized("In Use", comment: "Badge on the API key currently in use"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                pendingDeleteKey = entry
+            } label: {
+                Label(AppLocalized("Delete", comment: "Swipe action to delete an API key"),
+                      systemImage: "trash")
+            }
+            Button {
+                openEditKey(entry)
+            } label: {
+                Label(AppLocalized("Edit", comment: "Swipe action to edit an API key"),
+                      systemImage: "pencil")
+            }
+            .tint(.blue)
         }
         .contextMenu {
-            if let key = rawKey {
-                Button {
+            Button {
+                openEditKey(entry)
+            } label: {
+                Label(AppLocalized("Edit API Key", comment: "Edit an API key's label or secret"),
+                      systemImage: "pencil")
+            }
+            Button {
+                if let key = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id, keyId: entry.id) {
                     Pasteboard.string = key
-                } label: {
-                    Label("Copy API Key", systemImage: "doc.on.doc")
+                }
+            } label: {
+                Label("Copy API Key", systemImage: "doc.on.doc")
+            }
+            Button(role: .destructive) {
+                pendingDeleteKey = entry
+            } label: {
+                Label(AppLocalized("Delete API Key", comment: "Title of the delete API key confirmation"),
+                      systemImage: "trash")
+            }
+        }
+    }
+
+    // MARK: - API key editor (add / edit) [batch17-A]
+
+    private func refreshKeyEntries(instanceId: String) {
+        keyEntries = ProviderKeychainHelper.listAPIKeys(instanceId: instanceId)
+        keyEntriesLoaded = true
+    }
+
+    private func openAddKey() {
+        editingKeyId = nil
+        keyLabelInput = ""
+        keyInputText = ""
+        keyMakeActive = true
+        showKeyRevealed = false
+        showKeyEditor = true
+    }
+
+    private func openEditKey(_ entry: ProviderAPIKeyEntry) {
+        editingKeyId = entry.id
+        keyLabelInput = entry.label
+        // Never prefill the secret: blank means "keep the current key".
+        keyInputText = ""
+        showKeyRevealed = false
+        showKeyEditor = true
+    }
+
+    private func deleteKeyMessage(_ entry: ProviderAPIKeyEntry) -> String {
+        var message = AppLocalized("Delete the API key \"\(entry.label)\"? This cannot be undone.",
+                                   comment: "Delete API key confirmation message")
+        if entry.isActive && keyEntries.count > 1 {
+            message += " " + AppLocalized("The next key in the list will become the one in use.",
+                                          comment: "Delete API key confirmation: active key fallback note")
+        }
+        return message
+    }
+
+    @ViewBuilder
+    private func keyEditorSheet(_ instance: ProviderInstance) -> some View {
+        MinisNavStack {
+            Form {
+                Section {
+                    TextField(AppLocalized("Label (e.g. Personal, Work)",
+                                           comment: "Placeholder for an API key's label"),
+                              text: $keyLabelInput)
+                        // Same AutoFill opt-out shape as the provider Label
+                        // above: a positive non-credential marker, never
+                        // `.username` beside the secret field.
+                        .keyboardType(.default)
+                        .textContentType(.nickname)
+                        .textInputAutocapitalization(.words)
+                } header: {
+                    Text(AppLocalized("Label", comment: "Header of the API key label field"))
+                } footer: {
+                    Text(AppLocalized("A note to tell this key apart from the others.",
+                                      comment: "Footer of the API key label field"))
+                }
+
+                Section {
+                    HStack {
+                        // [issue #441] ProviderSecretField, as before: secure
+                        // only while focused with the eye closed, with the
+                        // `.oneTimeCode` AutoFill opt-out declared inside.
+                        ProviderSecretField(placeholder: keyPlaceholder(instance.providerType),
+                                text: $keyInputText,
+                                revealed: showKeyRevealed)
+                        Button {
+                            showKeyRevealed.toggle()
+                        } label: {
+                            Image(systemName: showKeyRevealed ? "eye.slash" : "eye")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: {
+                    Text(AppLocalized("API Key", comment: "Header of the API key secret field"))
+                } footer: {
+                    Text(editingKeyId == nil
+                         ? AppLocalized("Paste the API key. It is stored in the Keychain, never in plain text.",
+                                        comment: "Footer of the add API key secret field")
+                         : AppLocalized("Leave blank to keep the current key. Enter a new key to replace it.",
+                                        comment: "Footer of the edit API key secret field"))
+                }
+
+                if editingKeyId == nil && !keyEntries.isEmpty {
+                    Section {
+                        Toggle(AppLocalized("Use this key now",
+                                            comment: "Make the newly added API key the one in use"),
+                               isOn: $keyMakeActive)
+                    } footer: {
+                        Text(AppLocalized("Only the key in use is sent with requests. You can switch keys any time by tapping one in the list.",
+                                          comment: "Footer of the use-this-key toggle"))
+                    }
+                }
+            }
+            .navigationTitle(editingKeyId == nil
+                             ? AppLocalized("Add API Key", comment: "Add another API key to this provider instance")
+                             : AppLocalized("Edit API Key", comment: "Edit an API key's label or secret"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        showKeyEditor = false
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        saveKeyEditor(instance)
+                    }
+                    .disabled(keyLabelInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                              || (editingKeyId == nil
+                                  && keyInputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 }
             }
         }
+        .minisPresentationDetents([.medium])
+        .onDisappear {
+            // Do not keep a typed secret sitting in view state.
+            keyInputText = ""
+            showKeyRevealed = false
+        }
+    }
+
+    private func saveKeyEditor(_ instance: ProviderInstance) {
+        let label = keyLabelInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = keyInputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let editingKeyId {
+            ProviderKeychainHelper.updateAPIKey(keyId: editingKeyId, label: label,
+                                                newSecret: secret.isEmpty ? nil : secret,
+                                                instanceId: instance.id)
+        } else {
+            ProviderKeychainHelper.addAPIKey(label: label, secret: secret,
+                                             makeActive: keyMakeActive,
+                                             instanceId: instance.id)
+        }
+        showKeyEditor = false
+        refreshKeyEntries(instanceId: instance.id)
     }
 
     @ViewBuilder
