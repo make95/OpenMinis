@@ -109,8 +109,26 @@ let oldBlob = try! JSONDecoder().decode(VoiceVendorSettings.self, from: json(#"{
 CHECK("old settings blob decodes with defaults",
       oldBlob.fishModel == "s1" && oldBlob.minimaxModel == "" && oldBlob.xunfeiSpeed == 50
       && oldBlob.elevenSpeakerBoost == true)
+// [batch21-B] Fish s2.1-pro-free, manual/hidden model lists, FineVoice
+// library base/language normalisation.
+settings.manualModels = ["my-model", " my-model ", ""]
+settings.hiddenModels = ["s1", "s1"]
+let manualRoundTripped = try! JSONDecoder().decode(
+    VoiceVendorSettings.self, from: JSONEncoder().encode(settings.normalized))
+CHECK("manual/hidden models round-trip cleaned",
+      manualRoundTripped.manualModels == ["my-model"]
+      && manualRoundTripped.hiddenModels == ["s1"])
+CHECK("FineVoice website base routes to the API host",
+      VoiceVendorCatalog.fineVoiceBase(fromBaseURL: "https://finevoice.ai")
+        == "https://apis.finevoice.ai"
+      && VoiceVendorCatalog.fineVoiceBase(fromBaseURL: "https://apis.finevoice.ai/v1")
+        == "https://apis.finevoice.ai")
+CHECK("FineVoice bare language expands to a locale",
+      VoiceVendorCatalog.fineVoiceLanguage("zh") == "zh-CN"
+      && VoiceVendorCatalog.fineVoiceLanguage("en-US") == "en-US")
 CHECK("fixed official model lists present",
       VoiceVendorSettings.fishModels.contains("s3-pro")
+      && VoiceVendorSettings.fishModels.contains("s2.1-pro-free")
       && VoiceVendorSettings.minimaxModels.contains("speech-01-turbo")
       && VoiceVendorSettings.doubaoModels.contains("seed-icl-2.0")
       && !VoiceVendorCatalog.xunfeiVoices.isEmpty)

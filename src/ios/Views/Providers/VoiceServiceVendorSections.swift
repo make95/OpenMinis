@@ -14,9 +14,11 @@ import UniformTypeIdentifiers
 // MiniMax, OpenAI (and OpenAI-shaped relays), Xiaomi MiMo, Alibaba
 // Bailian, Doubao, Deepgram and iFlytek.
 // Credits: Fish (wallet API) and Deepgram (project balances) in-app;
-// FineVoice / iFlytek link to the official page (no key-readable balance
-// API); the other vendors' quota is the Shadow page's
-// ProviderQuotaSection. Voice cloning stays Fish / FineVoice only.
+// FineVoice points / characters / check-in / redemption are in-page too
+// (ProviderQuotaSection, via FineVoiceSiteAPI) [batch21-B]; iFlytek links
+// to the official console (no key-readable balance API); the other
+// vendors' quota is the Shadow page's ProviderQuotaSection. Voice
+// cloning stays Fish / FineVoice only.
 //
 // The network / persistence layer is VoiceVendorCatalog.swift (backend):
 //   VoiceCatalogItem { id, title, description, language, sampleURL }
@@ -29,14 +31,10 @@ import UniformTypeIdentifiers
 //   VoiceVendorCatalog.openAIModels / elevenModels / mimoModels / alibabaModels
 //   VoiceVendorSettings.load(instanceId:) / save(instanceId:)
 // This file is UI only; it never invents balances, points or check-in
-// results — rewards and check-in happen on the vendor's own web page.
-// Verified 2027-01-01 against the official FineVoice API reference
-// (api.finevoice.ai), its MCP tool list and the official Python SDK:
-// none of them exposes a daily check-in, coins/points balance, character
-// balance or coin-redemption endpoint, and the TTS endpoint takes only
-// `voice` + `text` (emotion tags inside the text; no speed/pitch fields).
-// The rewards centre is a signed-in web page only, so Minis links to it
-// instead of calling undocumented site endpoints with the API token.
+// results. FineVoice's documented API has no check-in / points /
+// character endpoint, so those run in-page through the finevoice.ai
+// site API (FineVoiceSiteAPI, batch20) instead of jumping to the
+// rewards web page [batch21-B].
 
 // MARK: - Vendor detection
 
@@ -131,14 +129,13 @@ enum VoiceServiceVendorKind: Equatable {
         }
     }
 
-    /// Official check-in / rewards / claim page. Neither vendor offers a
-    /// documented check-in, balance or redemption API (FineVoice's API
-    /// reference, MCP tools and SDK list none), so this only opens the
-    /// vendor's own web page — no in-app or automatic check-in.
+    /// Official check-in / rewards / claim page, for vendors with no
+    /// in-app check-in. FineVoice is deliberately absent [batch21-B]:
+    /// its check-in / points / characters / redemption run in-page
+    /// through FineVoiceSiteAPI, never by jumping to the rewards page.
     var rewardsURL: URL? {
         switch self {
         case .fishAudio: return URL(string: "https://fish.audio/app/claim/startup-fae25d4e87/")!
-        case .fineVoice: return URL(string: "https://finevoice.ai/rewards")!
         default: return nil
         }
     }
@@ -170,9 +167,86 @@ enum VoiceServiceVendorKind: Equatable {
     /// tables browse without one; previewing still synthesizes with it).
     var libraryNeedsKey: Bool { staticVoices == nil }
 
-    /// Fish searches on the server; every other vendor's list is searched
-    /// locally over what was loaded.
-    var searchesLocally: Bool { self != .fishAudio }
+    /// Fish and FineVoice search on the server (`title` / `keyword`);
+    /// every other vendor's list is searched locally over what was loaded.
+    var searchesLocally: Bool { self != .fishAudio && self != .fineVoice }
+
+    /// [batch21-B] The official default speech models the availability
+    /// test lists (plus the user's manual models). Vendors whose voice
+    /// IS the model list their default voice-models instead; FineVoice
+    /// has none (its seeded entry is a placeholder), so only manual ids
+    /// and added voices can be tested there.
+    var defaultModels: [String] {
+        switch self {
+        case .fishAudio: return VoiceVendorSettings.fishModels
+        case .openAI: return VoiceVendorSettings.openAIModels
+        case .elevenLabs: return VoiceVendorSettings.elevenModels
+        case .minimax: return VoiceVendorSettings.minimaxModels.filter { !$0.isEmpty }
+        case .doubao: return VoiceVendorSettings.doubaoModels.filter { !$0.isEmpty }
+        case .mimo: return VoiceVendorSettings.mimoModels.filter { !$0.isEmpty }
+        case .alibaba: return VoiceVendorSettings.alibabaModels.filter { !$0.isEmpty }
+        case .deepgram: return ["aura-asteria-en", "aura-luna-en", "aura-orion-en"]
+        case .azure: return ["zh-CN-XiaoxiaoNeural", "en-US-JennyNeural"]
+        case .xunfei: return ["xiaoyan", "aisjiuxu"]
+        case .fineVoice: return []
+        }
+    }
+
+    /// Whether synthesis reads the speech model from the instance
+    /// settings (the model picker), as opposed to the voice entry itself
+    /// being the model (FineVoice / Azure / Deepgram / iFlytek).
+    var hasSettingsModel: Bool {
+        switch self {
+        case .fishAudio, .openAI, .elevenLabs, .minimax, .doubao, .mimo, .alibaba:
+            return true
+        case .fineVoice, .azure, .deepgram, .xunfei:
+            return false
+        }
+    }
+
+    /// The settings model currently selected for this vendor ("" = the
+    /// auto / match-voice option, or no settings model at all).
+    func currentModel(in settings: VoiceVendorSettings) -> String {
+        switch self {
+        case .fishAudio: return settings.fishModel
+        case .openAI: return settings.openAIModel
+        case .elevenLabs: return settings.elevenModel
+        case .minimax: return settings.minimaxModel
+        case .doubao: return settings.doubaoModel
+        case .mimo: return settings.mimoModel
+        case .alibaba: return settings.alibabaModel
+        case .fineVoice, .azure, .deepgram, .xunfei: return ""
+        }
+    }
+
+    func setCurrentModel(_ model: String, in settings: inout VoiceVendorSettings) {
+        switch self {
+        case .fishAudio: settings.fishModel = model
+        case .openAI: settings.openAIModel = model
+        case .elevenLabs: settings.elevenModel = model
+        case .minimax: settings.minimaxModel = model
+        case .doubao: settings.doubaoModel = model
+        case .mimo: settings.mimoModel = model
+        case .alibaba: settings.alibabaModel = model
+        case .fineVoice, .azure, .deepgram, .xunfei: break
+        }
+    }
+
+    /// A known voice to synthesize the model-availability test with when
+    /// the user has not added one of their own yet. Nil where no public
+    /// default voice exists (Fish model entries speak their own default
+    /// voice; FineVoice needs a picked voice).
+    var fallbackTestVoice: String? {
+        switch self {
+        case .openAI: return "alloy"
+        case .elevenLabs: return "21m00Tcm4TlvDq8ikWAM"  // Rachel (premade)
+        case .minimax: return "female-shaonv"
+        case .doubao: return "zh_female_cancan_uranus_bigtts"
+        case .mimo: return "mimo_default"
+        case .alibaba: return "longxiaochun_v2"
+        case .fishAudio, .fineVoice, .azure, .deepgram, .xunfei: return nil
+        }
+    }
 }
 
 // MARK: - Shared helpers
@@ -294,6 +368,55 @@ func makeVoiceAuditionEntry(instance: ProviderInstance, voiceId: String,
     return ModelEntry(providerInstanceId: instance.id, model: model, isCustom: true)
 }
 
+/// [batch21-B] The voices the user themselves added to an instance —
+/// picked from the official library, imported, cloned or typed in by
+/// hand — as opposed to the seeded official model/voice entries every
+/// template ships with. The Text to Speech area shows only these (plus
+/// preview); official models live in the model picker / availability
+/// test instead. A library pick of a seeded voice installs it into the
+/// Voice Output group without making the entry custom, so group
+/// membership counts as user-added too.
+@MainActor
+enum VoiceUserVoices {
+    static func entries(store: ProviderConfigStore, instanceId: String) -> [ModelEntry] {
+        let memberIds = store.voiceOutputGroupId
+            .flatMap { store.group(for: $0)?.memberEntryIds } ?? []
+        let members = Set(memberIds)
+        return store.entries(for: instanceId).filter { entry in
+            entry.baseModel.isVoiceOutputCandidate && !entry.isHidden
+                && (entry.isCustom || members.contains(entry.id))
+        }
+    }
+
+    /// Swipe-delete one added voice. A custom entry is removed outright
+    /// (which also clears its group membership); a seeded entry the user
+    /// had added to Voice Output only leaves the group, so it can be
+    /// picked again from the library.
+    static func delete(store: ProviderConfigStore, entry: ModelEntry) {
+        if entry.isCustom {
+            store.removeEntry(entry.id)
+            return
+        }
+        guard let groupId = store.voiceOutputGroupId,
+              var group = store.group(for: groupId),
+              group.memberEntryIds.contains(entry.id) else { return }
+        group.memberEntryIds.removeAll { $0 == entry.id }
+        store.updateGroup(group, orderReason: "user-remove")
+    }
+}
+
+/// The app's current language code ("zh", "en", …), following the
+/// in-app language setting first — the same resolution the title
+/// generator uses.
+func voiceAppLanguageCode() -> String {
+    let selected = (UserDefaults.standard.string(forKey: "appLanguage") ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let tag = selected.isEmpty
+        ? (Bundle.main.preferredLocalizations.first ?? Locale.current.identifier)
+        : selected
+    return Locale(identifier: tag).languageCode?.lowercased() ?? "en"
+}
+
 // MARK: - Credits & official rewards page
 
 struct VoiceVendorCreditsSection: View {
@@ -313,11 +436,12 @@ struct VoiceVendorCreditsSection: View {
     private var instance: ProviderInstance? { store.instance(for: instanceId) }
 
     var body: some View {
-        // Fish / FineVoice / Deepgram / iFlytek: the other vendors' quota
-        // is the Shadow page's ProviderQuotaSection, shown above this
-        // section (Deepgram and iFlytek have no quota adapter there).
-        if vendor == .fishAudio || vendor == .fineVoice
-            || vendor == .deepgram || vendor == .xunfei {
+        // Fish / Deepgram / iFlytek: the other vendors' quota is the
+        // Shadow page's ProviderQuotaSection, shown above this section
+        // (Deepgram and iFlytek have no quota adapter there). FineVoice
+        // is absent [batch21-B]: ProviderQuotaSection shows its points /
+        // characters / check-in / redemption in-page.
+        if vendor == .fishAudio || vendor == .deepgram || vendor == .xunfei {
             creditsSection
         }
     }
@@ -332,7 +456,7 @@ struct VoiceVendorCreditsSection: View {
             case .xunfei:
                 xunfeiCreditNote
             default:
-                fineCreditNote
+                EmptyView()
             }
             if !hasKey {
                 VoiceVendorNoKeyRows(instanceId: instanceId)
@@ -370,9 +494,6 @@ struct VoiceVendorCreditsSection: View {
         case .fishAudio:
             return AppLocalized("Opens the official claim / rewards page. Sign in on the website; credits earned or spent are whatever the official site shows.",
                                 comment: "Fish Audio rewards link footer; no in-app check-in")
-        case .fineVoice:
-            return AppLocalized("Daily check-in coins and TTS character redemption live on the official rewards page. Opens that page; sign in on the website, and amounts earned or spent are whatever the official site shows.",
-                                comment: "FineVoice rewards link footer; no in-app check-in")
         case .deepgram:
             return AppLocalized("Project credit balances from the official Deepgram API. A key without billing access cannot read them; the console shows the same figures.",
                                 comment: "Deepgram balance footer")
@@ -439,13 +560,6 @@ struct VoiceVendorCreditsSection: View {
     private var xunfeiCreditNote: some View {
         Text(AppLocalized("iFlytek offers no balance or quota API for the app credentials, so Minis cannot show your remaining quota here. Open the official console below to check usage and enable speakers.",
                           comment: "iFlytek has no balance API note"))
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-    }
-
-    private var fineCreditNote: some View {
-        Text(AppLocalized("FineVoice offers no official API for daily check-in, coins, character balance or redemption, so Minis cannot check in for you (manually or automatically), show your coins or remaining characters, or redeem characters here. Use the official rewards page below and sign in there.",
-                          comment: "FineVoice has no check-in/balance/redemption API note"))
             .font(.footnote)
             .foregroundStyle(.secondary)
     }
@@ -1211,6 +1325,7 @@ private struct VoiceVendorParametersForm: View {
         // No engine-model list endpoint (GET /model lists voices): the
         // fixed official list plus manual entry.
         VoiceModelPickerRow(instanceId: instanceId, vendor: vendor,
+                            settings: $settings,
                             model: binding(\.fishModel),
                             fixed: VoiceVendorSettings.fishModels,
                             autoLabel: nil, online: false)
@@ -1277,6 +1392,7 @@ private struct VoiceVendorParametersForm: View {
     @ViewBuilder
     private var openAIRows: some View {
         VoiceModelPickerRow(instanceId: instanceId, vendor: vendor,
+                            settings: $settings,
                             model: binding(\.openAIModel),
                             fixed: VoiceVendorSettings.openAIModels,
                             autoLabel: nil, online: true)
@@ -1293,6 +1409,7 @@ private struct VoiceVendorParametersForm: View {
     @ViewBuilder
     private var elevenRows: some View {
         VoiceModelPickerRow(instanceId: instanceId, vendor: vendor,
+                            settings: $settings,
                             model: binding(\.elevenModel),
                             fixed: VoiceVendorSettings.elevenModels,
                             autoLabel: nil, online: true)
@@ -1360,6 +1477,7 @@ private struct VoiceVendorParametersForm: View {
     private var minimaxRows: some View {
         // No speech-model list endpoint: fixed official list + manual.
         VoiceModelPickerRow(instanceId: instanceId, vendor: vendor,
+                            settings: $settings,
                             model: binding(\.minimaxModel),
                             fixed: VoiceVendorSettings.minimaxModels,
                             autoLabel: AppLocalized("Entry's Model",
@@ -1400,6 +1518,7 @@ private struct VoiceVendorParametersForm: View {
     private var doubaoRows: some View {
         // No model list endpoint: the resource id is the model version.
         VoiceModelPickerRow(instanceId: instanceId, vendor: vendor,
+                            settings: $settings,
                             model: binding(\.doubaoModel),
                             fixed: VoiceVendorSettings.doubaoModels,
                             autoLabel: AppLocalized("Match Voice",
@@ -1456,6 +1575,7 @@ private struct VoiceVendorParametersForm: View {
     @ViewBuilder
     private var mimoRows: some View {
         VoiceModelPickerRow(instanceId: instanceId, vendor: vendor,
+                            settings: $settings,
                             model: binding(\.mimoModel),
                             fixed: VoiceVendorSettings.mimoModels,
                             autoLabel: AppLocalized("Match Entry",
@@ -1562,6 +1682,7 @@ private struct VoiceVendorParametersForm: View {
     @ViewBuilder
     private var alibabaRows: some View {
         VoiceModelPickerRow(instanceId: instanceId, vendor: vendor,
+                            settings: $settings,
                             model: binding(\.alibabaModel),
                             fixed: VoiceVendorSettings.alibabaModels,
                             autoLabel: AppLocalized("Match Voice", comment: "Alibaba Bailian model option: the model matching the voice's version"),
@@ -1690,14 +1811,17 @@ private struct VoiceParameterTextRow: View {
     }
 }
 
-/// Speech-model picker: the fixed official list, plus — where the vendor
-/// publishes a model-list endpoint — an online refresh with the
-/// instance's key, plus manual entry of an official model id. Selecting
-/// (or adding) a model saves it to the instance settings at once, and
-/// synthesis reads it from there.
+/// Speech-model picker row [batch21-B]: a link into the model list,
+/// where models are selectable and swipe-deletable (a manually added
+/// model is removed; a built-in / online one is hidden, restorable
+/// from the same page), the online list refreshes where the vendor
+/// publishes one, and a manual official model id can be added and
+/// stays listed. Selecting a model saves it to the instance settings
+/// at once, and synthesis reads it from there.
 private struct VoiceModelPickerRow: View {
     let instanceId: String
     let vendor: VoiceServiceVendorKind
+    @Binding var settings: VoiceVendorSettings
     @Binding var model: String
     /// Fixed official ids; may start with "" (the auto option).
     let fixed: [String]
@@ -1706,7 +1830,35 @@ private struct VoiceModelPickerRow: View {
     /// Whether the vendor publishes an online model list.
     let online: Bool
 
+    var body: some View {
+        NavigationLink {
+            VoiceModelListView(instanceId: instanceId, vendor: vendor,
+                               settings: $settings, model: $model,
+                               fixed: fixed, autoLabel: autoLabel, online: online)
+        } label: {
+            MinisLabeledContent {
+                Text(model.isEmpty ? (autoLabel ?? model) : model)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            } label: {
+                Text(AppLocalized("Model", comment: "Voice vendor speech model picker label"))
+            }
+        }
+    }
+}
+
+private struct VoiceModelListView: View {
+    let instanceId: String
+    let vendor: VoiceServiceVendorKind
+    @Binding var settings: VoiceVendorSettings
+    @Binding var model: String
+    let fixed: [String]
+    let autoLabel: String?
+    let online: Bool
+
     @ObservedObject private var store = ProviderConfigStore.shared
+    @Environment(\.dismiss) private var dismiss
     @State private var fetched: [VoiceModelItem] = []
     @State private var isLoading = false
     @State private var manualModel = ""
@@ -1714,13 +1866,18 @@ private struct VoiceModelPickerRow: View {
 
     private var instance: ProviderInstance? { store.instance(for: instanceId) }
 
-    /// Fixed + fetched + the current value (a model saved by another
-    /// build, or typed manually, stays selectable).
+    /// Auto option + fixed + fetched + manual + the current value (a
+    /// model saved by another build stays selectable), minus the ones
+    /// the user swipe-deleted. The current model is never hidden from
+    /// its own picker, even if it was deleted while selected elsewhere.
     private var options: [String] {
         var seen = Set<String>()
         var out: [String] = []
-        for id in fixed + fetched.map(\.id) + [model] where seen.insert(id).inserted {
-            out.append(id)
+        let all = fixed + fetched.map(\.id) + settings.manualModels + [model]
+        for id in all where seen.insert(id).inserted {
+            if id == model || !settings.hiddenModels.contains(id) {
+                out.append(id)
+            }
         }
         return out
     }
@@ -1733,54 +1890,140 @@ private struct VoiceModelPickerRow: View {
         return id
     }
 
+    private func isManual(_ id: String) -> Bool {
+        settings.manualModels.contains(id) && !fixed.contains(id)
+    }
+
     var body: some View {
-        Picker(AppLocalized("Model", comment: "Voice vendor speech model picker label"),
-               selection: $model) {
-            ForEach(options, id: \.self) { id in
-                Text(title(for: id)).tag(id)
-            }
-        }
-        if online {
-            Button {
-                Task { await refresh() }
-            } label: {
-                HStack(spacing: 8) {
-                    if isLoading {
-                        ProgressView().controlSize(.small)
+        List {
+            Section {
+                ForEach(options, id: \.self) { id in
+                    Button {
+                        model = id
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(title(for: id))
+                                .foregroundStyle(Color(UIColor.label))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            if isManual(id) {
+                                Text(AppLocalized("Manual",
+                                                  comment: "Voice model list: manually added model badge"))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.orange)
+                            }
+                            Spacer()
+                            if id == model {
+                                Image(systemName: "checkmark")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                        .contentShape(Rectangle())
                     }
-                    Label(AppLocalized("Refresh Model List",
-                                       comment: "Voice vendor online model list refresh button"),
-                          systemImage: "arrow.clockwise")
+                    .buttonStyle(.plain)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if !id.isEmpty {
+                            Button(role: .destructive) {
+                                deleteModel(id)
+                            } label: {
+                                Label(AppLocalized("Delete",
+                                                   comment: "Delete a speech model from the picker (swipe action)"),
+                                      systemImage: "trash")
+                            }
+                        }
+                    }
+                }
+            } footer: {
+                Text(AppLocalized("Swipe left to delete a model. Deleted built-in models can be restored below; the availability test still lists the official defaults.",
+                                  comment: "Voice model list swipe-delete footer"))
+            }
+            if online {
+                Section {
+                    Button {
+                        Task { await refresh() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isLoading {
+                                ProgressView().controlSize(.small)
+                            }
+                            Label(AppLocalized("Refresh Model List",
+                                               comment: "Voice vendor online model list refresh button"),
+                                  systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .disabled(isLoading)
+                    if !fetched.isEmpty {
+                        Text(AppLocalized("\(fetched.count) speech models loaded from your account. Pick one above to use it for read-aloud.",
+                                          comment: "Voice vendor online model list loaded note"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
-            .disabled(isLoading)
-            if !fetched.isEmpty {
-                Text(AppLocalized("\(fetched.count) speech models loaded from your account. Pick one above to use it for read-aloud.",
-                                  comment: "Voice vendor online model list loaded note"))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            Section {
+                HStack(spacing: 8) {
+                    TextField(AppLocalized("Add an official model ID",
+                                           comment: "Voice vendor manual model id field placeholder"),
+                              text: $manualModel)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit { addManual() }
+                    Button(AppLocalized("Add", comment: "Voice vendor manual model id add button")) {
+                        addManual()
+                    }
+                    .disabled(manualModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            } header: {
+                Text(AppLocalized("Add by ID", comment: "Voice model manual add section header"))
+            }
+            if !settings.hiddenModels.isEmpty {
+                Section {
+                    Button {
+                        settings.hiddenModels = []
+                        settings.save(instanceId: instanceId)
+                    } label: {
+                        Label(AppLocalized("Restore Deleted Models (\(settings.hiddenModels.count))",
+                                           comment: "Voice model list: restore swipe-deleted built-in models"),
+                              systemImage: "arrow.uturn.backward")
+                    }
+                }
             }
         }
-        HStack(spacing: 8) {
-            TextField(AppLocalized("Add an official model ID",
-                                   comment: "Voice vendor manual model id field placeholder"),
-                      text: $manualModel)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .onSubmit { addManual() }
-            Button(AppLocalized("Add", comment: "Voice vendor manual model id add button")) {
-                addManual()
-            }
-            .disabled(manualModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
+        .navigationTitle(AppLocalized("Model", comment: "Voice vendor speech model picker label"))
+        .navigationBarTitleDisplayMode(.inline)
         .voiceCatalogErrorAlert($errorMessage)
     }
 
     private func addManual() {
         let id = manualModel.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !id.isEmpty else { return }
+        if !settings.manualModels.contains(id) {
+            settings.manualModels.append(id)
+        }
+        settings.hiddenModels.removeAll { $0 == id }
+        settings.save(instanceId: instanceId)
         model = id
         manualModel = ""
+        dismiss()
+    }
+
+    private func deleteModel(_ id: String) {
+        if settings.manualModels.contains(id) {
+            settings.manualModels.removeAll { $0 == id }
+        }
+        if fixed.contains(id) || fetched.contains(where: { $0.id == id }),
+           !settings.hiddenModels.contains(id) {
+            settings.hiddenModels.append(id)
+        }
+        settings.save(instanceId: instanceId)
+        if model == id {
+            // The selected model was deleted: fall back to the first
+            // remaining option instead of synthesising with a model the
+            // picker no longer shows.
+            model = options.first(where: { $0 != id }) ?? ""
+        }
     }
 
     @MainActor
@@ -1823,6 +2066,341 @@ private struct VoiceModelPickerRow: View {
     }
 }
 
+// MARK: - Model availability test [batch21-B]
+
+/// "Test Model Availability" entry for the voice service page: the
+/// official default models plus the user's manual ones, each tested by
+/// synthesizing a short sample (played back on success; the vendor's
+/// own failure reason on failure). Shown for every voice interface —
+/// for vendors whose voice is the model, the listed ids are the
+/// default / manual voice-models themselves.
+struct VoiceModelTestSection: View {
+    let instanceId: String
+    /// Nil for voice vendors without vendor sections (Zhipu, Groq):
+    /// their seeded official entries are the default list.
+    let vendor: VoiceServiceVendorKind?
+
+    var body: some View {
+        Section {
+            NavigationLink {
+                VoiceModelTestView(instanceId: instanceId, vendor: vendor)
+            } label: {
+                Label(AppLocalized("Test Model Availability",
+                                   comment: "Link to the speech model availability test"),
+                      systemImage: "checkmark.shield")
+            }
+        } footer: {
+            Text(AppLocalized("Synthesizes a short sample with each model to check whether your account can use it. A successful test plays the sample; a failure shows the vendor's reason.",
+                              comment: "Model availability test section footer"))
+        }
+    }
+}
+
+struct VoiceModelTestView: View {
+    let instanceId: String
+    let vendor: VoiceServiceVendorKind?
+
+    @ObservedObject private var store = ProviderConfigStore.shared
+    @State private var settings: VoiceVendorSettings?
+    @State private var manualModel = ""
+    @State private var testingId: String?
+    @State private var results: [String: VoiceModelTestOutcome] = [:]
+    @State private var audioPlayer: AVAudioPlayer?
+
+    private var instance: ProviderInstance? { store.instance(for: instanceId) }
+
+    /// Official defaults + manual models + the currently selected
+    /// settings model, de-duplicated. Swipe-deleted picker models stay
+    /// listed here: testing one is how the user decides to restore it.
+    private var models: [String] {
+        guard let settings else { return [] }
+        var defaults = vendor?.defaultModels ?? []
+        if vendor == nil {
+            // No vendor sections: the seeded official speech entries are
+            // the defaults (user-added voices are not models).
+            defaults = store.entries(for: instanceId)
+                .filter { $0.baseModel.isVoiceOutputCandidate && !$0.isCustom }
+                .map(\.baseModel.id)
+        }
+        // Voice-is-model vendors: the user's added voices are testable
+        // models too (FineVoice has no default list at all).
+        if let vendor, !vendor.hasSettingsModel {
+            defaults += VoiceUserVoices.entries(store: store, instanceId: instanceId)
+                .map(\.baseModel.id)
+                .filter { $0 != "finevoice" }
+        }
+        var seen = Set<String>()
+        var out: [String] = []
+        let current = vendor?.currentModel(in: settings) ?? ""
+        for id in defaults + settings.manualModels + [current]
+        where !id.isEmpty && seen.insert(id).inserted {
+            out.append(id)
+        }
+        return out
+    }
+
+    private func isManual(_ id: String) -> Bool {
+        guard let settings else { return false }
+        return settings.manualModels.contains(id)
+            && !(vendor?.defaultModels.contains(id) ?? false)
+    }
+
+    /// The voice the test synthesizes with, named in the footer so a
+    /// failure can be read correctly (a model can reject one voice and
+    /// accept another).
+    private var testVoiceId: String? {
+        if let userVoice = VoiceUserVoices.entries(store: store, instanceId: instanceId)
+            .first(where: { $0.baseModel.id != "finevoice" }) {
+            return userVoice.baseModel.id
+        }
+        return vendor?.fallbackTestVoice
+    }
+
+    var body: some View {
+        List {
+            if settings == nil {
+                ProgressView().controlSize(.small)
+            } else {
+                Section {
+                    if models.isEmpty {
+                        Text(AppLocalized("No default models for this service. Add a model ID below to test it, or add a voice from the library first.",
+                                          comment: "Model availability test empty state"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(models, id: \.self) { id in
+                        modelRow(id)
+                    }
+                } header: {
+                    Text(AppLocalized("Default & Manual Models",
+                                      comment: "Model availability test list header"))
+                } footer: {
+                    Text(footerText)
+                }
+                Section {
+                    HStack(spacing: 8) {
+                        TextField(AppLocalized("Add an official model ID",
+                                               comment: "Voice vendor manual model id field placeholder"),
+                                  text: $manualModel)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit { addManual() }
+                        Button(AppLocalized("Add", comment: "Voice vendor manual model id add button")) {
+                            addManual()
+                        }
+                        .disabled(testingId != nil || manualModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                } header: {
+                    Text(AppLocalized("Add by ID", comment: "Voice model manual add section header"))
+                } footer: {
+                    Text(AppLocalized("Manual models are saved on this provider and also appear in the model picker. Swipe left on one to delete it.",
+                                      comment: "Model availability test manual add footer"))
+                }
+            }
+        }
+        .navigationTitle(AppLocalized("Test Model Availability",
+                                      comment: "Link to the speech model availability test"))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if settings == nil {
+                settings = VoiceVendorSettings.load(instanceId: instanceId)
+            }
+        }
+        .onDisappear {
+            audioPlayer?.stop()
+        }
+    }
+
+    private var footerText: String {
+        if let vendor, !vendor.hasSettingsModel {
+            return AppLocalized("For \(vendor.displayName) the voice is the model, so each test synthesizes with that voice-model itself. Tap a model to test it.",
+                                comment: "Model availability test footer for voice-is-model vendors; the interpolated name is the vendor")
+        }
+        if let testVoiceId {
+            return AppLocalized("Tap a model to test it with the voice “\(testVoiceId)”. Testing does not change the model selected for read-aloud.",
+                                comment: "Model availability test footer naming the test voice")
+        }
+        return AppLocalized("Tap a model to test it. Testing does not change the model selected for read-aloud.",
+                            comment: "Model availability test footer")
+    }
+
+    private func modelRow(_ id: String) -> some View {
+        Button {
+            Task { await test(id) }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(id)
+                        .foregroundStyle(Color(UIColor.label))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if isManual(id) {
+                        Text(AppLocalized("Manual",
+                                          comment: "Voice model list: manually added model badge"))
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.orange)
+                    }
+                    if let vendor, let settings,
+                       vendor.currentModel(in: settings) == id {
+                        Text(AppLocalized("In Use",
+                                          comment: "Model availability test: model currently selected for read-aloud"))
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.green)
+                    }
+                    Spacer()
+                    if testingId == id {
+                        ProgressView().controlSize(.small)
+                    } else if let result = results[id] {
+                        Image(systemName: result.isSuccess
+                              ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                            .foregroundStyle(result.isSuccess ? .green : .red)
+                    } else {
+                        Image(systemName: "play.circle")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+                if let result = results[id] {
+                    Text(result.message)
+                        .font(.footnote)
+                        .foregroundStyle(result.isSuccess ? .secondary : .red)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(testingId != nil)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if isManual(id) {
+                Button(role: .destructive) {
+                    deleteManual(id)
+                } label: {
+                    Label(AppLocalized("Delete",
+                                       comment: "Delete a speech model from the picker (swipe action)"),
+                          systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    private func addManual() {
+        let id = manualModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, var settings else { return }
+        if !settings.manualModels.contains(id) {
+            settings.manualModels.append(id)
+        }
+        settings.hiddenModels.removeAll { $0 == id }
+        settings.save(instanceId: instanceId)
+        self.settings = settings
+        manualModel = ""
+    }
+
+    private func deleteManual(_ id: String) {
+        guard var settings else { return }
+        settings.manualModels.removeAll { $0 == id }
+        settings.save(instanceId: instanceId)
+        self.settings = settings
+        results[id] = nil
+    }
+
+    /// One availability test: synthesize a short sample through the
+    /// vendor's normal path and play it. For settings-model vendors the
+    /// tested model is written to the settings for the duration of the
+    /// request (that is where synthesis reads it) and the previous
+    /// selection is restored afterwards, success or failure.
+    @MainActor
+    private func test(_ modelId: String) async {
+        guard testingId == nil, let instance, var settings else { return }
+        guard let provider = VoiceProviderFactory.make(for: instance),
+              provider.supportsVoiceOutput else {
+            results[modelId] = .failure(AppLocalized(
+                "This service does not support speech synthesis.",
+                comment: "Model availability test: no speech output"))
+            return
+        }
+        // What the entry id of the test request is: the test voice for
+        // settings-model vendors, the model itself where voice = model.
+        let entryId: String
+        if let vendor, vendor.hasSettingsModel {
+            if let voice = testVoiceId {
+                entryId = voice
+            } else if vendor == .fishAudio {
+                // No added voice yet: a Fish model entry speaks the
+                // model's own default voice through the compat layer.
+                entryId = modelId.hasPrefix("fish-audio/")
+                    ? modelId : "fish-audio/\(modelId)"
+            } else {
+                results[modelId] = .failure(AppLocalized(
+                    "Add a voice from the library first, then test the model with it.",
+                    comment: "Model availability test: no voice to test with"))
+                return
+            }
+        } else {
+            entryId = modelId
+        }
+
+        testingId = modelId
+        defer { testingId = nil }
+        let original = settings
+        if let vendor, vendor.hasSettingsModel {
+            vendor.setCurrentModel(modelId, in: &settings)
+            settings.save(instanceId: instanceId)
+            self.settings = settings
+        }
+        do {
+            let request = VoiceOutputRequest(
+                input: AppLocalized("Hi! This is Minis testing text to speech.",
+                                    comment: "Model availability test sample text"),
+                model: entryId, voice: entryId, speed: nil, responseFormat: .mp3)
+            let data = try await provider.synthesize(request)
+            guard !data.isEmpty else {
+                throw VoiceCatalogError.invalidResponse(
+                    vendor: vendor?.displayName ?? instance.label,
+                    detail: AppLocalized("no audio was returned",
+                                         comment: "Model availability test: empty audio"))
+            }
+            play(data)
+            results[modelId] = .success(AppLocalized(
+                "Available — sample played (\(data.count) bytes).",
+                comment: "Model availability test success message"))
+        } catch {
+            results[modelId] = .failure(voiceCatalogErrorMessage(error))
+        }
+        if let vendor, vendor.hasSettingsModel {
+            original.save(instanceId: instanceId)
+            self.settings = original
+        }
+    }
+
+    private func play(_ data: Data) {
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio,
+                                                         options: [.duckOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
+        guard let player = try? AVAudioPlayer(data: data) else { return }
+        player.prepareToPlay()
+        player.play()
+        audioPlayer = player  // retain — must outlive playback
+    }
+}
+
+private enum VoiceModelTestOutcome {
+    case success(String)
+    case failure(String)
+
+    var isSuccess: Bool {
+        if case .success = self { return true }
+        return false
+    }
+    var message: String {
+        switch self {
+        case .success(let text), .failure(let text): return text
+        }
+    }
+}
+
+
 // MARK: - Official voice library
 
 struct VoiceCatalogListView: View {
@@ -1834,6 +2412,12 @@ struct VoiceCatalogListView: View {
     @State private var items: [VoiceCatalogItem] = []
     @State private var searchText = ""
     @State private var selfOnly = false
+    /// [batch21-B] Fish defaults to the app language's voices (official
+    /// `language` filter); turning it off browses every language.
+    @State private var fishAppLanguageFirst = true
+    /// Last library load failure, shown in-page with a retry (the
+    /// vendor's own reason, not a bare alert). [batch21-B]
+    @State private var loadError: String?
     @State private var languageCode = ""
     @State private var nextPage = 1
     @State private var canLoadMore = false
@@ -1885,10 +2469,10 @@ struct VoiceCatalogListView: View {
                     prompt: AppLocalized("Search voices",
                                          comment: "Voice catalog search field placeholder"))
         .onSubmit(of: .search) {
-            if vendor == .fishAudio { Task { await load(reset: true) } }
+            if !vendor.searchesLocally { Task { await load(reset: true) } }
         }
         .onChange(of: searchText) { _ in
-            guard vendor == .fishAudio, hasKey, hasLoaded else { return }
+            guard !vendor.searchesLocally, hasKey, hasLoaded else { return }
             searchTask?.cancel()
             searchTask = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 500_000_000)
@@ -1938,6 +2522,15 @@ struct VoiceCatalogListView: View {
                     .onChange(of: selfOnly) { _ in
                         Task { await load(reset: true) }
                     }
+                Toggle(AppLocalized("App Language First (\(voiceAppLanguageCode()))",
+                                    comment: "Fish Audio catalog filter: show voices in the app language first; the interpolated value is the language code"),
+                       isOn: $fishAppLanguageFirst)
+                    .onChange(of: fishAppLanguageFirst) { _ in
+                        Task { await load(reset: true) }
+                    }
+            } footer: {
+                Text(AppLocalized("On by default: voices in the app's language are listed first. Turn it off to browse every language.",
+                                  comment: "Fish Audio app-language filter footer"))
             }
         } else if vendor == .fineVoice {
             Section {
@@ -1954,7 +2547,7 @@ struct VoiceCatalogListView: View {
                                       comment: "FineVoice catalog language filter label"))
                 }
             } footer: {
-                Text(AppLocalized("For example en or zh. Leave empty for every language, then press Return to reload.",
+                Text(AppLocalized("Locale code, for example zh-CN or en-US (zh and en also work). Leave empty for every language, then press Return to reload.",
                                   comment: "FineVoice catalog language filter footer"))
             }
         }
@@ -1978,7 +2571,28 @@ struct VoiceCatalogListView: View {
         Section {
             if vendor.libraryNeedsKey && !hasKey {
                 VoiceVendorNoKeyRows(instanceId: instanceId)
-            } else if isLoading && items.isEmpty {
+            }
+            if let loadError {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(AppLocalized("Could not load the voice library",
+                                       comment: "Voice catalog load failure title"),
+                          systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                    Text(loadError)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    Button {
+                        Task { await load(reset: true) }
+                    } label: {
+                        Label(AppLocalized("Retry", comment: "Voice catalog load retry button"),
+                              systemImage: "arrow.clockwise")
+                    }
+                    .disabled(isLoading)
+                }
+                .padding(.vertical, 2)
+            }
+            if isLoading && items.isEmpty {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text(AppLocalized("Loading voices…",
@@ -2090,6 +2704,7 @@ struct VoiceCatalogListView: View {
             return
         }
         isLoading = true
+        if reset { loadError = nil }
         defer { isLoading = false }
         let page = reset ? 1 : nextPage
         do {
@@ -2107,26 +2722,46 @@ struct VoiceCatalogListView: View {
             // whole library in one reply.
             canLoadMore = (vendor == .fishAudio || vendor == .fineVoice) && !batch.isEmpty
             hasLoaded = true
+            loadError = nil
         } catch {
-            errorMessage = voiceCatalogErrorMessage(error)
+            // In-page, with the vendor's reason and a retry — a failed
+            // library connection must say why. [batch21-B]
+            loadError = voiceCatalogErrorMessage(error)
+            hasLoaded = true
         }
     }
 
     private func fetchPage(credentials: VoiceVendorCredentials, page: Int) async throws -> [VoiceCatalogItem] {
         switch vendor {
         case .fishAudio:
-            return try await VoiceVendorCatalog.fishVoices(
+            let appLanguage = voiceAppLanguageCode()
+            let batch = try await VoiceVendorCatalog.fishVoices(
                 key: credentials.key, baseURL: credentials.baseURL,
                 page: page,
                 query: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
                 selfOnly: selfOnly,
+                // App-language voices first by default; "My Voices Only"
+                // is never language-filtered, or the user's own clones in
+                // another language would vanish. [batch21-B]
+                language: (fishAppLanguageFirst && !selfOnly) ? appLanguage : nil,
                 providerId: credentials.providerId)
+            guard fishAppLanguageFirst else { return batch }
+            // Stable partition: multilingual voices the filter returned
+            // for another of their languages still sort behind the ones
+            // whose first language is the app's.
+            return batch.enumerated().sorted { a, b in
+                let rankA = Self.languageRank(a.element.language, appLanguage: appLanguage)
+                let rankB = Self.languageRank(b.element.language, appLanguage: appLanguage)
+                return rankA != rankB ? rankA < rankB : a.offset < b.offset
+            }.map(\.element)
         case .fineVoice:
             let language = languageCode.trimmingCharacters(in: .whitespacesAndNewlines)
+            let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             return try await VoiceVendorCatalog.fineVoices(
                 key: credentials.key, baseURL: credentials.baseURL,
                 page: page,
                 language: language.isEmpty ? nil : language,
+                keyword: keyword.isEmpty ? nil : keyword,
                 providerId: credentials.providerId)
         case .elevenLabs:
             return try await VoiceVendorCatalog.elevenVoices(
@@ -2147,6 +2782,20 @@ struct VoiceCatalogListView: View {
         case .openAI, .mimo, .alibaba, .doubao, .xunfei:
             return vendor.staticVoices ?? []
         }
+    }
+
+    /// 0 = the voice's first language is the app's, 1 = it also speaks
+    /// the app's language, 2 = it does not list it.
+    private static func languageRank(_ languages: String, appLanguage: String) -> Int {
+        let codes = languages.split(separator: ",").map {
+            $0.trimmingCharacters(in: .whitespaces).lowercased()
+        }
+        if codes.first == appLanguage
+            || (codes.first?.hasPrefix(appLanguage + "-") ?? false) { return 0 }
+        if codes.contains(where: { $0 == appLanguage || $0.hasPrefix(appLanguage + "-") }) {
+            return 1
+        }
+        return 2
     }
 
     // MARK: Preview / use

@@ -32,6 +32,11 @@ struct ShadowVoiceProviderDetailView: View {
         instance.flatMap { VoiceServiceVendorKind(instance: $0) }
     }
 
+    /// [batch21-B] Only the voices the user added (see VoiceUserVoices).
+    private var userVoices: [ModelEntry] {
+        VoiceUserVoices.entries(store: store, instanceId: instanceId)
+    }
+
     @ViewBuilder
     private var vendorSections: some View {
         if let vendor = voiceServiceVendor {
@@ -101,35 +106,48 @@ struct ShadowVoiceProviderDetailView: View {
                 }
             }
 
-            if let tts = shadow?.outputModels, !tts.isEmpty, !offersCustomVoice {
-                Section(AppLocalized("Text to Speech", comment: "TTS section")) {
-                    ForEach(tts) { entry in
-                        modelRow(entry, systemImage: "speaker.wave.2.fill", color: .green)
-                    }
+            // [batch21-B] Text to Speech shows ONLY the voices the user
+            // added (from the official library, imported, cloned or
+            // typed in) with preview — never the seeded official model /
+            // voice entries. Official models live in the speech
+            // parameters picker and the availability test below. Swipe
+            // left deletes an added voice. Shown even with none added
+            // yet, so the way in (library / Add Custom Voice) is visible.
+            Section {
+                if userVoices.isEmpty {
+                    Text(AppLocalized("No voices added yet. Pick one from the official voice library above, or add a voice ID by hand.",
+                                      comment: "TTS section empty state: no user-added voices"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-            }
-
-            // [FEAT-261105-05] Shown even with no TTS entry yet, so a vendor
-            // whose voices are all custom still has a way in.
-            if offersCustomVoice {
-                Section {
-                    ForEach(shadow?.outputModels ?? []) { entry in
-                        modelRow(entry, systemImage: "speaker.wave.2.fill", color: .green)
-                    }
+                ForEach(userVoices) { entry in
+                    userVoiceRow(entry)
+                }
+                if offersCustomVoice {
                     Button {
                         showAddCustomVoice = true
                     } label: {
                         Label(AppLocalized("Add Custom Voice", comment: "Title of the form that adds a custom voice id"),
                               systemImage: "plus.circle")
                     }
-                } header: {
-                    Text(AppLocalized("Text to Speech", comment: "TTS section"))
-                } footer: {
-                    if let hint = CustomVoiceEntryPolicy.hint(for: customVoiceVendor) {
+                }
+            } header: {
+                Text(AppLocalized("Text to Speech", comment: "TTS section"))
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(AppLocalized("Only voices you added are listed. Tap one to preview it; swipe left to delete it.",
+                                      comment: "TTS section footer: user voices only, preview and swipe-delete"))
+                    if offersCustomVoice,
+                       let hint = CustomVoiceEntryPolicy.hint(for: customVoiceVendor) {
                         Text(hint)
                     }
                 }
             }
+
+            // [batch21-B] Separate model-availability test for every
+            // voice interface (default + manual models), instead of
+            // listing official models in the TTS area above.
+            VoiceModelTestSection(instanceId: instanceId, vendor: voiceServiceVendor)
 
             // [batch17-B] The full provider editor (label, key, endpoint,
             // delete). A voice-only instance no longer appears in the AI
@@ -179,6 +197,45 @@ struct ShadowVoiceProviderDetailView: View {
             .foregroundStyle(.white)
             .frame(width: 21, height: 21)
             .background(color, in: Circle())
+    }
+
+    /// One user-added voice: tap previews it (Quick Test synthesis),
+    /// swipe left deletes it from the added voices. [batch21-B]
+    private func userVoiceRow(_ entry: ModelEntry) -> some View {
+        Button {
+            quickTestEntry = entry
+        } label: {
+            HStack(spacing: 10) {
+                styledIcon("speaker.wave.2.fill", color: .green)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.model.displayName)
+                        .foregroundStyle(Color(UIColor.label))
+                        .lineLimit(1)
+                    if entry.model.displayName != entry.baseModel.id {
+                        Text(entry.baseModel.id)
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                Spacer()
+                Label(AppLocalized("Preview", comment: "User voice row preview button"),
+                      systemImage: "play.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.accentColor)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                VoiceUserVoices.delete(store: store, entry: entry)
+            } label: {
+                Label(AppLocalized("Delete", comment: "Delete an added voice (swipe action)"),
+                      systemImage: "trash")
+            }
+        }
     }
 
     private func modelRow(_ entry: ModelEntry, systemImage: String, color: Color) -> some View {

@@ -93,7 +93,8 @@ struct ProviderInstanceDetailView: View {
         }
         .sheet(isPresented: $showAddCustomModel) {
             if let instance = instance {
-                AddCustomModelSheet(instanceId: instance.id)
+                AddCustomModelSheet(instanceId: instance.id,
+                                    voiceMode: isVoiceOnlyInstance(instance))
             }
         }
         .sheet(item: $editingModelEntry) { entry in
@@ -233,6 +234,14 @@ struct ProviderInstanceDetailView: View {
         }
     }
 
+    /// [batch21-B] A voice-only template vendor (Fish, FineVoice,
+    /// ElevenLabs, Azure TTS, Deepgram, iFlytek…): its service settings
+    /// drop the original AI/chat options it cannot use. Mixed vendors
+    /// (MiMo, OpenAI…) keep them — the same instance serves chat there.
+    private func isVoiceOnlyInstance(_ instance: ProviderInstance) -> Bool {
+        ProviderVendorIdentity.isVoiceOnly(baseURL: instance.effectiveCustomBaseURL)
+    }
+
     @ViewBuilder
     private func instanceContent(_ instance: ProviderInstance) -> some View {
         SettingsList {
@@ -305,7 +314,7 @@ struct ProviderInstanceDetailView: View {
             // should expose these settings.
 
             // MARK: Custom User-Agent (custom-base OpenAI/Anthropic-compat only)
-            if instance.supportsCustomUserAgent {
+            if instance.supportsCustomUserAgent && !isVoiceOnlyInstance(instance) {
                 customUserAgentSection(instance)
             }
 
@@ -314,13 +323,15 @@ struct ProviderInstanceDetailView: View {
             // provider type: their streams keep the 120 s default.
             // [FIX-261029-08] The Responses API format reads it too.
             if (instance.providerType == .openAI || instance.providerType == .openAIResponses)
-                && !(instance.credentialType == .oauth && instance.effectiveCustomBaseURL == nil) {
+                && !(instance.credentialType == .oauth && instance.effectiveCustomBaseURL == nil)
+                && !isVoiceOnlyInstance(instance) {
                 responseIdleTimeoutSection(instance)
             }
 
             // MARK: API Format (OpenAI only)
             if (instance.providerType == .openAI || instance.providerType == .openAIResponses)
-                && instance.credentialType == .apiKey {
+                && instance.credentialType == .apiKey
+                && !isVoiceOnlyInstance(instance) {
                 Section {
                     Picker("API Format", selection: Binding(
                         get: { instance.providerType == .openAIResponses },
@@ -358,14 +369,14 @@ struct ProviderInstanceDetailView: View {
             }
 
             // MARK: Azure OpenAI [T-ios-azure-openai]
-            if instance.supportsAzureMode {
+            if instance.supportsAzureMode && !isVoiceOnlyInstance(instance) {
                 azureModeSection(instance)
             }
 
             // MARK: Image Generation Endpoint (OpenAI-compatible providers)
             // Lets the user override the auto-probe choice between
             // /v1/images/generations and /v1/chat/completions for image output.
-            if instance.supportsImageEndpointSetting {
+            if instance.supportsImageEndpointSetting && !isVoiceOnlyInstance(instance) {
                 imageEndpointSection(instance)
             }
 
@@ -410,11 +421,13 @@ struct ProviderInstanceDetailView: View {
             // Placed directly above Models because a rule's scope is written against
             // model ids — having the model list in view while authoring a pattern is
             // what makes the pattern easy to get right.
-            ThinkingRulesSection(
-                instanceId: instance.id,
-                sampleModelId: store.entries(for: instance.id).first?.baseModel.id,
-                editorRequest: $thinkingEditorRequest
-            )
+            if !isVoiceOnlyInstance(instance) {
+                ThinkingRulesSection(
+                    instanceId: instance.id,
+                    sampleModelId: store.entries(for: instance.id).first?.baseModel.id,
+                    editorRequest: $thinkingEditorRequest
+                )
+            }
 
             // MARK: Models
             Section {
@@ -423,11 +436,11 @@ struct ProviderInstanceDetailView: View {
                 HStack {
                     Text("Models")
                     Spacer()
-                    // [T-mimo-shadow-voice] Refresh always available now — the
-                    // fetch never wipes voice seed entries (replaceEntries
-                    // preserves them), so even a vendor whose /v1/models omits its
-                    // voice models can safely refresh to pull its text models.
-                    do {
+                    // [T-mimo-shadow-voice] Refresh pulls text models and
+                    // never wipes voice seed entries. [batch21-B] Hidden
+                    // for voice-only vendors: they have no text model list
+                    // to refresh.
+                    if !isVoiceOnlyInstance(instance) {
                         Button {
                             refreshModels(instance)
                         } label: {
@@ -480,10 +493,19 @@ struct ProviderInstanceDetailView: View {
                 }
             }
 
-            // MARK: Custom Model
+            // MARK: Custom Model / Voice
             Section {
-                Button("Add Custom Model") {
-                    showAddCustomModel = true
+                if isVoiceOnlyInstance(instance) {
+                    Button {
+                        showAddCustomModel = true
+                    } label: {
+                        Label(AppLocalized("Add Custom Voice", comment: "Title of the form that adds a custom voice id"),
+                              systemImage: "plus.circle")
+                    }
+                } else {
+                    Button("Add Custom Model") {
+                        showAddCustomModel = true
+                    }
                 }
             }
 
@@ -716,7 +738,7 @@ struct ProviderInstanceDetailView: View {
                         // [issue #441] ProviderSecretField, as before: secure
                         // only while focused with the eye closed, with the
                         // `.oneTimeCode` AutoFill opt-out declared inside.
-                        ProviderSecretField(placeholder: keyPlaceholder(instance.providerType),
+                        ProviderSecretField(placeholder: keyPlaceholder(instance),
                                 text: $keyInputText,
                                 revealed: showKeyRevealed)
                         Button {
@@ -1155,7 +1177,10 @@ struct ProviderInstanceDetailView: View {
                 Button {
                     showAddCustomModel = true
                 } label: {
-                    Label("Add Custom Model", systemImage: "plus.circle")
+                    Label(isVoiceOnlyInstance(instance)
+                          ? AppLocalized("Add Custom Voice", comment: "Title of the form that adds a custom voice id")
+                          : "Add Custom Model",
+                          systemImage: "plus.circle")
                         .font(.subheadline)
                 }
             }
@@ -1514,8 +1539,13 @@ struct ProviderInstanceDetailView: View {
 
     // MARK: - Helpers
 
-    private func keyPlaceholder(_ type: ProviderType) -> String {
-        switch type {
+    private func keyPlaceholder(_ instance: ProviderInstance) -> String {
+        // [batch21-B] FineVoice tokens are JWTs (eyJ…), not sk- keys.
+        if instance.customVoiceVendor == .fineVoice
+            || (instance.effectiveCustomBaseURL ?? "").lowercased().contains("finevoice") {
+            return "eyJ..."
+        }
+        switch instance.providerType {
         case .anthropic: return "sk-ant-..."
         case .gemini: return "Gemini API Key..."
         case .openAI: return "sk-..."

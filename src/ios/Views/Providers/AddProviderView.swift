@@ -1499,6 +1499,11 @@ struct AddProviderView: View {
     }
 
     private var keyPlaceholder: String {
+        // [batch21-B] FineVoice tokens are JWTs (eyJ…), not sk- keys.
+        if activeTemplate?.id == "finevoice"
+            || customBaseURLInput.lowercased().contains("finevoice") {
+            return "eyJ..."
+        }
         guard let type = selectedType else { return "API Key" }
         switch type {
         case .anthropic: return "sk-ant-..."
