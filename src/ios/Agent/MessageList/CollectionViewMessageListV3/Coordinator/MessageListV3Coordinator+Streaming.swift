@@ -48,6 +48,31 @@ extension CollectionViewMessageListV3.Coordinator {
                         self.lastMessageBlockCountSub?.cancel()
                         self.lastMessageBlockCountSub = nil
                         self.flushStreamingLayout()
+                        // [iOS15-port batch 13] Settle re-measure of the visible
+                        // rows, iOS 15 only, and only while nothing is scrolling:
+                        // a streaming cell is exempt from the height memo and its
+                        // correction path is guarded by `deferSelfSizing` plus the
+                        // fingerprint dedupe — both of which can REFUSE the
+                        // correction while the reply is running, leaving
+                        // `SelfSizingCell.lastComputedHeight` (an unbounded
+                        // same-width cache) frozen at a mid-stream height. Nothing
+                        // re-asks afterwards, so the finished reply keeps a
+                        // clipped / overlapped row until the session is re-entered
+                        // — and re-entering a session that is STILL running
+                        // rebuilds nothing, which is exactly the reported
+                        // "进行中会话排版错误，重进也不恢复". This is the one
+                        // moment the content is final: drop the visible rows'
+                        // cached heights so they self-size from the finished
+                        // layout. Skipped mid-gesture because `invalidateLayout()`
+                        // there is what pushes the streaming cell into other
+                        // cells during deceleration (879ce867); the next layout
+                        // pass after the scroll ends picks it up.
+                        if MinisCompat.isLegacyRuntime {
+                            let cv = self.viewController?.collectionView
+                            if let cv, !cv.isTracking, !cv.isDecelerating {
+                                self.viewController?.prewarmVisibleCellsAfterWidthChange()
+                            }
+                        }
                         // [T-ios-tooluibatch-stuck-pending-snapshot] Terminal
                         // rescue for a snapshot deferred during a streaming-UI
                         // suspend window. While `streamingUIUpdatesSuspended` was

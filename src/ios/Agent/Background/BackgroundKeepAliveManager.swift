@@ -330,6 +330,11 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     /// longer than — `silentAudioStopDebounce` (1.5s), which covers a transient
     /// foreground blip while sessions are STILL active. The two never overlap.
     private static let idleGracePeriod: TimeInterval = 60.0
+    /// [iOS15-port batch 13] How long an audio interruption may stay open with
+    /// no `.ended` before the watchdog treats the session as lost and restarts
+    /// the keep-alive engine. Long enough that a call or a track change never
+    /// reaches it (those report `.ended`, or keep `isOtherAudioPlaying` true).
+    private static let staleInterruptionGrace: TimeInterval = 20.0
 
     // MARK: - [BKA] Diagnostic snapshot state (read by CrashReporter)
 
@@ -342,6 +347,10 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
     /// Audio-interruption state: "none" / "began" / "ended", with timestamp.
     private(set) var lastAudioInterruption: String = "none"
     private(set) var lastAudioInterruptionAt: Date?
+    /// [iOS15-port batch 13] The `began` whose staleness the watchdog already
+    /// acted on, so one stale interruption is recovered exactly once instead of
+    /// restarting the engine every 5 s tick.
+    private var staleInterruptionHandledAt: Date?
 
     /// True if the keep-alive engine is genuinely running right now.
     var silentAudioIsPlaying: Bool { audioEngine?.isRunning ?? false }
@@ -863,6 +872,41 @@ final class BackgroundKeepAliveManager: NSObject, ObservableObject, CLLocationMa
         let sessionCount = SessionActivityTracker.shared.busySessions.count
         let wantsKeepAlive = isActive && backgroundSpeakEnabled
             && appIsInBackground && silentAudioSuspendCount == 0 && sessionCount > 0
+
+        // [iOS15-port batch 13] An interruption that began and NEVER ended.
+        // iOS does not guarantee the matching `.ended`, and when it does not
+        // arrive the engine can keep reporting `isRunning == true` while the
+        // session has been gone for good — so `SilentAudioWatchdog.decide`
+        // answers `.none` ("marked active, engine running: nothing to do") and
+        // the keep-alive leg is silently dead for the rest of the process.
+        // Device log 2027-01-01 06:35 (crash-063557): `Audio interruption:
+        // began(05:35:23)`, and an hour later the kill snapshot still read
+        // `Keep-alive: audio=playing … last audio interruption began 3633 s
+        // ago` — the app was then Jetsam-killed at a 370 MB footprint with no
+        // background mode holding it.
+        //
+        // `isOtherAudioPlaying` is the guard that makes this safe: a call or
+        // foreign playback that is STILL running keeps it true and we leave it
+        // alone. Only when nothing else is playing and the interruption has
+        // been open past the grace is the session treated as lost. One attempt
+        // per interruption (`staleInterruptionHandledAt`), so a foreign app
+        // that never reports `.ended` cannot turn this into a 5 s restart loop.
+        if wantsKeepAlive, silentAudioActive,
+           lastAudioInterruption == "began",
+           let beganAt = lastAudioInterruptionAt,
+           staleInterruptionHandledAt != beganAt,
+           Date().timeIntervalSince(beganAt) > Self.staleInterruptionGrace,
+           !AVAudioSession.sharedInstance().isOtherAudioPlaying {
+            staleInterruptionHandledAt = beganAt
+            logger.warning("[BKA][\(source)] interruption open \(Int(Date().timeIntervalSince(beganAt)))s with no .ended and nothing else playing — session lost, restarting keep-alive")
+            recordBKAEvent("StaleInterruption restart (\(source))")
+            releaseSilentEngine()
+            silentAudioActive = false
+            cancelPendingSilentAudioStop(reason: "\(source) stale interruption")
+            startSilentAudio(reason: "\(source)StaleInterruption")
+            return true
+        }
+
         switch SilentAudioWatchdog.decide(wantsKeepAlive: wantsKeepAlive, markedActive: silentAudioActive,
                                           engineRunning: audioEngine?.isRunning ?? false) {
         case .none:

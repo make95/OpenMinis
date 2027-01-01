@@ -49,6 +49,22 @@ final class NativeMediaImageCache {
     private let sizesLock = NSLock()
     private init() {
         cache.countLimit = 50
+        // [iOS15-port batch 13] A count limit alone does not bound BYTES: the
+        // transcript path decodes at up to 2048 px on the long edge
+        // (`displayTargetPixels`), i.e. ~16 MB of bitmap each at 4 bytes/px,
+        // so 50 entries are ~800 MB — and NSCache only evicts on its own
+        // schedule, never on a memory warning. Every background kill in the
+        // 2026-12-31/2027-01-01 device set was a Jetsam termination at a
+        // 156–370 MB footprint with 2.7–2.9 GB of system memory still free,
+        // i.e. the app was killed for ITS OWN footprint, not for scarcity.
+        // Bound the total cost too (images are re-decoded from disk on a miss,
+        // so dropping them costs a reload, never correctness), and purge on a
+        // memory warning like every other cache here does.
+        cache.totalCostLimit = 128 * 1024 * 1024
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
+                                               object: nil, queue: .main) { [weak cache] _ in
+            cache?.removeAllObjects()
+        }
         // Hydrate from UserDefaults. Stored as ["src": "wxh"] (string-encoded
         // so the dictionary serialises cleanly through plist encoding).
         var loaded: [String: CGSize] = [:]

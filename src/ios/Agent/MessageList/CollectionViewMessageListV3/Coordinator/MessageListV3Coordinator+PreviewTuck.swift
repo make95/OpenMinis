@@ -105,6 +105,12 @@ struct PreviewTuckState {
     /// once a slow tool is done) tucks at once.
     var untuckedAt: CFTimeInterval = 0
     var lookScheduled = false
+    /// [iOS15-port batch 13] Consecutive `.unmeasured` looks while a tuck is
+    /// applied and no reply is running. Bounded so a tail that can never be
+    /// validated gives the space back instead of keeping the rows under the
+    /// thumbnail for the rest of the session.
+    var unmeasuredRetries = 0
+    static let maxUnmeasuredRetries = 3
     /// [FIX-261026-08] Tool capsules are kept short of the thumbnail.
     let capsuleCap = ToolCapsuleCap()
 
@@ -266,7 +272,22 @@ final class ToolCapsuleCap: ObservableObject {
     static let minWidth: CGFloat = 96
 
     func set(_ edge: Edge?) {
-        if self.edge != edge { self.edge = edge }
+        // [iOS15-port batch 13] `edge` is the only input of the width cap, and
+        // on iOS 15 it arrives through the GeometryReader+PreferenceKey shim of
+        // `minisOnGeometryChange`, which reports a value for a ZERO-size frame
+        // before the first real layout. A cap derived from such an edge
+        // (`room` negative → clamped to `minWidth`) would squeeze the capsule
+        // to 96 pt and cut its title, while the list's own room is nil at that
+        // moment so it cannot tuck to compensate. Ignore every edge that is
+        // not backed by a real width: the modifier then leaves the capsule
+        // uncapped (upstream behaviour) until the dock has been measured.
+        let usable: Edge?
+        if let edge, edge.x.isFinite, edge.x >= 1 {
+            usable = edge
+        } else {
+            usable = nil
+        }
+        if self.edge != usable { self.edge = usable }
     }
 }
 
@@ -315,6 +336,16 @@ private struct ToolCapsuleWidthCapModifier: ViewModifier {
                 if #available(iOS 16.0, *) {
                     CappedWidthLayout(maxWidth: maxWidth) { content }
                 } else {
+                    // [iOS15-port batch 13] `Layout` is iOS 16+, so on iOS 15 the
+                    // capsule keeps its natural width and can run under the
+                    // thumbnail. Deliberately NOT papered over with a
+                    // `frame(maxWidth:)` + Spacer fallback: that stretches the
+                    // measured frame to the cap, and for a LEADING thumbnail the
+                    // cap is derived from the same frame's `maxX` — a measurement
+                    // that feeds back into itself. The occlusion this leaves is
+                    // handled where it belongs, in the list's tuck (see
+                    // `evaluatePreviewTuck`), which gives the rows their space
+                    // back instead of squeezing the capsule.
                     content
                 }
             }
@@ -397,12 +428,42 @@ extension CollectionViewMessageListV3.Coordinator {
                     if streaming && previewTuck.applied < 0.5 {
                         scheduleLook(after: PreviewTuckState.unmeasuredRecheck)
                     }
+                    // [iOS15-port batch 13] A tuck that was given while a reply
+                    // streamed must not survive into a finished session whose
+                    // tail can no longer be validated: the `return` above keeps
+                    // `applied` as it is, and once the screen settles no further
+                    // layout pass re-evaluates it, so the rows keep running under
+                    // the thumbnail — the reported "已完结会话，工具预览窗口少量
+                    // 遮挡正文文字". Look a few more times (the tail is often
+                    // only unmeasured for a frame while its row is being built),
+                    // then give the space back: an inset that cannot be validated
+                    // is worse than no inset. Counted and taken back only while
+                    // the list is still — a shrink mid-drag clamps the offset
+                    // (the same reason the growth below waits for the scroll to
+                    // end), and the next layout pass after the settle re-evaluates.
+                    if !streaming, previewTuck.applied > 0.5 {
+                        guard !cv.isTracking, !cv.isDecelerating else {
+                            pollWhileStreaming(streaming)
+                            return
+                        }
+                        previewTuck.unmeasuredRetries += 1
+                        if previewTuck.unmeasuredRetries <= PreviewTuckState.maxUnmeasuredRetries {
+                            scheduleLook(after: PreviewTuckState.unmeasuredRecheck)
+                        } else {
+                            previewTuck.unmeasuredRetries = 0
+                            setPreviewTuck(0, reason: "tail unmeasured, stale tuck")
+                        }
+                        pollWhileStreaming(streaming)
+                        return
+                    }
                     pollWhileStreaming(streaming)
                     return
                 case .none(let what):
+                    previewTuck.unmeasuredRetries = 0
                     target = 0
                     reason = "tail not a line (\(what))"
                 case .line(let item, let line, let grows):
+                    previewTuck.unmeasuredRetries = 0
                     if let held = previewTuck.heldOutItem, held != item { previewTuck.heldOutItem = nil }
                     let tucked = previewTuck.applied > 0.5
                     let room = dock.room(forLine: line)

@@ -66,6 +66,27 @@ extension SelectableMarkdownTextView {
         if abs(bounds.width - lastIntrinsicLayoutWidth) > 0.5 {
             lastIntrinsicLayoutWidth = bounds.width
             invalidateIntrinsicContentSize()
+            // [iOS15-port batch 13] `invalidateIntrinsicContentSize()` only
+            // re-measures the TEXT VIEW. The CELL's height is frozen in
+            // SelfSizingCell.lastComputedHeight — an unbounded same-width
+            // cache — and nothing else drops it: the width changed AFTER the
+            // cell had already committed a height (a recycled cell first laid
+            // out at a stale width, then at the real one; a hosting controller
+            // whose child is attached late). The row therefore keeps the height
+            // measured at the OLD width, so the text is clipped or drawn over
+            // the next row until the cell is recycled or the session is
+            // re-entered — the reported 排版遮挡, and exactly why a finished
+            // session recovers after several re-entries while a streaming one
+            // never does (its correction path is guarded by deferSelfSizing and
+            // the fingerprint dedupe, both of which can refuse).
+            // `invalidateCellSizeIfNeeded()` is the existing correction path
+            // (re-measure + drop the cell cache + invalidate the layout, with
+            // its own re-entry and defer guards), so hand it the width change
+            // too — deferred one turn so this never re-enters the layout pass
+            // it is running inside.
+            DispatchQueue.main.async { [weak self] in
+                self?.invalidateCellSizeIfNeeded()
+            }
         }
         // TEMP(2026-05-13) — layoutSubviews slow-path probe. Most layout
         // work is fast; emit a direct-write line when a single

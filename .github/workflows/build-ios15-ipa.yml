@@ -231,6 +231,17 @@ jobs:
                   print(f"### {title}")
                   print(body.strip())
                   sys.exit(0)
+          # 3) 回退：最靠前的占位条目。更新日志与代码在同一个提交里，
+          #    条目写不下「本次提交自己的 sha」（提交前不可知），所以
+          #    sha 匹配只在日志单独成提交时才可能命中。每个批次只在
+          #    最上面新增一条，按文档顺序取第一条占位条目即本次批次。
+          for b in blocks:
+              if "待分配构建号" in b.split("\n", 1)[0]:
+                  title = b.split("\n", 1)[0].lstrip("# ").strip()
+                  body = b.split("\n", 1)[1] if "\n" in b else ""
+                  print(f"### {title}")
+                  print(body.strip())
+                  sys.exit(0)
           PYEOF
           if [ ! -s "$NOTES_FILE" ]; then
             cat > "$NOTES_FILE" <<EOF
