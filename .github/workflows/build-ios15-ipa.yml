@@ -202,63 +202,125 @@ jobs:
           # 从 IOS15_CHANGELOG.md 提取本次构建的更新日志作为发布说明。
           # 匹配规则（按优先级）：
           #   1. 本次构建号对应的条目（## ios15.4-b<run_number>）
-          #   2. 最新一个「待发布」条目（标题含「待分配构建号」占位符）
-          #   3. 都找不到 → 回退通用说明（不阻塞发布）
+          #   2. 标题含「待分配构建号」占位符、且条目含本次提交 sha 的条目
+          #   3. 最靠前一条标题含占位符的待发布条目（只取一条）
+          #   4. 都找不到 → 生成带实际构建号与提交 sha 的兜底说明（不阻塞发布）
           # 之所以要占位符回退：run_number 在构建前不可知（容量取消的 run
           # 也会消耗编号），changelog 只能按提交写，构建号事后才知道。
-          TAG="ios15.4-b${{ github.run_number }}"
+          # 无论命中哪一级，标题与正文里的占位符都必须替换为实际值：
+          # <待分配构建号> → 本次 run_number，batch<序号>-本次提交 → 本次
+          # 提交短 sha。发布前再做一遍清洗 + 校验，绝不把占位符发出去
+          # （b89 的发布说明曾原样带出占位符，就是漏了这一步替换）。
+          RUN_NUMBER="${{ github.run_number }}"
+          TAG="ios15.4-b${RUN_NUMBER}"
           SHA="${{ github.sha }}"
+          SHORT_SHA="${SHA:0:7}"
           NOTES_FILE=$(mktemp)
-          python3 - "$TAG" "$SHA" > "$NOTES_FILE" <<'PYEOF'
+          # || true：提取脚本异常时不让 set -e 直接终止，下面有带构建号的兜底。
+          python3 - "$TAG" "$SHA" "$RUN_NUMBER" > "$NOTES_FILE" <<'PYEOF' || true
           import re, sys
-          tag, sha = sys.argv[1], sys.argv[2]
+          tag, sha, run_number = sys.argv[1], sys.argv[2], sys.argv[3]
+          short = sha[:7]
+          def clean(s):
+              # 占位符 → 实际值。注意只替换 batch<序号>-本次提交 这一占位
+              # 形式，正文里正常的「本次提交」措辞不动。
+              s = s.replace("<待分配构建号>", run_number)
+              s = s.replace("待分配构建号", f"b{run_number}")
+              s = re.sub(r"batch\d+-本次提交", short, s)
+              s = s.replace("<完整40位sha>", sha)
+              return s
+          def emit(title, body):
+              title = clean(title).strip()
+              if tag not in title:
+                  title = f"{tag} — {title}" if title else tag
+              print(f"### {title}")
+              print()
+              print(f"- 构建号：b{run_number}（{tag}）")
+              print(f"- 构建提交：{short}（{sha}）")
+              body = clean(body).strip()
+              if body:
+                  print()
+                  print(body)
           try:
               text = open("IOS15_CHANGELOG.md", encoding="utf-8").read()
           except OSError:
-              sys.exit(0)
-          # 去掉 markdown 标题行里的代码围栏，避免文件头部的格式模板（含「待分配构建号」
+              text = ""
+          # 去掉代码围栏，避免文件头部的格式模板（含「待分配构建号」
           # 占位符）被当成候选条目。只对匹配用，不改文件本身。
           text = re.sub(r"^```[A-Za-z0-9_-]*\n.*?^```", "", text, flags=re.M | re.S)
-          # 1) 精确匹配本次构建号
-          m = re.search(r"^## " + re.escape(tag) + r"[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
-          if m:
-              print(f"### {tag}")
-              print(m.group(1).strip())
-              sys.exit(0)
-          # 2) 最新一个含本提交哈希、且构建号未定（占位符）的条目
-          blocks = re.split(r"(?=^## )", text, flags=re.M)
+          blocks = [b for b in re.split(r"(?=^## )", text, flags=re.M)
+                    if b.startswith("## ")]
+          def title_body(b):
+              head, _, body = b.partition("\n")
+              return head.lstrip("# ").strip(), body
+          # 1) 精确匹配本次构建号（(?![0-9]) 防止 b89 误配 b890 的条目）
           for b in blocks:
-              if "待分配构建号" in b.split("\n", 1)[0] and sha[:10] in b:
-                  title = b.split("\n", 1)[0].lstrip("# ").strip()
-                  body = b.split("\n", 1)[1] if "\n" in b else ""
-                  print(f"### {title}")
-                  print(body.strip())
+              title, body = title_body(b)
+              if re.match(re.escape(tag) + r"(?![0-9])", title):
+                  emit(title, body)
                   sys.exit(0)
-          # 3) 回退：最靠前的占位条目。更新日志与代码在同一个提交里，
-          #    条目写不下「本次提交自己的 sha」（提交前不可知），所以
-          #    sha 匹配只在日志单独成提交时才可能命中。每个批次只在
-          #    最上面新增一条，按文档顺序取第一条占位条目即本次批次。
+          # 2) 含本提交哈希、且构建号未定（占位符）的条目
           for b in blocks:
-              if "待分配构建号" in b.split("\n", 1)[0]:
-                  title = b.split("\n", 1)[0].lstrip("# ").strip()
-                  body = b.split("\n", 1)[1] if "\n" in b else ""
-                  print(f"### {title}")
-                  print(body.strip())
+              title, body = title_body(b)
+              if "待分配构建号" in title and sha[:10] in b:
+                  emit(title, body)
                   sys.exit(0)
+          # 3) 回退：最靠前的占位条目（只取一条）。更新日志与代码在同一
+          #    个提交里，条目写不下「本次提交自己的 sha」（提交前不可
+          #    知），所以 sha 匹配只在日志单独成提交时才可能命中。每个
+          #    批次只在最上面新增一条，按文档顺序取第一条占位条目即本
+          #    次批次；已发布条目须及时把占位符改成实际构建号，避免误选。
+          for b in blocks:
+              title, body = title_body(b)
+              if "待分配构建号" in title:
+                  emit(title, body)
+                  sys.exit(0)
+          # 4) 兜底：没有匹配条目也要带实际构建号与提交 sha。
+          emit(tag, "OpenMinis 的 iOS 15.4 降级移植版（未签名 IPA）。\n\n"
+                    "- 最低系统版本：iOS 15.4\n"
+                    "- 安装方式：TrollStore / 自签工具\n"
+                    "- 上游项目：https://github.com/OpenMinis/OpenMinis （GPLv3）")
           PYEOF
           if [ ! -s "$NOTES_FILE" ]; then
+            # python 异常退出时的最后兜底，同样必须带实际构建号。
             cat > "$NOTES_FILE" <<EOF
+          ### ${TAG}
+
+          - 构建号：b${RUN_NUMBER}（${TAG}）
+          - 构建提交：${SHORT_SHA}（${SHA}）
+
           OpenMinis 的 iOS 15.4 降级移植版（未签名 IPA）。
 
           - 最低系统版本：iOS 15.4
           - 安装方式：TrollStore / 自签工具
-          - 构建提交：${{ github.sha }}
           - 上游项目：https://github.com/OpenMinis/OpenMinis （GPLv3）
           EOF
           fi
+          # 发布前清洗 + 校验：任何路径漏网的占位符在这里替换掉；仍有
+          # 残留或缺实际构建号就拒绝发布，绝不把占位符发到 Release 页面。
+          python3 - "$NOTES_FILE" "$RUN_NUMBER" "$SHORT_SHA" "$SHA" <<'PYEOF'
+          import re, sys
+          path, run_number, short, sha = sys.argv[1:5]
+          s = open(path, encoding="utf-8").read()
+          s = s.replace("<待分配构建号>", run_number)
+          s = s.replace("待分配构建号", f"b{run_number}")
+          s = re.sub(r"batch\d+-本次提交", short, s)
+          s = s.replace("<完整40位sha>", sha)
+          open(path, "w", encoding="utf-8").write(s)
+          PYEOF
+          if grep -Eq '待分配构建号|batch[0-9]+-本次提交' "$NOTES_FILE"; then
+            echo "::error::Release notes 仍含构建号占位符，拒绝发布" >&2
+            cat "$NOTES_FILE" >&2
+            exit 1
+          fi
+          if ! grep -q "b${RUN_NUMBER}" "$NOTES_FILE"; then
+            echo "::error::Release notes 缺少实际构建号 b${RUN_NUMBER}，拒绝发布" >&2
+            cat "$NOTES_FILE" >&2
+            exit 1
+          fi
           echo "===== Release notes ====="; cat "$NOTES_FILE"
           gh release create "$TAG" out/*.ipa \
-            --title "OpenMinis iOS 15.4 移植版 build ${{ github.run_number }}" \
+            --title "OpenMinis iOS 15.4 移植版 build ${RUN_NUMBER}（${TAG}）" \
             --notes-file "$NOTES_FILE"
 
       - name: 失败时上传构建日志
