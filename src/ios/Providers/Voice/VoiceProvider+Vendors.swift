@@ -356,7 +356,7 @@ final class DoubaoVoiceProvider: VoiceProvider {
     /// factory passes one (a proxy / regional host), else the public
     /// openspeech host. A trailing "/api/v3" is stripped: the endpoint
     /// paths below already carry it.
-    init(providerId: String, baseURL: String = "https://openspeech.bytedance.com", apiKey: String?) {
+    override init(providerId: String, baseURL: String = "https://openspeech.bytedance.com", apiKey: String?) {
         var base = baseURL.trimmingCharacters(in: .whitespaces)
         while base.hasSuffix("/") { base.removeLast() }
         if base.hasSuffix("/api/v3") { base = String(base.dropLast("/api/v3".count)) }

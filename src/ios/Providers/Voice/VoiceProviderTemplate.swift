@@ -1112,12 +1112,12 @@ enum ProviderVendorIdentity {
             ProviderTemplate.all.first { t in t.endpoints.contains { hostAndPort(of: $0.baseURL)?.host == h } }
         } ?? host.flatMap { h in
             ProviderTemplate.all.first { t in
-                t.endpoints.contains { e in e.baseURLMarkers.contains { h.contains($0) } }
+                t.endpoints.contains { e in e.baseURLMarkers.contains { h.range(of: $0) != nil } }
             }
         }
         if let t = template {
-            let hasChat = t.kinds.contains(.chat)
-            let hasVoice = t.kinds.contains(.voice)
+            let hasChat = t.kinds.contains(ProviderTemplate.Kind.chat)
+            let hasVoice = t.kinds.contains(ProviderTemplate.Kind.voice)
             return Identity(templateId: t.id, displayName: t.displayName, hasChat: hasChat, hasVoice: hasVoice,
                             note: (hasChat && hasVoice) ? t.note : nil, matchKey: "template:\(t.id)")
         }
