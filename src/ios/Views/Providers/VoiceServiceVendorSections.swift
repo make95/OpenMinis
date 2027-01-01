@@ -2,37 +2,82 @@ import SwiftUI
 import AVFoundation
 import UniformTypeIdentifiers
 
-// MARK: - Fish Audio / FineVoice TTS settings  [T-tts-vendor-settings]
+// MARK: - TTS vendor settings  [T-tts-vendor-settings]
 //
-// Vendor-specific sections embedded in ShadowVoiceProviderDetailView for
-// Fish Audio and FineVoice instances: credits + official rewards page, the
-// official voice library, synthesis parameters, and voice cloning.
+// Vendor-specific sections embedded in ShadowVoiceProviderDetailView: the
+// voice library (official API or built-in static table) and synthesis
+// parameters for Fish Audio, FineVoice, ElevenLabs, Azure, MiniMax, OpenAI
+// (and OpenAI-shaped relays), Xiaomi MiMo, Alibaba Bailian and Doubao.
+// Credits + the official rewards page and voice cloning stay Fish /
+// FineVoice only — the other vendors' quota is the Shadow page's
+// ProviderQuotaSection, and their cloning (where it exists) is not in-app.
 //
 // The network / persistence layer is VoiceVendorCatalog.swift (backend):
 //   VoiceCatalogItem { id, title, description, language, sampleURL }
 //   VoiceCatalogError { message }
 //   VoiceVendorCatalog.fishVoices / fishCredit / fishClone / fishModelState
 //   VoiceVendorCatalog.fineVoices / fineClone / fineModelState
+//   VoiceVendorCatalog.elevenVoices / azureVoices / minimaxVoices
+//   VoiceVendorCatalog.openAIVoices / mimoVoices / alibabaVoices / doubaoVoices
 //   VoiceVendorSettings.load(instanceId:) / save(instanceId:)
 // This file is UI only; it never invents balances, points or check-in
 // results — rewards and check-in happen on the vendor's own web page.
 
 // MARK: - Vendor detection
 
-enum VoiceServiceVendorKind {
+enum VoiceServiceVendorKind: Equatable {
     case fishAudio
     case fineVoice
+    case elevenLabs
+    case azure
+    case minimax
+    case openAI
+    case mimo
+    case alibaba
+    case doubao
 
     /// By the instance's voice routing (customVoiceVendor), with the base
     /// URL as a fallback for instances the routing does not classify.
+    /// `generic` routing is OpenAI itself (api.openai.com, or no custom base
+    /// URL) or an OpenAI-shaped relay — both speak the OpenAI voice list.
+    /// Vendors without sections here (Groq, Deepgram, Zhipu, iFlytek) stay
+    /// nil, so the Shadow page shows no vendor sections for them.
     init?(instance: ProviderInstance) {
-        let base = (instance.effectiveCustomBaseURL ?? "").lowercased()
-        if instance.customVoiceVendor == .fishAudio || base.contains("fish.audio") {
-            self = .fishAudio
-        } else if instance.customVoiceVendor == .fineVoice || base.contains("finevoice") {
-            self = .fineVoice
-        } else {
+        switch instance.customVoiceVendor {
+        case .fishAudio: self = .fishAudio
+        case .fineVoice: self = .fineVoice
+        case .elevenLabs: self = .elevenLabs
+        case .azureTTS: self = .azure
+        case .minimax: self = .minimax
+        case .mimo: self = .mimo
+        case .alibaba: self = .alibaba
+        case .doubao: self = .doubao
+        case .generic: self = .openAI
+        case .groq, .xunfei, .deepgram, .zhipu:
             return nil
+        case nil:
+            let base = (instance.effectiveCustomBaseURL ?? "").lowercased()
+            if base.contains("fish.audio") {
+                self = .fishAudio
+            } else if base.contains("finevoice") {
+                self = .fineVoice
+            } else if base.contains("elevenlabs") {
+                self = .elevenLabs
+            } else if base.contains("tts.speech.microsoft.com") {
+                self = .azure
+            } else if base.contains("minimax") {
+                self = .minimax
+            } else if base.contains("xiaomimimo") {
+                self = .mimo
+            } else if BailianEndpoint.matches(base) {
+                self = .alibaba
+            } else if base.contains("openspeech.bytedance") || base.contains("volcano") {
+                self = .doubao
+            } else if base.contains("api.openai.com") {
+                self = .openAI
+            } else {
+                return nil
+            }
         }
     }
 
@@ -40,26 +85,56 @@ enum VoiceServiceVendorKind {
         switch self {
         case .fishAudio: return "Fish Audio"
         case .fineVoice: return "FineVoice"
+        case .elevenLabs: return "ElevenLabs"
+        case .azure: return "Azure"
+        case .minimax: return "MiniMax"
+        case .openAI: return "OpenAI"
+        case .mimo: return "MiMo"
+        case .alibaba: return "Alibaba Bailian"
+        case .doubao: return "Doubao"
         }
     }
 
     /// The matching imported-pack vendor: this page shows only its own
-    /// packs; the other vendor's packs wait on that provider's page.
-    var importedVendor: ImportedVoiceVendor {
+    /// packs; the other vendor's packs wait on that provider's page. Only
+    /// Fish / FineVoice packs exist.
+    var importedVendor: ImportedVoiceVendor? {
         switch self {
         case .fishAudio: return .fish
         case .fineVoice: return .fine
+        default: return nil
         }
     }
 
     /// Official check-in / rewards / claim page. Neither vendor offers a
     /// check-in or redemption API, so this only opens the web page.
-    var rewardsURL: URL {
+    var rewardsURL: URL? {
         switch self {
         case .fishAudio: return URL(string: "https://fish.audio/app/claim/startup-fae25d4e87/")!
         case .fineVoice: return URL(string: "https://finevoice.ai/rewards")!
+        default: return nil
         }
     }
+
+    /// The built-in voice table, for vendors with no list endpoint; nil when
+    /// the library comes from the vendor's API.
+    var staticVoices: [VoiceCatalogItem]? {
+        switch self {
+        case .openAI: return VoiceVendorCatalog.openAIVoices
+        case .mimo: return VoiceVendorCatalog.mimoVoices
+        case .alibaba: return VoiceVendorCatalog.alibabaVoices
+        case .doubao: return VoiceVendorCatalog.doubaoVoices
+        default: return nil
+        }
+    }
+
+    /// Whether browsing the library needs the instance's API key (the static
+    /// tables browse without one; previewing still synthesizes with it).
+    var libraryNeedsKey: Bool { staticVoices == nil }
+
+    /// Fish searches on the server; every other vendor's list is searched
+    /// locally over what was loaded.
+    var searchesLocally: Bool { self != .fishAudio }
 }
 
 // MARK: - Shared helpers
@@ -200,6 +275,14 @@ struct VoiceVendorCreditsSection: View {
     private var instance: ProviderInstance? { store.instance(for: instanceId) }
 
     var body: some View {
+        // Fish / FineVoice only: the other vendors' quota is the Shadow
+        // page's ProviderQuotaSection, shown above this section.
+        if vendor == .fishAudio || vendor == .fineVoice {
+            creditsSection
+        }
+    }
+
+    private var creditsSection: some View {
         Section {
             if vendor == .fishAudio {
                 fishCreditRow
@@ -209,7 +292,9 @@ struct VoiceVendorCreditsSection: View {
             if !hasKey {
                 VoiceVendorNoKeyRows(instanceId: instanceId)
             }
-            VoiceRewardsLinkRow(vendor: vendor) { onOpenURL(vendor.rewardsURL) }
+            if let rewardsURL = vendor.rewardsURL {
+                VoiceRewardsLinkRow(vendor: vendor, url: rewardsURL) { onOpenURL(rewardsURL) }
+            }
         } header: {
             Text(AppLocalized("Credits & Rewards",
                               comment: "Voice vendor credits section header"))
@@ -236,6 +321,8 @@ struct VoiceVendorCreditsSection: View {
         case .fineVoice:
             return AppLocalized("Daily check-in coins and TTS character redemption live on the official rewards page. Opens that page; sign in on the website, and amounts earned or spent are whatever the official site shows.",
                                 comment: "FineVoice rewards link footer; no in-app check-in")
+        default:
+            return ""
         }
     }
 
@@ -295,6 +382,7 @@ struct VoiceVendorCreditsSection: View {
 /// link style. The wording never implies an in-app check-in.
 private struct VoiceRewardsLinkRow: View {
     let vendor: VoiceServiceVendorKind
+    let url: URL
     let onOpen: () -> Void
 
     var body: some View {
@@ -309,7 +397,7 @@ private struct VoiceRewardsLinkRow: View {
                     Text(AppLocalized("Open Official Check-in / Rewards Page",
                                       comment: "Voice vendor rewards link row title"))
                         .foregroundStyle(Color(UIColor.label))
-                    Text(vendor.rewardsURL.host ?? vendor.rewardsURL.absoluteString)
+                    Text(url.host ?? url.absoluteString)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -339,9 +427,24 @@ struct VoiceVendorLibrarySection: View {
     @State private var packToDelete: ImportedVoicePack?
 
     /// Only this vendor's packs; packs imported for the other vendor are
-    /// stored too and appear on that provider's page.
+    /// stored too and appear on that provider's page. Imported packs exist
+    /// for Fish / FineVoice only.
     private var packs: [ImportedVoicePack] {
-        packStore.packs(for: vendor.importedVendor)
+        guard let importedVendor = vendor.importedVendor else { return [] }
+        return packStore.packs(for: importedVendor)
+    }
+
+    private var footerText: String {
+        if vendor.importedVendor != nil {
+            return AppLocalized("Browse and preview voices, then add one to Voice Output. Imported \(vendor.displayName) groups appear here; groups for the other service are saved and appear on its provider page.",
+                                comment: "Voice library footer; the interpolated name is Fish Audio or FineVoice")
+        }
+        if vendor.staticVoices != nil {
+            return AppLocalized("Browse the built-in \(vendor.displayName) voices, preview one, then add it to Voice Output.",
+                                comment: "Voice library footer for vendors with a built-in voice list; the interpolated name is the vendor")
+        }
+        return AppLocalized("Browse and preview the voices on your \(vendor.displayName) account, then add one to Voice Output.",
+                            comment: "Voice library footer for vendors whose voices load from the account; the interpolated name is the vendor")
     }
 
     var body: some View {
@@ -353,12 +456,14 @@ struct VoiceVendorLibrarySection: View {
                                    comment: "Link to the vendor voice catalog"),
                       systemImage: "person.wave.2")
             }
-            Button {
-                showImporter = true
-            } label: {
-                Label(AppLocalized("Import Voice File",
-                                   comment: "Button to import a voice pack JSON file"),
-                      systemImage: "tray.and.arrow.down")
+            if vendor.importedVendor != nil {
+                Button {
+                    showImporter = true
+                } label: {
+                    Label(AppLocalized("Import Voice File",
+                                       comment: "Button to import a voice pack JSON file"),
+                          systemImage: "tray.and.arrow.down")
+                }
             }
             ForEach(packs) { pack in
                 NavigationLink {
@@ -380,8 +485,7 @@ struct VoiceVendorLibrarySection: View {
             Text(AppLocalized("Voice Library",
                               comment: "Voice library section header: official catalog, import, imported groups"))
         } footer: {
-            Text(AppLocalized("Browse and preview voices, then add one to Voice Output. Imported \(vendor.displayName) groups appear here; groups for the other service are saved and appear on its provider page.",
-                              comment: "Voice library footer; the interpolated name is Fish Audio or FineVoice"))
+            Text(footerText)
         }
         .onAppear {
             packStore.loadIfNeeded()
@@ -794,16 +898,19 @@ struct VoiceVendorCloneSection: View {
     let vendor: VoiceServiceVendorKind
 
     var body: some View {
-        Section {
-            NavigationLink {
-                VoiceCloneView(instanceId: instanceId, vendor: vendor)
-            } label: {
-                Label(AppLocalized("Clone a Voice",
-                                   comment: "Link to the voice cloning form"),
-                      systemImage: "waveform.badge.plus")
+        // Fish / FineVoice only; MiMo's clone sample lives in its parameters.
+        if vendor == .fishAudio || vendor == .fineVoice {
+            Section {
+                NavigationLink {
+                    VoiceCloneView(instanceId: instanceId, vendor: vendor)
+                } label: {
+                    Label(AppLocalized("Clone a Voice",
+                                       comment: "Link to the voice cloning form"),
+                          systemImage: "waveform.badge.plus")
+                }
+            } footer: {
+                Text(footerText)
             }
-        } footer: {
-            Text(footerText)
         }
     }
 
@@ -815,6 +922,8 @@ struct VoiceVendorCloneSection: View {
         case .fineVoice:
             return AppLocalized("Clone a voice from an audio file at a public URL.",
                                 comment: "FineVoice clone link footer")
+        default:
+            return ""
         }
     }
 }
@@ -859,6 +968,27 @@ struct VoiceVendorParametersSection: View {
         case .fineVoice:
             return AppLocalized("Emotion tags can also be written into the text itself, for example [happy] or [whispering]. Speed is controlled by the playback speed in the player.",
                                 comment: "FineVoice parameters footer; keep [happy] and [whispering] as is")
+        case .openAI:
+            return AppLocalized("Applied to every voice on this provider. Instructions only take effect with gpt-4o-mini-tts.",
+                                comment: "OpenAI parameters footer; keep gpt-4o-mini-tts as is")
+        case .elevenLabs:
+            return AppLocalized("Applied to every ElevenLabs voice on this provider.",
+                                comment: "ElevenLabs parameters footer")
+        case .azure:
+            return AppLocalized("Applied to every Azure voice on this provider. Speed here multiplies with the playback speed in the player.",
+                                comment: "Azure parameters footer")
+        case .minimax:
+            return AppLocalized("Applied to every MiniMax voice on this provider.",
+                                comment: "MiniMax parameters footer")
+        case .doubao:
+            return AppLocalized("Applied to every Doubao voice on this provider. 0 is the original speed and volume; 100 is about double, -50 about half.",
+                                comment: "Doubao parameters footer")
+        case .mimo:
+            return AppLocalized("The style instruction applies to preset voices. The voice-design description and clone sample apply when the matching MiMo model is selected for voice output.",
+                                comment: "MiMo parameters footer")
+        case .alibaba:
+            return AppLocalized("Voices come from the library above. A cloned voice is read with the model it was created for.",
+                                comment: "Alibaba Bailian parameters footer")
         }
     }
 }
@@ -868,11 +998,36 @@ private struct VoiceVendorParametersForm: View {
     let vendor: VoiceServiceVendorKind
     @Binding var settings: VoiceVendorSettings
 
+    @State private var showCloneSamplePicker = false
+    @State private var errorMessage: String?
+    @State private var textSaveTask: Task<Void, Never>?
+
     var body: some View {
-        if vendor == .fishAudio {
-            fishRows
-        } else {
-            fineRows
+        Group {
+            switch vendor {
+            case .fishAudio: fishRows
+            case .fineVoice: fineRows
+            case .openAI: openAIRows
+            case .elevenLabs: elevenRows
+            case .azure: azureRows
+            case .minimax: minimaxRows
+            case .doubao: doubaoRows
+            case .mimo: mimoRows
+            case .alibaba: alibabaRows
+            }
+        }
+        .fileImporter(isPresented: $showCloneSamplePicker,
+                      allowedContentTypes: Self.cloneSampleTypes) { result in
+            handleCloneSamplePick(result)
+        }
+        .voiceCatalogErrorAlert($errorMessage)
+        .onDisappear {
+            // Flush a debounced text edit instead of losing it.
+            if textSaveTask != nil {
+                textSaveTask?.cancel()
+                textSaveTask = nil
+                settings.save(instanceId: instanceId)
+            }
         }
     }
 
@@ -946,6 +1101,247 @@ private struct VoiceVendorParametersForm: View {
         }
     }
 
+    // MARK: OpenAI rows
+
+    @ViewBuilder
+    private var openAIRows: some View {
+        Picker(AppLocalized("Model", comment: "OpenAI speech model picker label"),
+               selection: binding(\.openAIModel)) {
+            ForEach(VoiceVendorSettings.openAIModels, id: \.self) { model in
+                Text(model).tag(model)
+            }
+            if !VoiceVendorSettings.openAIModels.contains(settings.openAIModel) {
+                Text(settings.openAIModel).tag(settings.openAIModel)
+            }
+        }
+        VoiceParameterTextRow(
+            title: AppLocalized("Instructions",
+                                comment: "OpenAI TTS instructions field label"),
+            placeholder: AppLocalized("For example: speak warmly and slowly.",
+                                      comment: "OpenAI TTS instructions field placeholder"),
+            text: textBinding(\.openAIInstructions))
+    }
+
+    // MARK: ElevenLabs rows
+
+    @ViewBuilder
+    private var elevenRows: some View {
+        Picker(AppLocalized("Model", comment: "ElevenLabs model picker label"),
+               selection: binding(\.elevenModel)) {
+            ForEach(VoiceVendorSettings.elevenModels, id: \.self) { model in
+                Text(model).tag(model)
+            }
+            if !VoiceVendorSettings.elevenModels.contains(settings.elevenModel) {
+                Text(settings.elevenModel).tag(settings.elevenModel)
+            }
+        }
+        VoiceParameterSliderRow(
+            title: AppLocalized("Speed", comment: "ElevenLabs speed slider label"),
+            value: binding(\.elevenSpeed), range: 0.7...1.2, step: 0.05,
+            format: { String(format: "%.2f×", $0) })
+        VoiceParameterSliderRow(
+            title: AppLocalized("Stability", comment: "ElevenLabs stability slider label"),
+            value: binding(\.elevenStability), range: 0...1, step: 0.05,
+            format: { String(format: "%.2f", $0) })
+        VoiceParameterSliderRow(
+            title: AppLocalized("Similarity", comment: "ElevenLabs similarity_boost slider label"),
+            value: binding(\.elevenSimilarity), range: 0...1, step: 0.05,
+            format: { String(format: "%.2f", $0) })
+    }
+
+    // MARK: Azure rows
+
+    @ViewBuilder
+    private var azureRows: some View {
+        VoiceParameterSliderRow(
+            title: AppLocalized("Speed", comment: "Azure speech rate slider label"),
+            value: binding(\.azureRate), range: 0.5...2.0, step: 0.05,
+            format: { String(format: "%.2f×", $0) })
+    }
+
+    // MARK: MiniMax rows
+
+    @ViewBuilder
+    private var minimaxRows: some View {
+        Picker(AppLocalized("Emotion", comment: "MiniMax emotion picker label"),
+               selection: binding(\.minimaxEmotion)) {
+            Text(AppLocalized("Default", comment: "MiniMax emotion option: vendor default")).tag("")
+            ForEach(VoiceVendorSettings.minimaxEmotions.dropFirst(), id: \.self) { emotion in
+                Text(emotion).tag(emotion)
+            }
+            if !VoiceVendorSettings.minimaxEmotions.contains(settings.minimaxEmotion) {
+                Text(settings.minimaxEmotion).tag(settings.minimaxEmotion)
+            }
+        }
+        Stepper(value: binding(\.minimaxPitch), in: -12...12, step: 1) {
+            MinisLabeledContent {
+                Text(String(format: "%+d", settings.minimaxPitch))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            } label: {
+                Text(AppLocalized("Pitch", comment: "MiniMax pitch stepper label"))
+            }
+        }
+    }
+
+    // MARK: Doubao rows
+
+    @ViewBuilder
+    private var doubaoRows: some View {
+        Stepper(value: binding(\.doubaoSpeechRate), in: -50...100, step: 5) {
+            MinisLabeledContent {
+                Text(String(format: "%+d", settings.doubaoSpeechRate))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            } label: {
+                Text(AppLocalized("Speech Rate", comment: "Doubao speech_rate stepper label"))
+            }
+        }
+        Stepper(value: binding(\.doubaoLoudnessRate), in: -50...100, step: 5) {
+            MinisLabeledContent {
+                Text(String(format: "%+d", settings.doubaoLoudnessRate))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            } label: {
+                Text(AppLocalized("Loudness", comment: "Doubao loudness_rate stepper label"))
+            }
+        }
+    }
+
+    // MARK: MiMo rows
+
+    @ViewBuilder
+    private var mimoRows: some View {
+        VoiceParameterTextRow(
+            title: AppLocalized("Style Instruction",
+                                comment: "MiMo style instruction field label"),
+            placeholder: AppLocalized("For example: cheerful, a little faster.",
+                                      comment: "MiMo style instruction field placeholder"),
+            text: textBinding(\.mimoStyleInstruction))
+        VoiceParameterTextRow(
+            title: AppLocalized("Voice Design",
+                                comment: "MiMo voice-design description field label"),
+            placeholder: AppLocalized("Describe the voice to design.",
+                                      comment: "MiMo voice-design description field placeholder"),
+            text: textBinding(\.mimoVoiceDesign))
+        mimoCloneSampleRows
+    }
+
+    @ViewBuilder
+    private var mimoCloneSampleRows: some View {
+        MinisLabeledContent {
+            Text(cloneSampleSummary)
+                .foregroundStyle(.secondary)
+        } label: {
+            Text(AppLocalized("Clone Sample",
+                              comment: "MiMo voice-clone sample row label"))
+        }
+        Button {
+            showCloneSamplePicker = true
+        } label: {
+            Label(AppLocalized("Choose Audio File",
+                               comment: "MiMo clone sample file picker button"),
+                  systemImage: "doc.badge.plus")
+        }
+        if !settings.mimoCloneSampleBase64.isEmpty {
+            Button(role: .destructive) {
+                settings.mimoCloneSampleBase64 = ""
+                settings.save(instanceId: instanceId)
+            } label: {
+                Label(AppLocalized("Remove Clone Sample",
+                                   comment: "MiMo clone sample remove button"),
+                      systemImage: "trash")
+            }
+        }
+        Text(AppLocalized("A short WAV or MP3 clip of the voice to clone, up to 10 MB. It is stored on this device and sent with each clone synthesis, so a few seconds of clear speech is best.",
+                          comment: "MiMo clone sample size and storage note"))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    private var cloneSampleSummary: String {
+        let base64 = settings.mimoCloneSampleBase64
+        guard !base64.isEmpty else {
+            return AppLocalized("None", comment: "MiMo clone sample summary: no sample chosen")
+        }
+        // Decoded size from the base64 length, without decoding megabytes
+        // on every render.
+        let padding = base64.hasSuffix("==") ? 2 : (base64.hasSuffix("=") ? 1 : 0)
+        let bytes = base64.count / 4 * 3 - padding
+        return ByteCountFormatter.string(fromByteCount: Int64(max(bytes, 0)),
+                                         countStyle: .file)
+    }
+
+    private static var cloneSampleTypes: [UTType] {
+        [.wav, .mp3]
+    }
+
+    private func handleCloneSamplePick(_ result: Result<URL, Error>) {
+        switch result {
+        case .failure(let error):
+            if (error as NSError).code != CocoaError.userCancelled.rawValue {
+                errorMessage = voiceCatalogErrorMessage(error)
+            }
+        case .success(let url):
+            let ext = url.pathExtension.lowercased()
+            guard ["wav", "mp3"].contains(ext) else {
+                errorMessage = AppLocalized("Choose a WAV or MP3 file.",
+                                            comment: "MiMo clone sample unsupported file type error")
+                return
+            }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else {
+                errorMessage = AppLocalized("Could not read the selected file.",
+                                            comment: "MiMo clone sample error: file unreadable")
+                return
+            }
+            guard data.count <= VoiceVendorSettings.mimoCloneSampleMaxBytes else {
+                errorMessage = AppLocalized("That file is larger than 10 MB. Choose a shorter clip.",
+                                            comment: "MiMo clone sample too large error")
+                return
+            }
+            settings.mimoCloneSampleBase64 = data.base64EncodedString()
+            settings.save(instanceId: instanceId)
+        }
+    }
+
+    // MARK: Alibaba rows
+
+    @ViewBuilder
+    private var alibabaRows: some View {
+        Picker(AppLocalized("Model", comment: "Alibaba Bailian speech model picker label"),
+               selection: binding(\.alibabaModel)) {
+            Text(AppLocalized("Match Voice", comment: "Alibaba Bailian model option: the model matching the voice's version")).tag("")
+            ForEach(VoiceVendorSettings.alibabaModels.dropFirst(), id: \.self) { model in
+                Text(model).tag(model)
+            }
+            if !VoiceVendorSettings.alibabaModels.contains(settings.alibabaModel) {
+                Text(settings.alibabaModel).tag(settings.alibabaModel)
+            }
+        }
+        Text(AppLocalized("System voices are coupled to a model version, so Match Voice reads each library voice with its own model. Pick a model only to override that; a cloned voice is always read with the model it was created for.",
+                          comment: "Alibaba Bailian model picker note"))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    /// Text edits save debounced: with a MiMo clone sample stored, every
+    /// save re-encodes the whole settings blob.
+    private func textBinding(_ keyPath: WritableKeyPath<VoiceVendorSettings, String>) -> Binding<String> {
+        Binding(
+            get: { settings[keyPath: keyPath] },
+            set: {
+                settings[keyPath: keyPath] = $0
+                textSaveTask?.cancel()
+                textSaveTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    guard !Task.isCancelled else { return }
+                    settings.save(instanceId: instanceId)
+                }
+            })
+    }
+
     /// Every change saves immediately.
     private func binding<T>(_ keyPath: WritableKeyPath<VoiceVendorSettings, T>) -> Binding<T> {
         Binding(
@@ -979,6 +1375,30 @@ private struct VoiceParameterSliderRow: View {
     }
 }
 
+/// A labelled multi-line text parameter (instructions, style prompts).
+private struct VoiceParameterTextRow: View {
+    let title: String
+    let placeholder: String
+    @Binding var text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(placeholder)
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, 8)
+                        .padding(.leading, 5)
+                }
+                TextEditor(text: $text)
+                    .frame(minHeight: 64)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
 // MARK: - Official voice library
 
 struct VoiceCatalogListView: View {
@@ -1004,11 +1424,12 @@ struct VoiceCatalogListView: View {
 
     private var instance: ProviderInstance? { store.instance(for: instanceId) }
 
-    /// Fish searches on the server; FineVoice has no query parameter, so its
-    /// search box filters the pages loaded so far.
+    /// Fish searches on the server; every other vendor's search box filters
+    /// the loaded list locally (FineVoice: the pages loaded so far; Azure:
+    /// the full region list; static tables: the whole table).
     private var visibleItems: [VoiceCatalogItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard vendor == .fineVoice, !query.isEmpty else { return items }
+        guard vendor.searchesLocally, !query.isEmpty else { return items }
         return items.filter {
             $0.title.localizedCaseInsensitiveContains(query)
                 || $0.description.localizedCaseInsensitiveContains(query)
@@ -1019,7 +1440,7 @@ struct VoiceCatalogListView: View {
 
     var body: some View {
         List {
-            if !hasKey {
+            if vendor.libraryNeedsKey && !hasKey {
                 Section {
                     VoiceVendorNoKeyRows(instanceId: instanceId)
                 }
@@ -1053,14 +1474,15 @@ struct VoiceCatalogListView: View {
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
-                .disabled(!hasKey || isLoading)
+                .disabled(isLoading || vendor.staticVoices != nil
+                          || (vendor.libraryNeedsKey && !hasKey))
                 .accessibilityLabel(Text(AppLocalized("Refresh voices",
                                                       comment: "Voice catalog refresh button")))
             }
         }
         .onAppear {
             hasKey = VoiceVendorCredentials.hasKey(instanceId: instanceId)
-            if hasKey, !hasLoaded {
+            if !hasLoaded, vendor.staticVoices != nil || hasKey {
                 Task { await load(reset: true) }
             }
         }
@@ -1088,7 +1510,7 @@ struct VoiceCatalogListView: View {
                         Task { await load(reset: true) }
                     }
             }
-        } else {
+        } else if vendor == .fineVoice {
             Section {
                 MinisLabeledContent {
                     TextField(AppLocalized("All languages",
@@ -1109,6 +1531,19 @@ struct VoiceCatalogListView: View {
         }
     }
 
+    /// Voice ids already in Voice Output, in one pass — per-row checks do
+    /// not scale to Azure's hundreds of rows.
+    private var installedVoiceIds: Set<String> {
+        guard let groupId = store.voiceOutputGroupId,
+              let group = store.group(for: groupId) else { return [] }
+        let entryVoiceIds = Set(store.entries(for: instanceId).map(\.baseModel.id))
+        let prefix = "\(instanceId)/"
+        let memberVoiceIds = Set(group.memberEntryIds.compactMap { entryId -> String? in
+            entryId.hasPrefix(prefix) ? String(entryId.dropFirst(prefix.count)) : nil
+        })
+        return entryVoiceIds.intersection(memberVoiceIds)
+    }
+
     @ViewBuilder
     private var resultsSection: some View {
         Section {
@@ -1127,8 +1562,7 @@ struct VoiceCatalogListView: View {
             ForEach(visibleItems, id: \.id) { item in
                 VoiceCatalogRow(
                     item: item,
-                    isInstalled: VoiceVendorEntryInstaller.isInstalled(
-                        store: store, instanceId: instanceId, voiceId: item.id),
+                    isInstalled: installedVoiceIds.contains(item.id),
                     isPreviewLoading: previewLoadingId == item.id,
                     isPlaying: playingId == item.id,
                     onPreview: { preview(item) },
@@ -1148,6 +1582,11 @@ struct VoiceCatalogListView: View {
                 }
                 .disabled(isLoading)
             }
+        } header: {
+            if vendor.searchesLocally && hasLoaded {
+                Text(AppLocalized("\(visibleItems.count) voices",
+                                  comment: "Voice catalog header: voices shown after filtering"))
+            }
         }
     }
 
@@ -1156,6 +1595,13 @@ struct VoiceCatalogListView: View {
     @MainActor
     private func load(reset: Bool) async {
         guard !isLoading else { return }
+        // Static tables need no key and no network.
+        if let staticVoices = vendor.staticVoices {
+            items = staticVoices
+            canLoadMore = false
+            hasLoaded = true
+            return
+        }
         guard let credentials = VoiceVendorCredentials.load(instance: instance) else {
             hasKey = false
             return
@@ -1172,7 +1618,9 @@ struct VoiceCatalogListView: View {
                 items.append(contentsOf: batch.filter { !known.contains($0.id) })
             }
             nextPage = page + 1
-            canLoadMore = !batch.isEmpty
+            // Only Fish / FineVoice paginate; the other APIs return the
+            // whole library in one reply.
+            canLoadMore = (vendor == .fishAudio || vendor == .fineVoice) && !batch.isEmpty
             hasLoaded = true
         } catch {
             errorMessage = voiceCatalogErrorMessage(error)
@@ -1195,6 +1643,20 @@ struct VoiceCatalogListView: View {
                 page: page,
                 language: language.isEmpty ? nil : language,
                 providerId: credentials.providerId)
+        case .elevenLabs:
+            return try await VoiceVendorCatalog.elevenVoices(
+                key: credentials.key, baseURL: credentials.baseURL,
+                providerId: credentials.providerId)
+        case .azure:
+            return try await VoiceVendorCatalog.azureVoices(
+                key: credentials.key, baseURL: credentials.baseURL,
+                providerId: credentials.providerId)
+        case .minimax:
+            return try await VoiceVendorCatalog.minimaxVoices(
+                key: credentials.key, baseURL: credentials.baseURL,
+                providerId: credentials.providerId)
+        case .openAI, .mimo, .alibaba, .doubao:
+            return vendor.staticVoices ?? []
         }
     }
 

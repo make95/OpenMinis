@@ -367,11 +367,139 @@
             "displayName" : "CosyVoice v2",
             "id" : "cosyvoice-v2",
             "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙小淳 (CosyVoice v2, 女)",
+            "id" : "longxiaochun_v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙小夏 (CosyVoice v2, 女)",
+            "id" : "longxiaoxia_v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙婉 (CosyVoice v2, 女)",
+            "id" : "longwan_v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "YUMI (CosyVoice v2, 女)",
+            "id" : "longyumi_v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙小白 (CosyVoice v2, 女)",
+            "id" : "longxiaobai_v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙小诚 (CosyVoice v2, 男)",
+            "id" : "longxiaocheng_v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙小淳 (CosyVoice v3, 女)",
+            "id" : "longxiaochun_v3",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙婉 (CosyVoice v3, 女)",
+            "id" : "longwan_v3",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙安欢 (CosyVoice v3 Plus, 女)",
+            "id" : "longanhuan",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙安洋 (CosyVoice v3 Plus, 男)",
+            "id" : "longanyang",
+            "modality" : "audioOutput"
           }
         ],
         "plan" : "payg",
         "providerType" : "openAI",
         "region" : "cn"
+      },
+      {
+        "appendV1" : true,
+        "baseURL" : "https://dashscope-intl.aliyuncs.com/compatible-mode",
+        "baseURLMarkers" : [
+          "dashscope",
+          "maas.aliyuncs.com"
+        ],
+        "capability" : "Recognition + synthesis",
+        "isDashScope" : false,
+        "keyApplyURL" : "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key",
+        "kind" : "voice",
+        "label" : "Voice, International, Pay as you go, OpenAI-compatible",
+        "mockModels" : [
+          {
+            "displayName" : "Qwen3 ASR Flash",
+            "id" : "qwen3-asr-flash",
+            "modality" : "audioInput"
+          },
+          {
+            "displayName" : "CosyVoice v2",
+            "id" : "cosyvoice-v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙小淳 (CosyVoice v2, 女)",
+            "id" : "longxiaochun_v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙小夏 (CosyVoice v2, 女)",
+            "id" : "longxiaoxia_v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙婉 (CosyVoice v2, 女)",
+            "id" : "longwan_v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "YUMI (CosyVoice v2, 女)",
+            "id" : "longyumi_v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙小白 (CosyVoice v2, 女)",
+            "id" : "longxiaobai_v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙小诚 (CosyVoice v2, 男)",
+            "id" : "longxiaocheng_v2",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙小淳 (CosyVoice v3, 女)",
+            "id" : "longxiaochun_v3",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙婉 (CosyVoice v3, 女)",
+            "id" : "longwan_v3",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙安欢 (CosyVoice v3 Plus, 女)",
+            "id" : "longanhuan",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "龙安洋 (CosyVoice v3 Plus, 男)",
+            "id" : "longanyang",
+            "modality" : "audioOutput"
+          }
+        ],
+        "plan" : "payg",
+        "providerType" : "openAI",
+        "region" : "global"
       }
     ],
     "group" : "cloud",
@@ -477,6 +605,33 @@
         "plan" : "payg",
         "providerType" : "anthropic",
         "region" : "global"
+      },
+      {
+        "appendV1" : false,
+        "baseURL" : "https://api.minimaxi.com",
+        "baseURLMarkers" : [
+          "minimax"
+        ],
+        "capability" : "Speech synthesis (TTS)",
+        "isDashScope" : false,
+        "keyApplyURL" : "https://platform.minimaxi.com/user-center/basic-information/interface-key",
+        "kind" : "voice",
+        "label" : "Voice, China, Pay as you go, Anthropic-compatible",
+        "mockModels" : [
+          {
+            "displayName" : "MiniMax Speech 2.8 HD",
+            "id" : "speech-2.8-hd",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "MiniMax Speech 2.8 Turbo",
+            "id" : "speech-2.8-turbo",
+            "modality" : "audioOutput"
+          }
+        ],
+        "plan" : "payg",
+        "providerType" : "anthropic",
+        "region" : "cn"
       }
     ],
     "group" : "cloud",
@@ -784,6 +939,16 @@
           {
             "displayName" : "Dean (EN, M)",
             "id" : "Dean",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "MiMo 音色设计 (VoiceDesign)",
+            "id" : "mimo-v2.5-tts-voicedesign",
+            "modality" : "audioOutput"
+          },
+          {
+            "displayName" : "MiMo 音色克隆 (VoiceClone)",
+            "id" : "mimo-v2.5-tts-voiceclone",
             "modality" : "audioOutput"
           }
         ],
@@ -1466,7 +1631,8 @@
         "appendV1" : false,
         "baseURL" : "https://eastasia.tts.speech.microsoft.com",
         "baseURLMarkers" : [
-          "tts.speech.microsoft.com"
+          "tts.speech.microsoft.com",
+          "tts.speech.azure.cn"
         ],
         "capability" : "Speech synthesis (TTS)",
         "isDashScope" : false,

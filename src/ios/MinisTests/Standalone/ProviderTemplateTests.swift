@@ -139,6 +139,9 @@ R("default.moonshot.en", dflt("moonshot", china: false))
 R("default.zhipu.zh", dflt("zhipu", china: true))
 R("default.alibaba.zh", dflt("alibaba", china: true))
 R("default.alibaba.voice", dflt("alibaba", .voice, china: false))
+R("default.alibaba.voice.cn", dflt("alibaba", .voice, china: true))
+R("default.minimax.voice.cn", dflt("minimax", .voice, china: true))
+R("default.minimax.voice.en", dflt("minimax", .voice, china: false))
 R("default.doubao.voice", dflt("doubao", .voice, china: true))
 R("noKey", all.filter(\.noKey).map(\.id).joined(separator: ","))
 // [FEAT-261104-09] Two list sections, fixed order.
@@ -211,6 +214,17 @@ if let fine = all.first(where: { $0.id == "finevoice" }), let v = fine.endpoints
     R("fine.entries", v.mockModels.map { $0.id }.joined(separator: ","))
 }
 R("fine.seedsByURL", (VoiceProviderTemplate.template(forBaseURL: "https://apis.finevoice.ai")?.id ?? "nil") + " " + (VoiceProviderTemplate.template(forBaseURL: "https://api.openai.com/v1")?.id ?? "nil"))
+// [batch16-A] Azure China hosts route to Azure TTS; OpenAI / relays stay generic.
+for (k, b) in [("azurecn", "https://chinaeast2.tts.speech.azure.cn"), ("azurecom", "https://eastasia.tts.speech.microsoft.com"),
+               ("openai", "https://api.openai.com/v1"), ("relay", "https://relay.example.com/v1"),
+               ("minimaxcn", "https://api.minimaxi.com"), ("dashintl", "https://dashscope-intl.aliyuncs.com/compatible-mode")] {
+    R("b16.route.\(k)", "\(VoiceProviderFactory.openAICompatibleVendor(normalizedBase: b.lowercased()))")
+}
+R("b16.azureSeedsByURL", VoiceProviderTemplate.template(forBaseURL: "https://chinaeast2.tts.speech.azure.cn")?.id ?? "nil")
+R("b16.minimaxVoiceEndpoints", mm.endpoints.filter { $0.kind == .voice }.map { "\($0.region!.rawValue) \($0.baseURL) key=\(mm.keyApplyURL(for: $0) ?? "nil")" }.joined(separator: ","))
+let ali = all.first { $0.id == "alibaba" }!
+R("b16.alibabaVoiceEndpoints", ali.endpoints.filter { $0.kind == .voice }.map { "\($0.region!.rawValue) \($0.baseURL) key=\(ali.keyApplyURL(for: $0) ?? "nil") models=\($0.mockModels.count)" }.joined(separator: ","))
+R("b16.mimoEntries", all.first { $0.id == "mimo" }!.endpoints.first { $0.kind == .voice }!.mockModels.map { $0.id }.joined(separator: ","))
 
 // [5] voice visibility of each chat endpoint
 func route(_ e: ProviderTemplate.Endpoint) -> String {
@@ -313,12 +327,12 @@ print("\n[1] voice templates unchanged")
 let expectedVoice = #"""
 V|elevenlabs|ElevenLabs|openAI|https://api.elevenlabs.io|false|Speech synthesis (TTS)|elevenlabs|waveform|black|nil|21m00Tcm4TlvDq8ikWAM=Rachel (EN, F)/elevenlabs/128;pNInz6obpgDQGcFmaJgB=Adam (EN, M)/elevenlabs/128;EXAVITQu4vr4xnSDxMaL=Bella (EN, F)/elevenlabs/128;ErXwobaYiN019PkySvjV=Antoni (EN, M)/elevenlabs/128
 V|deepgram|Deepgram|openAI|https://api.deepgram.com|false|Recognition + synthesis|deepgram|mic.and.signal.meter|green|nil|nova-2=Nova-2 (ASR)/deepgram/16;nova-3=Nova-3 (ASR)/deepgram/16;aura-asteria-en=Aura Asteria (TTS, EN F)/deepgram/128;aura-luna-en=Aura Luna (TTS, EN F)/deepgram/128;aura-orion-en=Aura Orion (TTS, EN M)/deepgram/128
-V|azure-tts|Azure TTS|openAI|https://eastasia.tts.speech.microsoft.com|false|Speech synthesis (TTS)|tts.speech.microsoft.com|cloud|blue|Enter the Azure Speech Services subscription key. Set the base URL to your region, e.g. https://eastasia.tts.speech.microsoft.com|zh-CN-XiaoxiaoNeural=Xiaoxiao (ZH, F)/azure-tts/128;zh-CN-YunxiNeural=Yunxi (ZH, M)/azure-tts/128;zh-CN-YunyangNeural=Yunyang (ZH, M)/azure-tts/128;zh-CN-XiaoyiNeural=Xiaoyi (ZH, F)/azure-tts/128;zh-CN-XiaochenNeural=Xiaochen (ZH, F)/azure-tts/128;zh-CN-XiaohanNeural=Xiaohan (ZH, F)/azure-tts/128;zh-CN-XiaomengNeural=Xiaomeng (ZH, F)/azure-tts/128;zh-CN-XiaomoNeural=Xiaomo (ZH, F)/azure-tts/128;zh-CN-XiaoruiNeural=Xiaorui (ZH, F)/azure-tts/128;zh-CN-XiaoshuangNeural=Xiaoshuang (ZH, F, Child)/azure-tts/128;zh-CN-XiaoyouNeural=Xiaoyou (ZH, F, Child)/azure-tts/128;zh-CN-XiaozhenNeural=Xiaozhen (ZH, F)/azure-tts/128;zh-CN-YunfengNeural=Yunfeng (ZH, M)/azure-tts/128;zh-CN-YunhaoNeural=Yunhao (ZH, M)/azure-tts/128;zh-CN-YunjianNeural=Yunjian (ZH, M)/azure-tts/128;zh-CN-YunxiaNeural=Yunxia (ZH, M)/azure-tts/128;zh-CN-YunyeNeural=Yunye (ZH, M)/azure-tts/128;zh-CN-YunzeNeural=Yunze (ZH, M)/azure-tts/128;zh-HK-HiuMaanNeural=HiuMaan (HK, F)/azure-tts/128;zh-HK-WanLungNeural=WanLung (HK, M)/azure-tts/128;zh-HK-HiuGaaiNeural=HiuGaai (HK, F)/azure-tts/128;zh-TW-HsiaoChenNeural=HsiaoChen (TW, F)/azure-tts/128;zh-TW-YunJheNeural=YunJhe (TW, M)/azure-tts/128;zh-TW-HsiaoYuNeural=HsiaoYu (TW, F)/azure-tts/128;en-US-JennyNeural=Jenny (EN, F)/azure-tts/128;en-US-GuyNeural=Guy (EN, M)/azure-tts/128;en-US-AriaNeural=Aria (EN, F)/azure-tts/128;en-US-DavisNeural=Davis (EN, M)/azure-tts/128;en-US-AvaNeural=Ava (EN, F)/azure-tts/128;en-US-AndrewNeural=Andrew (EN, M)/azure-tts/128;en-US-EmmaNeural=Emma (EN, F)/azure-tts/128;en-US-BrianNeural=Brian (EN, M)/azure-tts/128;ja-JP-NanamiNeural=Nanami (JA, F)/azure-tts/128;ja-JP-KeitaNeural=Keita (JA, M)/azure-tts/128;ja-JP-AoiNeural=Aoi (JA, F)/azure-tts/128;ja-JP-DaichiNeural=Daichi (JA, M)/azure-tts/128;ja-JP-ShioriNeural=Shiori (JA, F)/azure-tts/128;ko-KR-SunHiNeural=SunHi (KO, F)/azure-tts/128;ko-KR-InJoonNeural=InJoon (KO, M)/azure-tts/128
+V|azure-tts|Azure TTS|openAI|https://eastasia.tts.speech.microsoft.com|false|Speech synthesis (TTS)|tts.speech.microsoft.com,tts.speech.azure.cn|cloud|blue|Enter the Azure Speech Services subscription key. Set the base URL to your region, e.g. https://eastasia.tts.speech.microsoft.com|zh-CN-XiaoxiaoNeural=Xiaoxiao (ZH, F)/azure-tts/128;zh-CN-YunxiNeural=Yunxi (ZH, M)/azure-tts/128;zh-CN-YunyangNeural=Yunyang (ZH, M)/azure-tts/128;zh-CN-XiaoyiNeural=Xiaoyi (ZH, F)/azure-tts/128;zh-CN-XiaochenNeural=Xiaochen (ZH, F)/azure-tts/128;zh-CN-XiaohanNeural=Xiaohan (ZH, F)/azure-tts/128;zh-CN-XiaomengNeural=Xiaomeng (ZH, F)/azure-tts/128;zh-CN-XiaomoNeural=Xiaomo (ZH, F)/azure-tts/128;zh-CN-XiaoruiNeural=Xiaorui (ZH, F)/azure-tts/128;zh-CN-XiaoshuangNeural=Xiaoshuang (ZH, F, Child)/azure-tts/128;zh-CN-XiaoyouNeural=Xiaoyou (ZH, F, Child)/azure-tts/128;zh-CN-XiaozhenNeural=Xiaozhen (ZH, F)/azure-tts/128;zh-CN-YunfengNeural=Yunfeng (ZH, M)/azure-tts/128;zh-CN-YunhaoNeural=Yunhao (ZH, M)/azure-tts/128;zh-CN-YunjianNeural=Yunjian (ZH, M)/azure-tts/128;zh-CN-YunxiaNeural=Yunxia (ZH, M)/azure-tts/128;zh-CN-YunyeNeural=Yunye (ZH, M)/azure-tts/128;zh-CN-YunzeNeural=Yunze (ZH, M)/azure-tts/128;zh-HK-HiuMaanNeural=HiuMaan (HK, F)/azure-tts/128;zh-HK-WanLungNeural=WanLung (HK, M)/azure-tts/128;zh-HK-HiuGaaiNeural=HiuGaai (HK, F)/azure-tts/128;zh-TW-HsiaoChenNeural=HsiaoChen (TW, F)/azure-tts/128;zh-TW-YunJheNeural=YunJhe (TW, M)/azure-tts/128;zh-TW-HsiaoYuNeural=HsiaoYu (TW, F)/azure-tts/128;en-US-JennyNeural=Jenny (EN, F)/azure-tts/128;en-US-GuyNeural=Guy (EN, M)/azure-tts/128;en-US-AriaNeural=Aria (EN, F)/azure-tts/128;en-US-DavisNeural=Davis (EN, M)/azure-tts/128;en-US-AvaNeural=Ava (EN, F)/azure-tts/128;en-US-AndrewNeural=Andrew (EN, M)/azure-tts/128;en-US-EmmaNeural=Emma (EN, F)/azure-tts/128;en-US-BrianNeural=Brian (EN, M)/azure-tts/128;ja-JP-NanamiNeural=Nanami (JA, F)/azure-tts/128;ja-JP-KeitaNeural=Keita (JA, M)/azure-tts/128;ja-JP-AoiNeural=Aoi (JA, F)/azure-tts/128;ja-JP-DaichiNeural=Daichi (JA, M)/azure-tts/128;ja-JP-ShioriNeural=Shiori (JA, F)/azure-tts/128;ko-KR-SunHiNeural=SunHi (KO, F)/azure-tts/128;ko-KR-InJoonNeural=InJoon (KO, M)/azure-tts/128
 V|minimax|MiniMax|anthropic|https://api.minimax.io|false|Speech synthesis (TTS)|minimax|waveform|pink|nil|speech-2.8-hd=MiniMax Speech 2.8 HD/minimax/128;speech-2.8-turbo=MiniMax Speech 2.8 Turbo/minimax/128
-V|alibaba|Alibaba Bailian|openAI|https://dashscope.aliyuncs.com/compatible-mode|true|Recognition + synthesis|dashscope,maas.aliyuncs.com|mic.and.signal.meter|orange|nil|qwen3-asr-flash=Qwen3 ASR Flash/alibaba/16;cosyvoice-v2=CosyVoice v2/alibaba/128
+V|alibaba|Alibaba Bailian|openAI|https://dashscope.aliyuncs.com/compatible-mode|true|Recognition + synthesis|dashscope,maas.aliyuncs.com|mic.and.signal.meter|orange|nil|qwen3-asr-flash=Qwen3 ASR Flash/alibaba/16;cosyvoice-v2=CosyVoice v2/alibaba/128;longxiaochun_v2=龙小淳 (CosyVoice v2, 女)/alibaba/128;longxiaoxia_v2=龙小夏 (CosyVoice v2, 女)/alibaba/128;longwan_v2=龙婉 (CosyVoice v2, 女)/alibaba/128;longyumi_v2=YUMI (CosyVoice v2, 女)/alibaba/128;longxiaobai_v2=龙小白 (CosyVoice v2, 女)/alibaba/128;longxiaocheng_v2=龙小诚 (CosyVoice v2, 男)/alibaba/128;longxiaochun_v3=龙小淳 (CosyVoice v3, 女)/alibaba/128;longwan_v3=龙婉 (CosyVoice v3, 女)/alibaba/128;longanhuan=龙安欢 (CosyVoice v3 Plus, 女)/alibaba/128;longanyang=龙安洋 (CosyVoice v3 Plus, 男)/alibaba/128
 V|doubao|Doubao (Volcano)|openAI|https://openspeech.bytedance.com|false|Recognition + synthesis|openspeech.bytedance,volcano|mic.and.signal.meter|blue|Enter the API Key from the Volcano Engine new console; with the old console, enter APP ID;Access Token. For recognition, a newly opened account picks Doubao ASR 2.0 (hourly) or (file); for the concurrent edition, add volc.seedasr.sauc.concurrent as a custom model.|bigmodel=Doubao ASR (bigmodel)/doubao/16;volc.seedasr.sauc.duration=Doubao ASR 2.0 (hourly)/doubao/16;volc.seedasr.auc=Doubao ASR 2.0 (file)/doubao/16;zh_female_cancan_uranus_bigtts=灿灿 (通用, 女)/doubao/128;zh_female_vv_uranus_bigtts=Vivi (表现力, 女)/doubao/128;zh_male_liufei_uranus_bigtts=刘飞 (通用, 男)/doubao/128;zh_male_m191_uranus_bigtts=云舟 (清爽, 男)/doubao/128;zh_female_shuangkuaisisi_moon_bigtts=爽快思思 (爽朗, 女)/doubao/128;zh_female_sajiaonvyou_moon_bigtts=撒娇女友 (撒娇, 女)/doubao/128;zh_female_gaolengyujie_moon_bigtts=高冷御姐 (御姐, 女)/doubao/128;multi_female_shuangkuaisisi_moon_bigtts=爽快思思 (多语, 女)/doubao/128
 V|xunfei|iFlytek (Xunfei)|openAI|https://iat-api.xfyun.cn|false|Recognition + synthesis|xfyun|mic|indigo|iFlytek needs App ID and API Secret — enter them as "appId;apiKey;apiSecret" in the API Key field.|iat=iFlytek IAT (ASR)/xunfei/16;xiaoyan=讯飞·晓燕 (TTS, 中文女)/xunfei/128;aisjiuxu=讯飞·许久 (TTS, 中文男)/xunfei/128
-V|mimo|Xiaomi MiMo|openAI|https://api.xiaomimimo.com|true|Recognition + synthesis|xiaomimimo|mic.and.signal.meter|orange|nil|mimo-v2.5-asr=MiMo ASR v2.5/mimo/16;mimo_default=MiMo 默认 (Auto)/mimo/128;冰糖=冰糖 (中文, 女)/mimo/128;茉莉=茉莉 (中文, 女)/mimo/128;苏打=苏打 (中文, 男)/mimo/128;白桦=白桦 (中文, 男)/mimo/128;Mia=Mia (EN, F)/mimo/128;Chloe=Chloe (EN, F)/mimo/128;Milo=Milo (EN, M)/mimo/128;Dean=Dean (EN, M)/mimo/128
+V|mimo|Xiaomi MiMo|openAI|https://api.xiaomimimo.com|true|Recognition + synthesis|xiaomimimo|mic.and.signal.meter|orange|nil|mimo-v2.5-asr=MiMo ASR v2.5/mimo/16;mimo_default=MiMo 默认 (Auto)/mimo/128;冰糖=冰糖 (中文, 女)/mimo/128;茉莉=茉莉 (中文, 女)/mimo/128;苏打=苏打 (中文, 男)/mimo/128;白桦=白桦 (中文, 男)/mimo/128;Mia=Mia (EN, F)/mimo/128;Chloe=Chloe (EN, F)/mimo/128;Milo=Milo (EN, M)/mimo/128;Dean=Dean (EN, M)/mimo/128;mimo-v2.5-tts-voicedesign=MiMo 音色设计 (VoiceDesign)/mimo/128;mimo-v2.5-tts-voiceclone=MiMo 音色克隆 (VoiceClone)/mimo/128
 V|fishaudio|Fish Audio|openAI|https://api.fish.audio/compat/v1|false|Recognition + synthesis|fish.audio|fish|teal|Copy a voice ID from the voice library on fish.audio (or from a voice you cloned) and paste it under Add Custom Model of this provider. For free development use fish-audio/s2.1-pro-free.|fish-audio/s2.1-pro-free=Fish S2.1 Pro (Free)/fishaudio/128;fish-audio/s2.1-pro=Fish S2.1 Pro/fishaudio/128;fish-audio/transcribe-1=Fish Transcribe-1 (ASR)/fishaudio/16
 V|finevoice|FineVoice|openAI|https://apis.finevoice.ai|false|Speech synthesis (TTS)|finevoice|waveform|purple|Pick a voice from the FineVoice voice library (or clone your own), then add it under Add Custom Model of this provider and select it for voice output.|finevoice=FineVoice (pick a voice first)/finevoice/128
 """#
@@ -352,17 +366,21 @@ check("Kimi: China first in Chinese, International first otherwise",
       r["default.moonshot.zh"] == "openAI https://api.moonshot.cn/v1" && r["default.moonshot.en"] == "openAI https://api.moonshot.ai/v1")
 check("Zhipu defaults to BigModel /v4", r["default.zhipu.zh"] == "openAI https://open.bigmodel.cn/api/paas/v4")
 check("Qwen defaults to DashScope compatible-mode", r["default.alibaba.zh"] == "openAI https://dashscope.aliyuncs.com/compatible-mode/v1")
-check("voice endpoints keep the old voice base URLs",
-      r["default.alibaba.voice"] == "openAI https://dashscope.aliyuncs.com/compatible-mode" && r["default.doubao.voice"] == "openAI https://openspeech.bytedance.com")
+check("voice endpoints: Alibaba by UI region; MiniMax defaults International (defaultRegion), China pickable [batch16-A]",
+      r["default.alibaba.voice.cn"] == "openAI https://dashscope.aliyuncs.com/compatible-mode"
+      && r["default.alibaba.voice"] == "openAI https://dashscope-intl.aliyuncs.com/compatible-mode"
+      && r["default.minimax.voice.cn"] == "anthropic https://api.minimax.io"
+      && r["default.minimax.voice.en"] == "anthropic https://api.minimax.io"
+      && r["default.doubao.voice"] == "openAI https://openspeech.bytedance.com")
 check("only the local servers need no key", r["noKey"] == "ollama,lmstudio")
 check("[FEAT-261104-09] two list sections: cloud, local", r["groups"] == "cloud,local")
 check("[FEAT-261104-09] cloud: one fixed order, most used first, voice-only vendors included",
       r["cloud"] == "deepseek,moonshot,zhipu,alibaba,minimax,doubao,stepfun,mimo,siliconflow,groq,mistral,together,fireworks,cerebras,opencode,nvidia,huggingface,modelscope,qianfan,longcat,elevenlabs,fishaudio,finevoice,deepgram,azure-tts,xunfei", r["cloud"] ?? "")
 check("[FEAT-261104-09] local: Ollama and LM Studio", r["local"] == "ollama,lmstudio")
 check("a protocol the plan lacks falls back to one it has", r["settle.codingHasNoAnthropic"] == "global coding openAI", r["settle.codingHasNoAnthropic"] ?? "")
-check("switching use to voice lands on the voice endpoint", r["settle.useSwitchToVoice"] == "https://api.minimax.io")
-check("labels: plan and region named; voice keeps the bare name",
-      r["label.zhipuCoding"] == "Zhipu GLM (International site, Coding Plan)" && r["label.voice"] == "MiniMax", "\(r["label.zhipuCoding"] ?? "") / \(r["label.voice"] ?? "")")
+check("switching use to voice lands on the China voice endpoint [batch16-A]", r["settle.useSwitchToVoice"] == "https://api.minimaxi.com")
+check("labels: plan and region named; a two-region voice endpoint names its site [batch16-A]",
+      r["label.zhipuCoding"] == "Zhipu GLM (International site, Coding Plan)" && r["label.voice"] == "MiniMax (International site)", "\(r["label.zhipuCoding"] ?? "") / \(r["label.voice"] ?? "")")
 
 print("\n[2b] Fish Audio template and routing  [FEAT-261105-02]")
 check("Fish: one voice endpoint, OpenAI type, compat base prefilled, appendV1 off, key page, cloud",
@@ -387,6 +405,24 @@ check("factory: OpenAI and Fish bases are untouched by the FineVoice marker",
       r["fine.route.openai"] == "generic" && r["fine.route.fish"] == "fishAudio")
 check("seeds by URL: a hand-typed apis.finevoice.ai gets the FineVoice placeholder, OpenAI none",
       r["fine.seedsByURL"] == "finevoice nil", r["fine.seedsByURL"] ?? "")
+
+print("\n[2d] batch16-A voice endpoints and routing")
+check("factory: Azure China (azure.cn) and Azure global both route to Azure TTS",
+      r["b16.route.azurecn"] == "azureTTS" && r["b16.route.azurecom"] == "azureTTS")
+check("factory: OpenAI and a relay stay generic (OpenAIVoiceProvider)",
+      r["b16.route.openai"] == "generic" && r["b16.route.relay"] == "generic")
+check("factory: MiniMax China and DashScope International route to their vendors",
+      r["b16.route.minimaxcn"] == "minimax" && r["b16.route.dashintl"] == "alibaba")
+check("seeds by URL: an azure.cn base gets the Azure entries", r["b16.azureSeedsByURL"] == "azure-tts")
+check("MiniMax: International + China voice endpoints, each with its site key page",
+      r["b16.minimaxVoiceEndpoints"] == "global https://api.minimax.io key=https://platform.minimax.io/user-center/basic-information/interface-key,cn https://api.minimaxi.com key=https://platform.minimaxi.com/user-center/basic-information/interface-key",
+      r["b16.minimaxVoiceEndpoints"] ?? "")
+check("Alibaba: China + International voice endpoints, same 12 seeds, site key pages",
+      r["b16.alibabaVoiceEndpoints"] == "cn https://dashscope.aliyuncs.com/compatible-mode key=https://bailian.console.aliyun.com/?tab=model#/api-key models=12,global https://dashscope-intl.aliyuncs.com/compatible-mode key=https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key models=12",
+      r["b16.alibabaVoiceEndpoints"] ?? "")
+check("MiMo seeds include voicedesign / voiceclone entries",
+      (r["b16.mimoEntries"] ?? "").hasSuffix("mimo-v2.5-tts-voicedesign,mimo-v2.5-tts-voiceclone"),
+      r["b16.mimoEntries"] ?? "")
 
 // MARK: [3] final URLs
 print("\n[3] final request URLs")

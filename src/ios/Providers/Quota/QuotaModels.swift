@@ -42,6 +42,19 @@ enum QuotaVendor: String, Codable, Sendable, CaseIterable {
     case fishAudio
     /// FineVoice (apis.finevoice.ai): no balance/quota API — console link only.
     case fineVoice
+    /// ElevenLabs (api.elevenlabs.io): the subscription's character allowance
+    /// is queryable with the key (`GET /v1/user/subscription`).
+    case elevenLabs
+    /// Alibaba Bailian / DashScope (dashscope*.aliyuncs.com): no quota or
+    /// balance API the key can read — console link only.
+    case alibaba
+    /// Doubao speech (openspeech.bytedance.com): no quota or balance API the
+    /// key can read — console link only.
+    case doubao
+    /// Azure Speech (*.tts.speech.microsoft.com / *.tts.speech.azure.cn):
+    /// usage lives in the Azure portal, not behind the speech key — console
+    /// link only.
+    case azureSpeech
     case customRelay, unknown
 }
 

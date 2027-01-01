@@ -370,8 +370,14 @@ final class FakeTransport: QuotaHTTPTransport, @unchecked Sendable {
     let body: String
     init(_ body: String) { self.body = body }
     var sentHeaders: [[String: String]] = []
+    var auths: [QuotaAuthStyle] = []
+    var credentials: [String] = []
     func get(_ url: URL, bearer: String, headers: [String: String]) async throws -> QuotaHTTPResponse {
         urls.append(url); bearers.append(bearer); sentHeaders.append(headers)
+        return QuotaHTTPResponse(status: 200, body: Data(body.utf8), headers: [:])
+    }
+    func get(_ url: URL, credential: String, auth: QuotaAuthStyle, headers: [String: String]) async throws -> QuotaHTTPResponse {
+        urls.append(url); credentials.append(credential); auths.append(auth); sentHeaders.append(headers)
         return QuotaHTTPResponse(status: 200, body: Data(body.utf8), headers: [:])
     }
 }
@@ -564,6 +570,80 @@ t("Xiaomi MiMo host → own vendor, no API-key balance, console link",
   && QuotaAdapterRegistry.adapter(for: .xiaomiMiMo).capability(for: desc(.openAI)) == .unsupported(.vendorHasNoQuotaAPI)
   && link(desc(.openAI, base: "https://api.xiaomimimo.com/v1")) == "https://platform.xiaomimimo.com/console/plan-manage")
 t("unknown relay → no link (never built from a user URL)", link(desc(.openAI, base: "https://relay.example.com/v1")) == nil)
+t("MiMo Token Plan host → Xiaomi MiMo (not a relay probe)",
+  QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://token-plan-cn.xiaomimimo.com/v1")) == .xiaomiMiMo
+  && link(desc(.openAI, base: "https://token-plan-cn.xiaomimimo.com/v1")) == "https://platform.xiaomimimo.com/console/plan-manage")
+
+// ── Voice vendors: ElevenLabs quota; Alibaba / Doubao / Azure console-only ──
+print("— Voice vendor quota")
+t("ElevenLabs host → own vendor, active adapter",
+  QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://api.elevenlabs.io")) == .elevenLabs
+  && QuotaAdapterRegistry.adapter(for: .elevenLabs).capability(for: desc(.openAI)).active)
+for host in ["dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com",
+             "coding.dashscope.aliyuncs.com", "coding-intl.dashscope.aliyuncs.com"] {
+    t("DashScope host \(host) → Alibaba, no quota API",
+      QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://\(host)/compatible-mode/v1")) == .alibaba
+      && QuotaAdapterRegistry.adapter(for: .alibaba).capability(for: desc(.openAI)) == .unsupported(.vendorHasNoQuotaAPI))
+}
+t("other aliyuncs.com services are not claimed as Alibaba",
+  QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://maas.aliyuncs.com/v1")) == .customRelay)
+t("Alibaba console: Bailian at home, Model Studio for -intl hosts",
+  link(desc(.openAI, base: "https://dashscope.aliyuncs.com/compatible-mode/v1")) == "https://bailian.console.aliyun.com/"
+  && link(desc(.openAI, base: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1")) == "https://modelstudio.console.alibabacloud.com/")
+t("Doubao speech host → own vendor, no quota API, Volcano speech console",
+  QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://openspeech.bytedance.com")) == .doubao
+  && QuotaAdapterRegistry.adapter(for: .doubao).capability(for: desc(.openAI)) == .unsupported(.vendorHasNoQuotaAPI)
+  && link(desc(.openAI, base: "https://openspeech.bytedance.com")) == "https://console.volcengine.com/speech/new")
+t("Azure Speech regional hosts (global + China) → own vendor, no quota API",
+  QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://eastasia.tts.speech.microsoft.com")) == .azureSpeech
+  && QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://chinaeast2.tts.speech.azure.cn")) == .azureSpeech
+  && QuotaAdapterRegistry.adapter(for: .azureSpeech).capability(for: desc(.openAI)) == .unsupported(.vendorHasNoQuotaAPI))
+t("Azure console: portal.azure.com, portal.azure.cn for the China cloud",
+  link(desc(.openAI, base: "https://eastasia.tts.speech.microsoft.com")) == "https://portal.azure.com/"
+  && link(desc(.openAI, base: "https://chinaeast2.tts.speech.azure.cn")) == "https://portal.azure.cn/")
+t("lookalike hosts stay relays (no vendor claim, relay probe unchanged)",
+  QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://api.elevenlabs.io.evil.example.com")) == .customRelay
+  && QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://dashscope.evil.example.com/v1")) == .customRelay
+  && QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://eastasia.tts.speech.microsoft.com.evil.example.com")) == .customRelay)
+
+let elSub = QuotaSubjectID(vendor: .elevenLabs, accountKey: "k")
+let elJSON = #"{"tier":"creator","character_count":25000,"character_limit":100000,"next_character_count_reset_unix":1800003600,"can_extend_character_limit":true}"#
+let el = try! ElevenLabsQuotaAdapter.parse(Data(elJSON.utf8), subjectId: elSub, now: now)
+let elPool = el.pools[0]
+t("ElevenLabs: one allowance pool, used 25000 of 100000 characters, 75000 left",
+  el.pools.count == 1 && elPool.kind == .allowance && elPool.unit == .custom(name: "characters")
+  && elPool.amounts?.used == 25000 && elPool.amounts?.total == 100000 && elPool.amounts?.remaining == 75000)
+t("ElevenLabs percent computed from used/limit: 25%",
+  elPool.amounts?.computedUtilization(kind: .allowance, unlimited: false) == QuotaUtilization(percent: 25, basis: .computed)
+  && QuotaStatusRules.poolStatus(elPool, now: now).utilization?.percent == 25)
+t("ElevenLabs tier kept as the plan", el.plan?.rawId == "creator")
+t("ElevenLabs reset rides in a month window with no amounts of its own",
+  elPool.windows.count == 1 && elPool.windows[0].id == "month"
+  && elPool.windows[0].resetsAt == Date(timeIntervalSince1970: 1800003600)
+  && elPool.windows[0].amounts == nil && elPool.windows[0].reportedUsedFraction == nil)
+t("ElevenLabs pool bound account-wide (vendorDocumented)",
+  el.bindings == [QuotaPoolBinding(poolKey: elPool.id, target: .subject, evidence: .vendorDocumented)])
+t("ElevenLabs missing character_limit → unsupportedResponse, never a guessed cap",
+  { do { _ = try ElevenLabsQuotaAdapter.parse(Data(#"{"tier":"free","character_count":10}"#.utf8), subjectId: elSub, now: now); return false }
+    catch let e as QuotaFetchError { return e.kind == .unsupportedResponse } catch { return false } }())
+let elNoReset = try! ElevenLabsQuotaAdapter.parse(Data(#"{"character_count":100000,"character_limit":100000}"#.utf8), subjectId: elSub, now: now)
+t("ElevenLabs without tier/reset still parses; 100% used → exhausted",
+  elNoReset.plan == nil && elNoReset.pools[0].windows.isEmpty
+  && QuotaStatusRules.poolStatus(elNoReset.pools[0], now: now).status == .exhausted)
+let fakeEL = FakeTransport(elJSON)
+let semEL = DispatchSemaphore(value: 0)
+var fetchedEL: QuotaFetchOutcome?
+Task {
+    fetchedEL = try? await ElevenLabsQuotaAdapter().fetch(QuotaFetchContext(
+        descriptor: desc(.openAI, base: "https://api.elevenlabs.io/some/custom/path"), subjectId: elSub,
+        credential: "xi-secret", transport: fakeEL, now: now))
+    semEL.signal()
+}
+semEL.wait()
+t("ElevenLabs request: fixed subscription URL, xi-api-key auth, no Bearer",
+  fakeEL.urls == [URL(string: "https://api.elevenlabs.io/v1/user/subscription")!]
+  && fakeEL.auths == [.apiKeyHeader("xi-api-key")] && fakeEL.credentials == ["xi-secret"]
+  && fakeEL.bearers.isEmpty && fetchedEL?.snapshot.pools.count == 1)
 
 // ── Relays: probe by data structure (sub2api / New API / billing) ─────
 print("— Relay probe")
@@ -1019,6 +1099,20 @@ do {
           chatModelsSrc.contains("Page(text: quota.text, highlights: [quota.highlight], tier: quota.tier)")
           && source("Views/Chat/ChatInputBar.swift").contains("if let tone = page.tier.highlightColor {")
           && source("Views/Chat/Voice/InlineVoiceInputView.swift").contains("usageTint(for: hint.quotaTier)"))
+}
+do {
+    // Voice detail: quota is for every voice instance, rendered once and
+    // outside the Fish/Fine vendor sections.
+    let shadow = source("Views/Providers/ShadowVoiceProviderDetailView.swift")
+    let vendorDef = shadow.range(of: "private var vendorSections")!
+    let bodyStart = shadow.range(of: "var body: some View")!
+    let vendorBody = String(shadow[vendorDef.lowerBound..<bodyStart.lowerBound])
+    let quotaIdx = shadow.range(of: "ProviderQuotaSection(instance: instance, consoleURL:")?.lowerBound
+    let vendorUseIdx = shadow.range(of: "\n            vendorSections\n")?.lowerBound
+    check("shadow voice detail: quota section once, for all voice instances (not Fish/Fine-gated)",
+          shadow.components(separatedBy: "ProviderQuotaSection(instance: instance, consoleURL:").count - 1 == 1
+          && !vendorBody.contains("ProviderQuotaSection")
+          && quotaIdx != nil && vendorUseIdx != nil && bodyStart.lowerBound < quotaIdx! && quotaIdx! < vendorUseIdx!)
 }
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

@@ -379,6 +379,47 @@ struct ProviderTemplate: Identifiable {
 
     // MARK: Data
 
+    /// [batch16-A] Bailian voice seeds, shared by the China and
+    /// International voice endpoints. System voices are coupled to a model
+    /// version (official timbre list): _v2 voices read with cosyvoice-v2,
+    /// _v3 with cosyvoice-v3-flash, longanhuan / longanyang with
+    /// cosyvoice-v3-plus; AlibabaVoiceProvider maps each entry accordingly.
+    static let alibabaVoiceModels: [LLMModel] = [
+        LLMModel(id: "qwen3-asr-flash", displayName: "Qwen3 ASR Flash",
+                 provider: "alibaba", modalityOverride: .audioInput),
+        LLMModel(id: "cosyvoice-v2", displayName: "CosyVoice v2",
+                 provider: "alibaba", modalityOverride: .audioOutput),
+        LLMModel(id: "longxiaochun_v2", displayName: "龙小淳 (CosyVoice v2, 女)",
+                 provider: "alibaba", modalityOverride: .audioOutput),
+        LLMModel(id: "longxiaoxia_v2", displayName: "龙小夏 (CosyVoice v2, 女)",
+                 provider: "alibaba", modalityOverride: .audioOutput),
+        LLMModel(id: "longwan_v2", displayName: "龙婉 (CosyVoice v2, 女)",
+                 provider: "alibaba", modalityOverride: .audioOutput),
+        LLMModel(id: "longyumi_v2", displayName: "YUMI (CosyVoice v2, 女)",
+                 provider: "alibaba", modalityOverride: .audioOutput),
+        LLMModel(id: "longxiaobai_v2", displayName: "龙小白 (CosyVoice v2, 女)",
+                 provider: "alibaba", modalityOverride: .audioOutput),
+        LLMModel(id: "longxiaocheng_v2", displayName: "龙小诚 (CosyVoice v2, 男)",
+                 provider: "alibaba", modalityOverride: .audioOutput),
+        LLMModel(id: "longxiaochun_v3", displayName: "龙小淳 (CosyVoice v3, 女)",
+                 provider: "alibaba", modalityOverride: .audioOutput),
+        LLMModel(id: "longwan_v3", displayName: "龙婉 (CosyVoice v3, 女)",
+                 provider: "alibaba", modalityOverride: .audioOutput),
+        LLMModel(id: "longanhuan", displayName: "龙安欢 (CosyVoice v3 Plus, 女)",
+                 provider: "alibaba", modalityOverride: .audioOutput),
+        LLMModel(id: "longanyang", displayName: "龙安洋 (CosyVoice v3 Plus, 男)",
+                 provider: "alibaba", modalityOverride: .audioOutput),
+    ]
+
+    /// [batch16-A] MiniMax voice seeds, shared by the International and
+    /// China voice endpoints.
+    static let minimaxVoiceModels: [LLMModel] = [
+        LLMModel(id: "speech-2.8-hd", displayName: "MiniMax Speech 2.8 HD",
+                 provider: "minimax", modalityOverride: .audioOutput),
+        LLMModel(id: "speech-2.8-turbo", displayName: "MiniMax Speech 2.8 Turbo",
+                 provider: "minimax", modalityOverride: .audioOutput),
+    ]
+
     static let all: [ProviderTemplate] = [
         ProviderTemplate(
             id: "deepseek", name: "DeepSeek", nameZh: "DeepSeek", group: .cloud,
@@ -453,12 +494,14 @@ struct ProviderTemplate: Identifiable {
                        capability: AppLocalized("Recognition + synthesis", comment: "Voice provider capability"),
                        note: nil,
                        keyApplyURL: nil,
-                       mockModels: [
-                        LLMModel(id: "qwen3-asr-flash", displayName: "Qwen3 ASR Flash",
-                                 provider: "alibaba", modalityOverride: .audioInput),
-                        LLMModel(id: "cosyvoice-v2", displayName: "CosyVoice v2",
-                                 provider: "alibaba", modalityOverride: .audioOutput),
-                    ]),
+                       mockModels: alibabaVoiceModels),
+                // [batch16-A] International (Singapore) voice endpoint.
+                .voice(.openAI, "https://dashscope-intl.aliyuncs.com/compatible-mode", appendV1: true,
+                       markers: BailianEndpoint.markers, region: .global,
+                       capability: AppLocalized("Recognition + synthesis", comment: "Voice provider capability"),
+                       note: nil,
+                       keyApplyURL: nil,
+                       mockModels: alibabaVoiceModels),
             ]
         ),
         ProviderTemplate(
@@ -481,12 +524,15 @@ struct ProviderTemplate: Identifiable {
                        capability: AppLocalized("Speech synthesis (TTS)", comment: "Voice provider capability"),
                        note: nil,
                        keyApplyURL: nil,
-                       mockModels: [
-                        LLMModel(id: "speech-2.8-hd", displayName: "MiniMax Speech 2.8 HD",
-                                 provider: "minimax", modalityOverride: .audioOutput),
-                        LLMModel(id: "speech-2.8-turbo", displayName: "MiniMax Speech 2.8 Turbo",
-                                 provider: "minimax", modalityOverride: .audioOutput),
-                    ]),
+                       mockModels: minimaxVoiceModels),
+                // [batch16-A] China-site voice endpoint (accounts and keys
+                // are not shared with the International site).
+                .voice(.anthropic, "https://api.minimaxi.com", appendV1: false,
+                       markers: ["minimax"], region: .cn,
+                       capability: AppLocalized("Speech synthesis (TTS)", comment: "Voice provider capability"),
+                       note: nil,
+                       keyApplyURL: nil,
+                       mockModels: minimaxVoiceModels),
             ]
         ),
         ProviderTemplate(
@@ -596,6 +642,12 @@ struct ProviderTemplate: Identifiable {
                         LLMModel(id: "Milo", displayName: "Milo (EN, M)",
                                  provider: "mimo", modalityOverride: .audioOutput),
                         LLMModel(id: "Dean", displayName: "Dean (EN, M)",
+                                 provider: "mimo", modalityOverride: .audioOutput),
+                        // [batch16-A] Reachable with the description / sample
+                        // set in the provider's voice settings.
+                        LLMModel(id: "mimo-v2.5-tts-voicedesign", displayName: "MiMo 音色设计 (VoiceDesign)",
+                                 provider: "mimo", modalityOverride: .audioOutput),
+                        LLMModel(id: "mimo-v2.5-tts-voiceclone", displayName: "MiMo 音色克隆 (VoiceClone)",
                                  provider: "mimo", modalityOverride: .audioOutput),
                     ]),
             ]
@@ -893,7 +945,7 @@ struct ProviderTemplate: Identifiable {
             note: nil,
             endpoints: [
                 .voice(.openAI, "https://eastasia.tts.speech.microsoft.com", appendV1: false,
-                       markers: ["tts.speech.microsoft.com"], region: nil,
+                       markers: ["tts.speech.microsoft.com", "tts.speech.azure.cn"], region: nil,
                        capability: AppLocalized("Speech synthesis (TTS)", comment: "Voice provider capability"),
                        note: AppLocalized("Enter the Azure Speech Services subscription key. Set the base URL to your region, e.g. https://eastasia.tts.speech.microsoft.com", comment: "Azure TTS note"),
                        keyApplyURL: nil,

@@ -93,8 +93,32 @@ enum QuotaVendorDetector {
         case "api.xiaomimimo.com": return .xiaomiMiMo
         case "api.fish.audio": return .fishAudio
         case "apis.finevoice.ai": return .fineVoice
-        default: return nil
+        case "api.elevenlabs.io": return .elevenLabs
+        case "openspeech.bytedance.com": return .doubao
+        default: break
         }
+        // Pattern hosts: the vendor serves many regional / plan subdomains.
+        // Each rule stays inside the vendor's own domain, so a lookalike
+        // relay host still falls through to .customRelay.
+        // MiMo Token Plan (token-plan-cn.xiaomimimo.com and siblings).
+        if host.hasSuffix(".xiaomimimo.com"),
+           host.split(separator: ".").first?.hasPrefix("token-plan") == true {
+            return .xiaomiMiMo
+        }
+        // DashScope / Bailian: dashscope.aliyuncs.com, dashscope-intl.…,
+        // coding.dashscope.… and coding-intl.dashscope.… — a label starting
+        // with "dashscope" under aliyuncs.com. Other aliyuncs.com services
+        // (e.g. maas) are not claimed.
+        if host.hasSuffix(".aliyuncs.com"),
+           host.split(separator: ".").contains(where: { $0.hasPrefix("dashscope") }) {
+            return .alibaba
+        }
+        // Azure Speech regional endpoints, global and China clouds.
+        if host == "tts.speech.microsoft.com" || host.hasSuffix(".tts.speech.microsoft.com")
+            || host == "tts.speech.azure.cn" || host.hasSuffix(".tts.speech.azure.cn") {
+            return .azureSpeech
+        }
+        return nil
     }
 }
 
@@ -107,15 +131,47 @@ struct QuotaHTTPResponse: Sendable {
     var headers: [String: String]
 }
 
+/// How the credential is presented. Most vendors take a Bearer token;
+/// ElevenLabs takes the raw key in its own `xi-api-key` header instead, and
+/// sending it as a Bearer token as well would put the key in a header the
+/// vendor never asked for.
+enum QuotaAuthStyle: Sendable, Equatable {
+    case bearer
+    /// Raw credential as the value of the named header, no Authorization.
+    case apiKeyHeader(String)
+}
+
 protocol QuotaHTTPTransport: Sendable {
     /// `headers` are extra request headers (e.g. the Claude CLI fingerprint);
     /// never logged.
     func get(_ url: URL, bearer: String, headers: [String: String]) async throws -> QuotaHTTPResponse
+    /// Same request with an explicit auth style. A conformer that can go on
+    /// the network MUST override this: the default below can only forward to
+    /// the Bearer entry point, which is right for test doubles (they record
+    /// the header) and wrong on the wire.
+    func get(_ url: URL, credential: String, auth: QuotaAuthStyle,
+             headers: [String: String]) async throws -> QuotaHTTPResponse
 }
 
 extension QuotaHTTPTransport {
     func get(_ url: URL, bearer: String) async throws -> QuotaHTTPResponse {
         try await get(url, bearer: bearer, headers: [:])
+    }
+
+    func get(_ url: URL, credential: String, auth: QuotaAuthStyle) async throws -> QuotaHTTPResponse {
+        try await get(url, credential: credential, auth: auth, headers: [:])
+    }
+
+    func get(_ url: URL, credential: String, auth: QuotaAuthStyle,
+             headers: [String: String]) async throws -> QuotaHTTPResponse {
+        switch auth {
+        case .bearer:
+            return try await get(url, bearer: credential, headers: headers)
+        case .apiKeyHeader(let name):
+            var headers = headers
+            headers[name] = credential
+            return try await get(url, bearer: "", headers: headers)
+        }
     }
 }
 
@@ -143,10 +199,22 @@ final class QuotaURLSessionTransport: QuotaHTTPTransport, @unchecked Sendable {
     }
 
     func get(_ url: URL, bearer: String, headers: [String: String]) async throws -> QuotaHTTPResponse {
+        try await get(url, credential: bearer, auth: .bearer, headers: headers)
+    }
+
+    func get(_ url: URL, credential: String, auth: QuotaAuthStyle,
+             headers: [String: String]) async throws -> QuotaHTTPResponse {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-        req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+        // Auth last: an extra header can never shadow or duplicate it.
+        switch auth {
+        case .bearer:
+            req.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
+        case .apiKeyHeader(let name):
+            req.setValue(nil, forHTTPHeaderField: "Authorization")
+            req.setValue(credential, forHTTPHeaderField: name)
+        }
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse else {
@@ -311,10 +379,15 @@ enum QuotaAdapterRegistry {
             return UnsupportedQuotaAdapter(vendor: vendor, reason: .passiveNotImplemented)
         case .antigravity:
             return UnsupportedQuotaAdapter(vendor: vendor, reason: .passiveNotImplemented)
-        case .xAI, .xiaomiMiMo, .openCode, .fineVoice:
+        case .xAI, .xiaomiMiMo, .openCode, .fineVoice, .alibaba, .doubao, .azureSpeech:
+            // Named vendors with no key-readable quota API: the unsupported
+            // adapter (plus the console link) also keeps these hosts out of
+            // the relay capability probe.
             return UnsupportedQuotaAdapter(vendor: vendor, reason: .vendorHasNoQuotaAPI)
         case .fishAudio:
             return FishAudioQuotaAdapter()
+        case .elevenLabs:
+            return ElevenLabsQuotaAdapter()
         case .kimiCode:
             return KimiCodeQuotaAdapter()
         case .miniMax:
@@ -492,6 +565,66 @@ struct FishAudioQuotaAdapter: ProviderQuotaAdapter {
             return nil
         }
         return search(obj, depth: 2)
+    }
+}
+
+// MARK: - ElevenLabs
+
+/// `GET https://api.elevenlabs.io/v1/user/subscription` (documented; fixed
+/// host, key in the `xi-api-key` header — ElevenLabs does not take Bearer).
+/// `{"tier":"creator","character_count":12345,"character_limit":100000,
+///   "next_character_count_reset_unix":1800000000,...}`
+/// The character allowance is one account-wide pool shown as used / limit;
+/// the reset rides in a month window that carries no amounts of its own, so
+/// the figures are never displayed or judged twice. Only the four fields
+/// above are read; the rest of the subscription object is dropped.
+struct ElevenLabsQuotaAdapter: ProviderQuotaAdapter {
+    var adapterId: String { "elevenlabs.subscription" }
+    var vendor: QuotaVendor { .elevenLabs }
+    static let endpoint = "api.elevenlabs.io/v1/user/subscription"
+
+    func capability(for d: QuotaInstanceDescriptor) -> QuotaCapability { .activeQuery() }
+
+    func fetch(_ ctx: QuotaFetchContext) async throws -> QuotaFetchOutcome {
+        let r = try await ctx.transport.get(URL(string: "https://\(Self.endpoint)")!,
+                                            credential: ctx.credential, auth: .apiKeyHeader("xi-api-key"))
+        if let e = QuotaHTTP.error(for: r, endpoint: Self.endpoint, now: ctx.now) { throw e }
+        let snap = try Self.parse(r.body, subjectId: ctx.subjectId, adapterId: adapterId, now: ctx.now,
+                                  clockOffset: QuotaHTTP.clockOffset(r, now: ctx.now))
+        return QuotaFetchOutcome(snapshot: snap, isComplete: true)
+    }
+
+    static func parse(_ data: Data, subjectId: QuotaSubjectID, adapterId: String = "elevenlabs.subscription",
+                      now: Date, clockOffset: TimeInterval? = nil) throws -> UpstreamQuotaSnapshot {
+        let obj = try QuotaHTTP.jsonObject(data, endpoint: endpoint)
+        // Both figures or nothing: a used count without its limit (or the
+        // reverse) cannot be shown as an allowance, and neither is ever
+        // guessed as zero.
+        guard let used = QuotaDecimalParser.parse(obj["character_count"]),
+              let limit = QuotaDecimalParser.parse(obj["character_limit"]) else {
+            throw QuotaFetchError(kind: .unsupportedResponse, detail: "missing character_count/character_limit")
+        }
+        let prov = officialProvenance(adapterId: adapterId, endpoint: endpoint)
+        let tier = (obj["tier"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        var windows: [QuotaWindow] = []
+        if let reset = QuotaDecimalParser.parse(obj["next_character_count_reset_unix"]), reset > 0 {
+            windows.append(QuotaWindow(
+                id: "month", calendarPeriod: .month, isRolling: false,
+                resetsAt: Date(timeIntervalSince1970: NSDecimalNumber(decimal: reset).doubleValue),
+                observedAt: now, provenance: prov))
+        }
+        let key = QuotaPoolKey(subject: subjectId, family: "characters")
+        let pool = QuotaPool(
+            id: key, subjectId: subjectId, kind: .allowance, unit: .custom(name: "characters"),
+            vendorLabel: "Characters",
+            amounts: QuotaAmounts(total: limit, used: used, remaining: limit - used),
+            windows: windows, verdict: nil, unlimited: false,
+            provenance: prov, observedAt: now)
+        return UpstreamQuotaSnapshot(
+            id: UUID(), subjectId: subjectId, provenance: prov, capturedAt: now,
+            serverClockOffset: clockOffset,
+            plan: tier.map { QuotaPlan(rawId: $0, tierName: $0) }, pools: [pool],
+            bindings: [accountWideBinding(pool.id)], accountAvailable: nil)
     }
 }
 
@@ -1025,6 +1158,18 @@ enum QuotaConsoleLink {
         case .openCode: raw = "https://opencode.ai/auth"
         case .fishAudio: raw = "https://fish.audio/app/developers"
         case .fineVoice: raw = "https://finevoice.ai/rewards"
+        case .elevenLabs: raw = "https://elevenlabs.io/app/subscription"
+        // Bailian console; the international (Model Studio) console for the
+        // -intl DashScope hosts.
+        case .alibaba:
+            raw = host.contains("-intl") ? "https://modelstudio.console.alibabacloud.com/"
+                                         : "https://bailian.console.aliyun.com/"
+        // Volcano Engine speech console.
+        case .doubao: raw = "https://console.volcengine.com/speech/new"
+        // Azure portal; the China cloud has its own.
+        case .azureSpeech:
+            raw = host.hasSuffix(".azure.cn") ? "https://portal.azure.cn/"
+                                              : "https://portal.azure.com/"
         case .siliconFlow, .geminiAPIKey, .geminiCodeAssist, .antigravity, .xAI, .githubCopilot,
              .customRelay, .unknown:
             raw = nil

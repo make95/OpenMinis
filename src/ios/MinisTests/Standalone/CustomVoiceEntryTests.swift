@@ -110,10 +110,10 @@ for l in out.split(separator: "\n").map(String.init) {
 }
 
 print("[1] who gets Add Custom Voice")
-for v in ["fish", "elevenlabs", "minimax.openai", "minimax.anthropic", "doubao", "alibaba", "zhipu", "xunfei"] {
+for v in ["fish", "elevenlabs", "minimax.openai", "minimax.anthropic", "doubao", "alibaba", "zhipu", "xunfei", "azure", "mimo", "openai"] {
     check("shown: \(v)", r["offer.\(v)"] == "true", r["offer.\(v)"] ?? "-")
 }
-for v in ["deepgram", "azure", "groq", "mimo", "openai", "anthropicPlain", "gemini"] {
+for v in ["deepgram", "groq", "anthropicPlain", "gemini"] {
     check("not shown: \(v)", r["offer.\(v)"] == "false", r["offer.\(v)"] ?? "-")
 }
 check("the entry follows the hint (one rule)", factory.contains("hint(for: vendor) != nil"))

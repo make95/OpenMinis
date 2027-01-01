@@ -106,7 +106,12 @@ enum VoiceProviderFactory {
                 // state change. A missing key is already visible from the
                 // Keychain miss line at the read itself.
                 logger.debug("Doubao voice provider: base=\(normalizedBase) keyLen=\(apiKey?.count ?? -1)")
-                return DoubaoVoiceProvider(providerId: instance.id, apiKey: apiKey)
+                // [batch16-A] Honour a custom base (proxy / regional host);
+                // the provider defaults to openspeech.bytedance.com and
+                // splits an old-console "APP ID;Access Token" key itself.
+                return DoubaoVoiceProvider(providerId: instance.id,
+                                           baseURL: custom ?? "https://openspeech.bytedance.com",
+                                           apiKey: apiKey)
             case .xunfei:
                 // iFlytek / Xunfei: the API-key field carries "appId;apiKey;apiSecret".
                 let p = Self.splitCompound(apiKey)
@@ -151,9 +156,15 @@ enum VoiceProviderFactory {
                                           baseURL: custom ?? "https://open.bigmodel.cn",
                                           apiKey: apiKey)
             case .generic:
-                return VoiceProvider(providerId: instance.id,
-                                     baseURL: custom ?? "https://api.openai.com",
-                                     apiKey: apiKey)
+                // [batch16-A] api.openai.com and every OpenAI-compatible
+                // relay: OpenAIVoiceProvider maps voice-name entries
+                // (alloy, marin, ...) and model entries (tts-1,
+                // gpt-4o-mini-tts) onto /v1/audio/speech, and leaves a
+                // relay's own model ids exactly as the generic provider
+                // sent them.
+                return OpenAIVoiceProvider(providerId: instance.id,
+                                           baseURL: custom ?? "https://api.openai.com",
+                                           apiKey: apiKey)
             }
 
         // xAI Grok ---------------------------------------------------------
@@ -228,7 +239,10 @@ extension VoiceProviderFactory {
         if normalizedBase.contains("xfyun") { return .xunfei }
         if normalizedBase.contains("xiaomimimo") { return .mimo }
         if normalizedBase.contains("elevenlabs") { return .elevenLabs }
-        if normalizedBase.contains("tts.speech.microsoft.com") { return .azureTTS }
+        // [batch16-A] Azure China (21Vianet) hosts end in azure.cn:
+        // <region>.tts.speech.azure.cn.
+        if normalizedBase.contains("tts.speech.microsoft.com")
+            || normalizedBase.contains("tts.speech.azure.cn") { return .azureTTS }
         if normalizedBase.contains("deepgram") { return .deepgram }
         // [FEAT-261105-02] api.fish.audio, with or without the /compat path.
         if normalizedBase.contains("fish.audio") { return .fishAudio }
@@ -290,6 +304,19 @@ enum CustomVoiceEntryPolicy {
         case .fineVoice:
             return AppLocalized("Custom voice: enter a FineVoice voice name or ID (from the voice library on finevoice.ai, or a voice you cloned) and turn on Audio output.",
                                 comment: "Add Custom Model hint for FineVoice voices")
+        case .mimo:
+            // [batch16-A]
+            return AppLocalized("Custom voice: enter a MiMo preset voice name (for example 冰糖 or Mia), or mimo-v2.5-tts-voicedesign / mimo-v2.5-tts-voiceclone with the description or sample set in this provider's voice settings, and turn on Audio output.",
+                                comment: "Add Custom Model hint for MiMo voices; keep mimo-v2.5-tts-voicedesign / mimo-v2.5-tts-voiceclone as is")
+        case .azureTTS:
+            // [batch16-A]
+            return AppLocalized("Custom voice: enter an Azure voice name (for example zh-CN-XiaoxiaoNeural) and turn on Audio output.",
+                                comment: "Add Custom Model hint for Azure TTS voices; keep zh-CN-XiaoxiaoNeural as is")
+        case .generic:
+            // [batch16-A] Covers OpenAI itself and OpenAI-compatible
+            // relays, so the wording stays vendor-neutral.
+            return AppLocalized("Custom voice: enter a voice name your speech endpoint accepts (for OpenAI: alloy, nova, marin, cedar, ...) and turn on Audio output. It is read by the model set in this provider's voice settings, or gpt-4o-mini-tts.",
+                                comment: "Add Custom Model hint for OpenAI / compatible speech voices; keep the voice names and gpt-4o-mini-tts as is")
         default:
             return nil
         }
@@ -313,6 +340,9 @@ enum CustomVoiceEntryPolicy {
         case .doubao:     return "S_xxxxxxxx"
         case .alibaba:    return "cosyvoice-v3-plus-myvoice-xxxxxxxx"
         case .xunfei:     return "x5_clone:<res_id>"
+        case .mimo:       return "冰糖"
+        case .azureTTS:   return "zh-CN-XiaoxiaoNeural"
+        case .generic:    return "alloy"
         default:          return nil
         }
     }

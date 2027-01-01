@@ -172,13 +172,13 @@ let elv1 = ElevenLabsVoiceProvider(providerId: "e", baseURL: "https://api.eleven
 let snapshots: [(String, String, String)] = [
     ("snapshot.minimax.modelAsVoice",
      built(mm, VoiceOutputRequest(input: "你好", model: "speech-2.8-hd", voice: "speech-2.8-hd")),
-     #"POST https://api.minimax.io/v1/t2a_v2 | Authorization=Bearer sk-mm;Content-Type=application/json | {"audio_setting":{"bitrate":128000,"format":"mp3","sample_rate":32000},"model":"speech-2.8-hd","stream":false,"text":"你好","voice_setting":{"pitch":0,"speed":100,"voice_id":"female-shaonv","vol":100}}"#),
+     #"POST https://api.minimax.io/v1/t2a_v2 | Authorization=Bearer sk-mm;Content-Type=application/json | {"audio_setting":{"bitrate":128000,"format":"mp3","sample_rate":32000},"model":"speech-2.8-hd","stream":false,"text":"你好","voice_setting":{"speed":1,"voice_id":"female-shaonv","vol":1}}"#),
     ("snapshot.minimax.systemVoice",
      built(mm, VoiceOutputRequest(input: "你好", model: "speech-2.8-turbo", voice: "female-shaonv", speed: 1.5)),
-     #"POST https://api.minimax.io/v1/t2a_v2 | Authorization=Bearer sk-mm;Content-Type=application/json | {"audio_setting":{"bitrate":128000,"format":"mp3","sample_rate":32000},"model":"speech-2.8-turbo","stream":false,"text":"你好","voice_setting":{"pitch":0,"speed":150,"voice_id":"female-shaonv","vol":100}}"#),
+     #"POST https://api.minimax.io/v1/t2a_v2 | Authorization=Bearer sk-mm;Content-Type=application/json | {"audio_setting":{"bitrate":128000,"format":"mp3","sample_rate":32000},"model":"speech-2.8-turbo","stream":false,"text":"你好","voice_setting":{"speed":1.5,"voice_id":"female-shaonv","vol":1}}"#),
     ("snapshot.minimax.defaults",
      built(mm, VoiceOutputRequest(input: "hi")),
-     #"POST https://api.minimax.io/v1/t2a_v2 | Authorization=Bearer sk-mm;Content-Type=application/json | {"audio_setting":{"bitrate":128000,"format":"mp3","sample_rate":32000},"model":"speech-2.8-hd","stream":false,"text":"hi","voice_setting":{"pitch":0,"speed":100,"voice_id":"female-shaonv","vol":100}}"#),
+     #"POST https://api.minimax.io/v1/t2a_v2 | Authorization=Bearer sk-mm;Content-Type=application/json | {"audio_setting":{"bitrate":128000,"format":"mp3","sample_rate":32000},"model":"speech-2.8-hd","stream":false,"text":"hi","voice_setting":{"speed":1,"voice_id":"female-shaonv","vol":1}}"#),
     ("snapshot.doubao.uranus",
      built(db, VoiceOutputRequest(input: "你好", model: "zh_female_cancan_uranus_bigtts", voice: "zh_female_cancan_uranus_bigtts")),
      #"POST https://openspeech.bytedance.com/api/v3/tts/unidirectional | Connection=keep-alive;Content-Type=application/json;X-Api-Key=dk;X-Api-Resource-Id=seed-tts-2.0 | {"req_params":{"audio_params":{"format":"mp3","sample_rate":24000},"speaker":"zh_female_cancan_uranus_bigtts","text":"你好"}}"#),
@@ -193,13 +193,13 @@ let snapshots: [(String, String, String)] = [
      #"POST https://openspeech.bytedance.com/api/v3/tts/unidirectional | Connection=keep-alive;Content-Type=application/json;X-Api-Key=dk;X-Api-Resource-Id=seed-tts-2.0 | {"req_params":{"audio_params":{"format":"mp3","sample_rate":24000},"speaker":"zh_female_cancan_uranus_bigtts","text":"你好"}}"#),
     ("snapshot.alibaba.cosyvoice",
      built(al, VoiceOutputRequest(input: "你好", model: "cosyvoice-v2", voice: "cosyvoice-v2")),
-     #"POST https://dashscope.aliyuncs.com/compatible-mode/v1/audio/speech | Authorization=Bearer sk-al;Content-Type=application/json | {"input":"你好","model":"cosyvoice-v2","response_format":"mp3","voice":"cosyvoice-v2"}"#),
+     #"POST https://dashscope.aliyuncs.com/compatible-mode/v1/audio/speech | Authorization=Bearer sk-al;Content-Type=application/json | {"input":"你好","model":"cosyvoice-v2","response_format":"mp3","voice":"longxiaochun_v2"}"#),
     ("snapshot.alibaba.system",
      built(al, VoiceOutputRequest(input: "你好", model: "cosyvoice-v2", voice: "longxiaochun")),
      #"POST https://dashscope.aliyuncs.com/compatible-mode/v1/audio/speech | Authorization=Bearer sk-al;Content-Type=application/json | {"input":"你好","model":"cosyvoice-v2","response_format":"mp3","voice":"longxiaochun"}"#),
     ("snapshot.alibaba.workspace",
      built(alw, VoiceOutputRequest(input: "你好", model: "cosyvoice-v2", voice: "cosyvoice-v2")),
-     #"POST https://ws1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/audio/speech | Authorization=Bearer sk-al;Content-Type=application/json | {"input":"你好","model":"cosyvoice-v2","response_format":"mp3","voice":"cosyvoice-v2"}"#),
+     #"POST https://ws1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/audio/speech | Authorization=Bearer sk-al;Content-Type=application/json | {"input":"你好","model":"cosyvoice-v2","response_format":"mp3","voice":"longxiaochun_v2"}"#),
     ("snapshot.elevenlabs.rachel",
      await sent(el, VoiceOutputRequest(input: "Hello", model: "21m00Tcm4TlvDq8ikWAM", voice: "21m00Tcm4TlvDq8ikWAM"), [("elevenlabs", 200, mp3)]).0.first ?? "-",
      #"POST https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM | Accept=audio/mpeg;Content-Length=111;Content-Type=application/json;xi-api-key=xi-k | {"model_id":"eleven_multilingual_v2","text":"Hello","voice_settings":{"similarity_boost":0.75,"stability":0.5}}"#),
@@ -227,9 +227,10 @@ let asrSnapshots: [(String, String, String)] = [
     ("doubao.asrOldConsolePair",
      builtASR(DoubaoVoiceProvider(providerId: "d", apiKey: "app1;token1"), VoiceInputRequest(audioData: asrWav, model: "bigmodel")),
      "POST https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash | Content-Type=application/json;X-Api-Access-Key=token1;X-Api-App-Key=app1;X-Api-Request-Id=<uuid>;X-Api-Resource-Id=volc.bigasr.auc_turbo;X-Api-Sequence=-1 | " + asrBody),
-    ("doubao.ttsOldConsoleKeyUntouched",
+    // [batch16-A] Synthesis splits the old console pair too, as ASR does.
+    ("doubao.ttsOldConsoleKeySplit",
      built(DoubaoVoiceProvider(providerId: "d", apiKey: "app1;token1"), VoiceOutputRequest(input: "你好", model: "zh_female_cancan_uranus_bigtts", voice: "zh_female_cancan_uranus_bigtts")),
-     #"POST https://openspeech.bytedance.com/api/v3/tts/unidirectional | Connection=keep-alive;Content-Type=application/json;X-Api-Key=app1;token1;X-Api-Resource-Id=seed-tts-2.0 | {"req_params":{"audio_params":{"format":"mp3","sample_rate":24000},"speaker":"zh_female_cancan_uranus_bigtts","text":"你好"}}"#),
+     #"POST https://openspeech.bytedance.com/api/v3/tts/unidirectional | Connection=keep-alive;Content-Type=application/json;X-Api-Access-Key=token1;X-Api-App-Key=app1;X-Api-Resource-Id=seed-tts-2.0 | {"req_params":{"audio_params":{"format":"mp3","sample_rate":24000},"speaker":"zh_female_cancan_uranus_bigtts","text":"你好"}}"#),
 ]
 for (name, got, want) in asrSnapshots { CHECK(name, got == want, "got  \(got)\n     want \(want)") }
 
@@ -275,7 +276,7 @@ CHECK("an unrelated error keeps the generic handling", CustomVoiceProtocols.elev
 print("[3] MiniMax")
 CHECK("a custom voice_id is not mistaken for 'no voice selected'",
       built(mm, VoiceOutputRequest(input: "你好", model: "MiniMax001", voice: "MiniMax001"))
-        == #"POST https://api.minimax.io/v1/t2a_v2 | Authorization=Bearer sk-mm;Content-Type=application/json | {"audio_setting":{"bitrate":128000,"format":"mp3","sample_rate":32000},"model":"speech-2.8-hd","stream":false,"text":"你好","voice_setting":{"pitch":0,"speed":100,"voice_id":"MiniMax001","vol":100}}"#,
+        == #"POST https://api.minimax.io/v1/t2a_v2 | Authorization=Bearer sk-mm;Content-Type=application/json | {"audio_setting":{"bitrate":128000,"format":"mp3","sample_rate":32000},"model":"speech-2.8-hd","stream":false,"text":"你好","voice_setting":{"speed":1,"voice_id":"MiniMax001","vol":1}}"#,
       built(mm, VoiceOutputRequest(input: "你好", model: "MiniMax001", voice: "MiniMax001")))
 CHECK("a voice-design id (ttv-voice-…) goes in voice_id too",
       built(mm, VoiceOutputRequest(input: "x", model: "ttv-voice-2025060717322425-xxxxxxxx", voice: "ttv-voice-2025060717322425-xxxxxxxx")).contains(#""voice_id":"ttv-voice-2025060717322425-xxxxxxxx""#))
@@ -556,6 +557,154 @@ let asr402 = await heard([("audio/transcriptions", 402, fishErr(402))])
 CHECK("a 402 on recognition → no credit", asr402.contains("Fish Audio voice error 402"), asr402)
 CHECK("model-id rule", CustomVoiceProtocols.fishIsModelId("fish-audio/s2.1-pro-free") && CustomVoiceProtocols.fishIsModelId("whisper-1")
       && !CustomVoiceProtocols.fishIsModelId(fishVoiceId) && !CustomVoiceProtocols.fishIsModelId("default"))
+
+// MARK: [batch16-A] MiniMax multipliers, Alibaba/OpenAI mapping, Doubao
+// base+rates, MiMo design/clone, ElevenLabs/Azure/MiniMax settings
+
+print("[batch16-A] vendor mapping and settings")
+func setSettings(_ id: String, _ values: [String: Any]) {
+    UserDefaults.standard.set(try! JSONSerialization.data(withJSONObject: values),
+                              forKey: "voiceVendorSettings.\(id)")
+}
+func clearSettings(_ id: String) {
+    UserDefaults.standard.removeObject(forKey: "voiceVendorSettings.\(id)")
+}
+
+// Alibaba: system voice -> its version's model; model -> matched voice.
+CHECK("alibaba _v2 voice reads with cosyvoice-v2",
+      built(al, VoiceOutputRequest(input: "你好", model: "longwan_v2", voice: "longwan_v2"))
+        .contains(#""model":"cosyvoice-v2""#)
+      && built(al, VoiceOutputRequest(input: "你好", model: "longwan_v2", voice: "longwan_v2"))
+        .contains(#""voice":"longwan_v2""#))
+CHECK("alibaba _v3 voice reads with cosyvoice-v3-flash",
+      CustomVoiceProtocols.alibabaModelAndVoice(model: "longwan_v3", voice: "longwan_v3",
+                                                settingsModel: nil, settingsVoice: nil).model == "cosyvoice-v3-flash")
+CHECK("alibaba longanhuan reads with cosyvoice-v3-plus; settings model wins",
+      CustomVoiceProtocols.alibabaModelAndVoice(model: "longanhuan", voice: nil,
+                                                settingsModel: nil, settingsVoice: nil).model == "cosyvoice-v3-plus"
+      && CustomVoiceProtocols.alibabaModelAndVoice(model: "longwan_v2", voice: nil,
+                                                   settingsModel: "cosyvoice-v3-flash", settingsVoice: nil).model == "cosyvoice-v3-flash")
+CHECK("alibaba model entries speak the matched system voice",
+      CustomVoiceProtocols.alibabaModelAndVoice(model: "cosyvoice-v3-flash", voice: "cosyvoice-v3-flash",
+                                                settingsModel: nil, settingsVoice: nil).voice == "longxiaochun_v3"
+      && CustomVoiceProtocols.alibabaModelAndVoice(model: "qwen3-tts-flash", voice: "qwen3-tts-flash",
+                                                   settingsModel: nil, settingsVoice: nil).voice == "longxiaochun")
+
+// OpenAI / generic: voice entry, model entry, relay entry, instructions.
+let oa = OpenAIVoiceProvider(providerId: "b16-openai", baseURL: "https://api.openai.com", apiKey: "sk-oa")
+CHECK("openai voice entry -> gpt-4o-mini-tts + that voice",
+      built(oa, VoiceOutputRequest(input: "hi", model: "marin", voice: "marin"))
+        == #"POST https://api.openai.com/v1/audio/speech | Authorization=Bearer sk-oa;Content-Type=application/json | {"input":"hi","model":"gpt-4o-mini-tts","response_format":"mp3","voice":"marin"}"#,
+      built(oa, VoiceOutputRequest(input: "hi", model: "marin", voice: "marin")))
+CHECK("openai model entry -> alloy",
+      built(oa, VoiceOutputRequest(input: "hi", model: "tts-1-hd", voice: "tts-1-hd"))
+        .contains(#""model":"tts-1-hd""#)
+      && built(oa, VoiceOutputRequest(input: "hi", model: "tts-1-hd", voice: "tts-1-hd"))
+        .contains(#""voice":"alloy""#))
+CHECK("generic relay model entry keeps the old request",
+      built(oa, VoiceOutputRequest(input: "hi", model: "kokoro", voice: "kokoro"))
+        .contains(#""model":"kokoro""#)
+      && built(oa, VoiceOutputRequest(input: "hi", model: "kokoro", voice: "kokoro"))
+        .contains(#""voice":"kokoro""#))
+setSettings("b16-openai", ["openAIModel": "tts-1", "openAIInstructions": "Speak warmly."])
+CHECK("openai settings model applies; instructions only for gpt-4o-mini-tts",
+      built(oa, VoiceOutputRequest(input: "hi", model: "cedar", voice: "cedar")).contains(#""model":"tts-1""#)
+      && !built(oa, VoiceOutputRequest(input: "hi", model: "cedar", voice: "cedar")).contains("instructions"))
+setSettings("b16-openai", ["openAIInstructions": "Speak warmly."])
+CHECK("openai instructions sent with gpt-4o-mini-tts",
+      built(oa, VoiceOutputRequest(input: "hi", model: "alloy", voice: "alloy"))
+        .contains(#""instructions":"Speak warmly.""#))
+clearSettings("b16-openai")
+
+// Doubao: custom base + speech/loudness rates from settings.
+setSettings("b16-doubao", ["doubaoSpeechRate": 20, "doubaoLoudnessRate": -10])
+let dbCustom = DoubaoVoiceProvider(providerId: "b16-doubao",
+                                   baseURL: "https://volcano.example.com/api/v3/", apiKey: "dk")
+let dbBuilt = built(dbCustom, VoiceOutputRequest(input: "你好", model: "zh_female_cancan_uranus_bigtts",
+                                                 voice: "zh_female_cancan_uranus_bigtts"))
+CHECK("doubao custom base honoured, /api/v3 not doubled, rates sent",
+      dbBuilt.hasPrefix("POST https://volcano.example.com/api/v3/tts/unidirectional")
+      && dbBuilt.contains(#""speech_rate":20"#) && dbBuilt.contains(#""loudness_rate":-10"#), dbBuilt)
+clearSettings("b16-doubao")
+
+// MiniMax: speed clamped to 0.5...2; emotion/pitch only from settings.
+CHECK("minimax speed clamps to 2",
+      built(mm, VoiceOutputRequest(input: "hi", model: "speech-2.8-hd", voice: "female-shaonv", speed: 3))
+        .contains(#""speed":2"#))
+setSettings("b16-minimax", ["minimaxEmotion": "calm", "minimaxPitch": 3])
+let mmSettings = MiniMaxVoiceProvider(providerId: "b16-minimax", baseURL: "https://api.minimaxi.com", apiKey: "sk-mm")
+let mmBuilt = built(mmSettings, VoiceOutputRequest(input: "hi", model: "speech-2.8-hd", voice: "female-shaonv"))
+CHECK("minimax china base + emotion/pitch from settings",
+      mmBuilt.hasPrefix("POST https://api.minimaxi.com/v1/t2a_v2")
+      && mmBuilt.contains(#""emotion":"calm""#) && mmBuilt.contains(#""pitch":3"#), mmBuilt)
+clearSettings("b16-minimax")
+
+// ElevenLabs: model/settings from the instance blob.
+setSettings("b16-eleven", ["elevenModel": "eleven_flash_v2_5", "elevenSpeed": 1.1,
+                           "elevenStability": 0.3, "elevenSimilarity": 0.9])
+let elSettings = ElevenLabsVoiceProvider(providerId: "b16-eleven", baseURL: "https://api.elevenlabs.io", apiKey: "xi-k")
+let elBuilt = await sent(elSettings, VoiceOutputRequest(input: "Hello", model: "21m00Tcm4TlvDq8ikWAM",
+                                                        voice: "21m00Tcm4TlvDq8ikWAM"),
+                         [("elevenlabs", 200, mp3)]).0.first ?? "-"
+CHECK("elevenlabs model_id + voice_settings from settings",
+      elBuilt.contains(#""model_id":"eleven_flash_v2_5""#)
+      && elBuilt.contains(#""speed":1.1"#) && elBuilt.contains(#""stability":0.3"#)
+      && elBuilt.contains(#""similarity_boost":0.9"#), elBuilt)
+clearSettings("b16-eleven")
+
+// Azure: prosody rate (multiplier setting) + quote escaping.
+let az = AzureTTSVoiceProvider(providerId: "b16-azure",
+                               baseURL: "https://chinaeast2.tts.speech.azure.cn", apiKey: "az-k")
+let azBuilt = built(az, VoiceOutputRequest(input: #"say "hi" & <go>"#,
+                                           model: "zh-CN-XiaoxiaoNeural", voice: "zh-CN-XiaoxiaoNeural"))
+CHECK("azure.cn base, prosody 0% default, quotes escaped",
+      azBuilt.hasPrefix("POST https://chinaeast2.tts.speech.azure.cn/cognitiveservices/v1")
+      && azBuilt.contains(#"<prosody rate="0%">say &quot;hi&quot; &amp; &lt;go&gt;</prosody>"#), azBuilt)
+setSettings("b16-azure", ["azureRate": 1.1])
+CHECK("azure rate multiplier 1.1 -> +10%",
+      built(az, VoiceOutputRequest(input: "hi", model: "zh-CN-XiaoxiaoNeural",
+                                   voice: "zh-CN-XiaoxiaoNeural")).contains(#"rate="+10%""#))
+clearSettings("b16-azure")
+CHECK("azure rate string form still reads",
+      CustomVoiceProtocols.azureRateString("+10%") == "+10%"
+      && CustomVoiceProtocols.azureRateString(nil) == "0%")
+
+// MiMo: design/clone need their settings; preset takes the style prompt.
+let mimo = MimoVoiceProvider(providerId: "b16-mimo", baseURL: "https://api.xiaomimimo.com", apiKey: "mk")
+let mimoReply = json(["choices": [["message": ["audio": ["data": "SUQz"]]]]])
+let designMissing = await sent(mimo, VoiceOutputRequest(input: "你好", model: "mimo-v2.5-tts-voicedesign",
+                                                         voice: "mimo-v2.5-tts-voicedesign"),
+                               [("chat/completions", 200, mimoReply)])
+CHECK("mimo voicedesign without a description errors locally, no request",
+      designMissing.0.isEmpty && designMissing.1.contains("mimoVoiceDesign"), designMissing.1)
+let cloneMissing = await sent(mimo, VoiceOutputRequest(input: "你好", model: "mimo-v2.5-tts-voiceclone",
+                                                        voice: "mimo-v2.5-tts-voiceclone"),
+                              [("chat/completions", 200, mimoReply)])
+CHECK("mimo voiceclone without a sample errors locally, no request",
+      cloneMissing.0.isEmpty && cloneMissing.1.contains("mimoCloneSampleBase64"), cloneMissing.1)
+setSettings("b16-mimo", ["mimoVoiceDesign": "温暖的年轻女声", "mimoCloneSampleBase64": "U0FNUExF",
+                         "mimoStyleInstruction": "用开心的语气"])
+let designOK = await sent(mimo, VoiceOutputRequest(input: "你好", model: "mimo-v2.5-tts-voicedesign",
+                                                    voice: "mimo-v2.5-tts-voicedesign"),
+                          [("chat/completions", 200, mimoReply)])
+CHECK("mimo voicedesign sends the description as the user message, no voice",
+      (designOK.0.first ?? "").contains("温暖的年轻女声")
+      && !(designOK.0.first ?? "").contains(#""voice":"#) && designOK.1 == "DATA 494433",
+      designOK.0.first ?? "-")
+let cloneOK = await sent(mimo, VoiceOutputRequest(input: "你好", model: "mimo-v2.5-tts-voiceclone",
+                                                   voice: "mimo-v2.5-tts-voiceclone"),
+                         [("chat/completions", 200, mimoReply)])
+CHECK("mimo voiceclone sends the sample as audio.voice",
+      (cloneOK.0.first ?? "").contains(#""voice":"U0FNUExF""#) && cloneOK.1 == "DATA 494433",
+      cloneOK.0.first ?? "-")
+let presetOK = await sent(mimo, VoiceOutputRequest(input: "你好", model: "冰糖", voice: "冰糖"),
+                          [("chat/completions", 200, mimoReply)])
+CHECK("mimo preset voice + style instruction as the user message",
+      (presetOK.0.first ?? "").contains(#""voice":"冰糖""#)
+      && (presetOK.0.first ?? "").contains("用开心的语气") && presetOK.1 == "DATA 494433",
+      presetOK.0.first ?? "-")
+clearSettings("b16-mimo")
+
 
 exit(fails == 0 ? 0 : 1)
 """#

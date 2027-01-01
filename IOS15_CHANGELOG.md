@@ -17,6 +17,12 @@
 
 构建成功且发布后，可把占位符标题改成实际构建号（可选，不影响匹配）。
 
+## ios15.4-b<待分配构建号>（提交 batch16-本次提交）— 2027-01-01 — 更多语音合成接口补齐（batch 16）
+
+- 新增/补齐语音输出接口（选中音色加入 Voice Output 组后，朗读/试听都真实走该接口）：小米 MiMo（预置音色、风格指令、voicedesign 描述设计、voiceclone 样本克隆）、MiniMax（官方音色库 get_voice、emotion/pitch、国内站 endpoint、修正 speed/vol 倍率）、ElevenLabs（官方音色库含预览、模型/语速/稳定性/相似度、订阅额度查询）、OpenAI TTS（13 预置音色、tts-1/tts-1-hd/gpt-4o-mini-tts 模型选择与 instructions，兼容中转 base URL）、阿里 CosyVoice/Qwen（系统音色库与模型版本匹配、国际站 endpoint）、字节豆包（base URL 可改、老控制台鉴权拆分、speech_rate/loudness、静态音色表扩充）、Azure Speech（官方音色列表、prosody 语速、中国云 host）。
+- 额度：ElevenLabs 订阅字符额度真实查询；阿里/豆包/Azure 官方无 Key 级额度 API，显示不支持说明与控制台链接，不再发无意义探针；语音页额度区对所有语音服务显示。
+- 说明：豆包音色列表官方需火山 AK/SK 签名、阿里克隆音色列表需 workspace 域名，未做空壳，分别用静态音色表与手动添加覆盖。
+
 ## ios15.4-b<待分配构建号>（提交 batch15-本次提交）— 2027-01-01 — 中断横幅/模型分组修复 + FineVoice 与 Fish Audio 语音输出（batch 15）
 
 - 修复：会话手动/自动中断时重试/继续红色（橙色）区域偶尔错位、按钮点不动。根因与 batch 14 同源但未被覆盖：横幅显隐由 bridge 原地翻转，形状变化只清高度缓存、不触发 collection view 重测（hug 不变时零失效），footer cell 帧高冻结在 typing/安静高度，横幅被裁剪、按钮下半截落在 cell 帧外无法命中。现在形状翻转（含错误文案行数变化）异步 reconfigure footer 强制实测，失效时同步清 precalc/估计回退，种子高按横幅真实高度分档（52/两行错误 56）。

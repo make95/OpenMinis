@@ -34,8 +34,7 @@ struct ShadowVoiceProviderDetailView: View {
 
     @ViewBuilder
     private var vendorSections: some View {
-        if let instance, let vendor = voiceServiceVendor {
-            ProviderQuotaSection(instance: instance, consoleURL: $quotaConsoleURL)
+        if let vendor = voiceServiceVendor {
             VoiceVendorCreditsSection(instanceId: instanceId, vendor: vendor) { url in
                 quotaConsoleURL = url
             }
@@ -76,6 +75,14 @@ struct ShadowVoiceProviderDetailView: View {
             } footer: {
                 Text("This voice service shares the API key and endpoint of its provider. To change them, edit that provider.",
                      comment: "Shadow voice provenance note")
+            }
+
+            // Quota for every voice instance, not just Fish/Fine: the
+            // section itself decides what the vendor can report (a real
+            // figure, an unsupported note, a console link). Rendered once,
+            // here — vendorSections no longer carries its own copy.
+            if let instance {
+                ProviderQuotaSection(instance: instance, consoleURL: $quotaConsoleURL)
             }
 
             // [T-tts-vendor-settings] Fish Audio / FineVoice only.
