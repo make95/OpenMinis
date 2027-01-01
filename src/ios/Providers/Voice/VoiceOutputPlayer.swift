@@ -279,6 +279,64 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         /// The entry's model, so providers can route by its catalog voice role.
         /// [T-openrouter-voice-catalog]
         var resolvedModel: LLMModel? = nil
+        /// [batch19-A] Cache identity for this candidate, nil when this
+        /// candidate must not use the audio cache (the offline System voice:
+        /// no request to save, bulky WAVs). Built once per prefetch pass
+        /// from the instance + its stored vendor parameters, so a parameter
+        /// change (speed / emotion / style …) yields a different key and
+        /// never replays audio rendered with the old settings.
+        var cacheIdentity: CacheIdentity? = nil
+
+        struct CacheIdentity {
+            let instanceId: String
+            let interfaceName: String
+            let endpoint: String
+            let credentialFingerprint: String
+            let parametersFingerprint: String
+        }
+
+        func cacheMaterial(text: String) -> TTSAudioCacheKeyMaterial? {
+            guard let id = cacheIdentity else { return nil }
+            return TTSAudioCacheKeyMaterial(
+                instanceId: id.instanceId,
+                interfaceName: id.interfaceName,
+                endpoint: id.endpoint,
+                credentialFingerprint: id.credentialFingerprint,
+                model: modelId ?? "",
+                voice: voiceId ?? "",
+                parametersFingerprint: id.parametersFingerprint,
+                // The player always synthesizes with the default format;
+                // if that ever changes, the key must change with it.
+                responseFormat: VoiceOutputFormat.mp3.rawValue,
+                text: text)
+        }
+    }
+
+    /// [batch19-A] Fingerprint of everything in the instance's vendor
+    /// parameters that can change the rendered audio. The whole normalized
+    /// settings blob is hashed (speed, emotion, pitch, style, instructions,
+    /// clone sample, model overrides …): a change to an unrelated vendor's
+    /// field may bust the cache unnecessarily, but no parameter change can
+    /// ever replay stale audio.
+    /// Memoized by the stored settings blob, so a prefetch pass does not
+    /// re-encode + re-hash the whole blob (which can carry a multi-MB
+    /// MiMo clone sample) for every queued sentence. Main-actor only:
+    /// the sole caller is `pumpPrefetch`.
+    private static var fingerprintMemo: [String: (blob: Data?, fingerprint: String)] = [:]
+
+    private static func parametersFingerprint(instanceId: String) -> String {
+        let blob = UserDefaults.standard.data(
+            forKey: VoiceVendorSettings.storageKey(instanceId: instanceId))
+        if let memo = fingerprintMemo[instanceId], memo.blob == blob {
+            return memo.fingerprint
+        }
+        let settings = VoiceVendorSettings.load(instanceId: instanceId)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let fingerprint = (try? encoder.encode(settings))
+            .map { TTSAudioCache.sha256Hex($0) } ?? ""
+        fingerprintMemo[instanceId] = (blob, fingerprint)
+        return fingerprint
     }
     /// STICKY cursor: the ModelEntry.id we're currently synthesizing with. Persists
     /// across units (and the whole reply) until that model fails, then advances.
@@ -658,10 +716,28 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         var candidates: [Candidate] =
             VoiceProviderResolver.resolvedOutputCandidates().compactMap { entry in
                 guard let p = VoiceProviderResolver.outputProvider(for: entry) else { return nil }
+                // [batch19-A] Cloud candidates carry a cache identity; the
+                // System voice (not a VoiceProvider) gets nil and is never
+                // cached. The credential enters only as its SHA-256.
+                var identity: Candidate.CacheIdentity? = nil
+                if let cloud = p as? VoiceProvider,
+                   entry.providerInstanceId != SystemVoiceProvider.builtinProviderId {
+                    let instance = ProviderConfigStore.shared.instance(for: entry.providerInstanceId)
+                    identity = Candidate.CacheIdentity(
+                        instanceId: entry.providerInstanceId,
+                        interfaceName: instance?.label ?? entry.model.provider,
+                        endpoint: cloud.baseURL,
+                        credentialFingerprint: cloud.apiKey.map {
+                            TTSAudioCache.sha256Hex(Data($0.utf8))
+                        } ?? "",
+                        parametersFingerprint: Self.parametersFingerprint(
+                            instanceId: entry.providerInstanceId))
+                }
                 return Candidate(key: entry.id, modelId: entry.model.id,
                                  voiceId: entry.model.id,
                                  label: entry.model.displayName, provider: p,
-                                 resolvedModel: entry.model)
+                                 resolvedModel: entry.model,
+                                 cacheIdentity: identity)
             }
         guard !candidates.isEmpty else { return }
         // STICKY fail-over (mirrors the agent loop): once we've moved to a model,
@@ -742,8 +818,24 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         var lastError: Error?
         for (i, c) in candidates.enumerated() {
             if Task.isCancelled { throw CancellationError() }
+            // [batch19-A] Same interface/model/voice/parameters + same
+            // complete short sentence → play the cached render, no request
+            // (and no charge). Checked per candidate in fail-over order:
+            // the selected voice's own cache wins; a fail-over model's
+            // cache is only used once the selected one has failed, so the
+            // voice never silently changes just because a cache exists.
+            // Long units are not cacheable (see TTSAudioCache policy).
+            let material = c.cacheMaterial(text: text)
+            if let material, let cached = TTSAudioCache.shared.lookup(material) {
+                VoiceLog.log("TTS #\(seq): cache hit (\(c.label), \(cached.count) bytes) — no synthesis request")
+                return (cached, c)
+            }
             do {
                 let data = try await synthWithRetry(text: text, model: c.modelId, voice: c.voiceId, resolvedModel: c.resolvedModel, provider: c.provider, seq: seq)
+                // Store the WHOLE unit's audio (including a split-fallback
+                // concatenation) under this candidate's identity. The
+                // split chunks themselves are never cached separately.
+                if let material { TTSAudioCache.shared.store(data, for: material) }
                 if i > 0 { VoiceLog.log("TTS #\(seq): succeeded on fail-over model \(i + 1)/\(candidates.count) (\(c.label))") }
                 return (data, c)
             } catch is CancellationError {

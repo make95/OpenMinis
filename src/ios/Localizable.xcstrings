@@ -4698,6 +4698,74 @@
         }
       }
     },
+    "%@: today's check-in is still not done — tap to open the official rewards page and check in manually." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: today's check-in is still not done — tap to open the official rewards page and check in manually."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：今日签到尚未完成，点按打开官方奖励页手动签到。"
+          }
+        }
+      }
+    },
+    "%@: time for today's check-in — tap to open the official rewards page." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: time for today's check-in — tap to open the official rewards page."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：今日签到时间到，点按打开官方奖励页。"
+          }
+        }
+      }
+    },
+    "%@: checked in. %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: checked in. %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：已签到。%@"
+          }
+        }
+      }
+    },
+    "%@: check-in failed — please check in manually." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: check-in failed — please check in manually."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：签到失败，请手动签到。"
+          }
+        }
+      }
+    },
     "%@: updated (value hidden)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -26333,6 +26401,23 @@
         }
       }
     },
+    "At a set time" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "At a set time"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时"
+          }
+        }
+      }
+    },
     "Attempt %lld of %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -26929,6 +27014,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "授權過程使用的是簽發給第三方開發者工具（而非 Minis）的用戶端身分，並依賴未就此用途公開的服務介面。"
+          }
+        }
+      }
+    },
+    "Auto Check-in" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto Check-in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动签到"
           }
         }
       }
@@ -27673,6 +27775,23 @@
         }
       }
     },
+    "Automatic Cleanup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic Cleanup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动清理"
+          }
+        }
+      }
+    },
     "Automatic and On: Linux programs are compiled to native ARM64 code as they run, so they run several times faster. Off: programs are interpreted, slower, as a fallback if a program misbehaves. Applies from the next command; open terminals keep their mode until reopened." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27841,6 +27960,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自動放行"
+          }
+        }
+      }
+    },
+    "Automatic check-in" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic check-in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动签到"
           }
         }
       }
@@ -31794,6 +31930,57 @@
         }
       }
     },
+    "Cached Sentences" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cached Sentences"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已缓存句数"
+          }
+        }
+      }
+    },
+    "Cache Synthesized Speech" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache Synthesized Speech"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存合成语音"
+          }
+        }
+      }
+    },
+    "Cache Size" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache Size"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存容量"
+          }
+        }
+      }
+    },
     "Camera access is off for Minis. Allow it in System Settings > Privacy & Security > Camera." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34609,6 +34796,23 @@
         }
       }
     },
+    "Check In Now" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check In Now"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即签到"
+          }
+        }
+      }
+    },
     "Check for Updates…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34800,6 +35004,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請確認 %@ 顯示的是同一組代碼：\n\n%@"
+          }
+        }
+      }
+    },
+    "Checked in today" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checked in today"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日已签到"
+          }
+        }
+      }
+    },
+    "Check-in not supported — this vendor has no official check-in or rewards page" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check-in not supported — this vendor has no official check-in or rewards page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持签到：该厂商没有官方签到或奖励页"
+          }
+        }
+      }
+    },
+    "Check-in failed — please check in manually" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check-in failed — please check in manually"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "签到失败，请手动签到"
+          }
+        }
+      }
+    },
+    "Check-in Not Supported" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check-in Not Supported"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持签到"
           }
         }
       }
@@ -35538,6 +35810,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在檢查⋯"
+          }
+        }
+      }
+    },
+    "Checks in through the vendor's official API and reports the real result." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checks in through the vendor's official API and reports the real result."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过厂商官方 API 签到，并显示真实结果。"
           }
         }
       }
@@ -38161,6 +38450,23 @@
         }
       }
     },
+    "Clean Up Automatically" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clean Up Automatically"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动清理"
+          }
+        }
+      }
+    },
     "Cleaning…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -39536,6 +39842,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清理暫存檔案？"
+          }
+        }
+      }
+    },
+    "Clear Voice Cache" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Voice Cache"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清理语音缓存"
           }
         }
       }
@@ -55120,6 +55443,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刪除對話？"
+          }
+        }
+      }
+    },
+    "Delete all %lld cached sentences (%@)? Only the dedicated voice-cache folder is emptied; nothing else is touched. Sentences will be synthesized again next time." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete all %lld cached sentences (%@)? Only the dedicated voice-cache folder is emptied; nothing else is touched. Sentences will be synthesized again next time."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除全部 %lld 条缓存语音（%@）？只会清空专用语音缓存文件夹，不影响其他任何文件。下次朗读时会重新合成。"
           }
         }
       }
@@ -102656,6 +102996,23 @@
         }
       }
     },
+    "No official check-in API: the automatic modes only remind you, and the button opens the official rewards page where you sign in and check in. Minis never reports a check-in result it cannot verify." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No official check-in API: the automatic modes only remind you, and the button opens the official rewards page where you sign in and check in. Minis never reports a check-in result it cannot verify."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无官方签到 API：自动模式只会提醒你，按钮打开的是官方奖励页，需要你在网页登录后签到。Minis 不会显示无法核实的签到结果。"
+          }
+        }
+      }
+    },
     "No orphaned session files were found." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -103842,6 +104199,40 @@
         }
       }
     },
+    "No voice vendor integrated here offers an official daily check-in API, so Minis cannot check in for you or show a check-in result. For vendors with an official rewards page, automatic check-in means a reminder at the chosen time — tap it (or the button below) to open that page and check in there. Vendors without any check-in are marked as not supported." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No voice vendor integrated here offers an official daily check-in API, so Minis cannot check in for you or show a check-in result. For vendors with an official rewards page, automatic check-in means a reminder at the chosen time — tap it (or the button below) to open that page and check in there. Vendors without any check-in are marked as not supported."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里接入的语音厂商都没有官方每日签到 API，所以 Minis 无法替你签到，也无法显示签到结果。有官方奖励页的厂商，自动签到是在选定时间提醒你，点按提醒（或下方按钮）打开该页面签到；没有签到功能的厂商会标为不支持。"
+          }
+        }
+      }
+    },
+    "No voice services configured yet. Add one under Voice Services first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No voice services configured yet. Add one under Voice Services first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有配置语音服务，请先在「语音服务」里添加。"
+          }
+        }
+      }
+    },
     "No way to reach this device. Open Minis on it nearby, or add its address." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -104559,6 +104950,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ARM64 上沒有：%@"
+          }
+        }
+      }
+    },
+    "Not checked in yet today" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not checked in yet today"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日尚未签到"
+          }
+        }
+      }
+    },
+    "Not checked in yet today — please check in manually; Minis will remind once more at the next cold start" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not checked in yet today — please check in manually; Minis will remind once more at the next cold start"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日尚未签到，请手动签到；下次冷启动时会再提醒一次"
           }
         }
       }
@@ -105345,6 +105770,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不在附近"
+          }
+        }
+      }
+    },
+    "Not opened yet today — check-in happens on the official rewards page" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not opened yet today — check-in happens on the official rewards page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日尚未打开，签到在官方奖励页完成"
           }
         }
       }
@@ -107530,6 +107972,40 @@
         }
       }
     },
+    "Official rewards page opened today — the result is whatever the official site shows" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Official rewards page opened today — the result is whatever the official site shows"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日已打开官方奖励页，结果以官网显示为准"
+          }
+        }
+      }
+    },
+    "Official rewards page opened today — result is whatever the official site shows" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Official rewards page opened today — result is whatever the official site shows"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日已打开官方奖励页，结果以官网显示为准"
+          }
+        }
+      }
+    },
     "Official stream event" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -108011,6 +108487,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "預設開啟。Minis 記憶體中的幾頁唯讀頁面會在異常寫入發生的那一刻將其攔下，並記錄是哪段程式碼寫入的，讓當機報告能指出元兇。如果 Minis 一開啟就反覆當機，請關閉此項並重新啟動 Minis。"
+          }
+        }
+      }
+    },
+    "On first open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On first open"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次打开时"
           }
         }
       }
@@ -128188,6 +128681,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "剩餘次數"
+          }
+        }
+      }
+    },
+    "Reminder: at the set time, or at the first open after it if the app was closed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder: at the set time, or at the first open after it if the app was closed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒时间：设定时间；若当时 app 未打开，则在之后首次打开时补提醒。"
+          }
+        }
+      }
+    },
+    "Reminder: at the first open of the day." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder: at the first open of the day."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒时间：当天首次打开 app 时。"
+          }
+        }
+      }
+    },
+    "Reminder sent — waiting for manual check-in on the official page" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder sent — waiting for manual check-in on the official page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已提醒，等待在官网手动签到"
           }
         }
       }
@@ -153071,6 +153615,23 @@
         }
       }
     },
+    "Size Limit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Size Limit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "容量上限"
+          }
+        }
+      }
+    },
     "Skills arrive switched off on the other device." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -166446,6 +167007,23 @@
         }
       }
     },
+    "The cache folder could not be verified, so nothing was deleted." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cache folder could not be verified, so nothing was deleted."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法核实缓存文件夹，未删除任何文件。"
+          }
+        }
+      }
+    },
     "The change history is deleted. The settings themselves stay as they are." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -178767,6 +179345,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將撤銷："
+          }
+        }
+      }
+    },
+    "This vendor offers no daily check-in, points or rewards programme through an official API or page, so there is nothing to automate here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This vendor offers no daily check-in, points or rewards programme through an official API or page, so there is nothing to automate here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该厂商没有通过官方 API 或网页提供的每日签到、积分或奖励活动，这里没有可自动化的内容。"
           }
         }
       }
@@ -193091,6 +193686,23 @@
         }
       }
     },
+    "Voice Cache" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice Cache"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音缓存"
+          }
+        }
+      }
+    },
     "Voice ID" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -193110,6 +193722,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "音色 ID"
+          }
+        }
+      }
+    },
+    "Voice cache cleared." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice cache cleared."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音缓存已清理。"
           }
         }
       }
@@ -195681,6 +196310,23 @@
         }
       }
     },
+    "When" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "方式"
+          }
+        }
+      }
+    },
     "When Closing the Window" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -196514,6 +197160,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟後，代理可以透過 windows-a11y-cli 列出你的視窗、讀取其他應用程式的文字和控制項，並擷取螢幕畫面。每個對話第一次讀取時會詢問你。密碼管理器、Windows 安全性和登入畫面、Minis 本身以及你在下方新增的應用程式永遠不會被讀取，螢幕截圖中的密碼欄位會被塗黑。此版本只能讀取，不能點按或輸入。"
+          }
+        }
+      }
+    },
+    "When the same interface, model, voice and parameters synthesize the same complete short sentence (up to %lld characters) again, the cached audio plays directly with no new request. Longer text is always synthesized fresh. Playback speed and volume are applied while playing, so they never invalidate the cache." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When the same interface, model, voice and parameters synthesize the same complete short sentence (up to %lld characters) again, the cached audio plays directly with no new request. Longer text is always synthesized fresh. Playback speed and volume are applied while playing, so they never invalidate the cache."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相同接口、模型、音色和参数再次合成同一句完整短句（不超过 %lld 字）时，直接播放缓存，不再请求接口。长文本始终重新合成。播放倍速和音量在播放时应用，不会使缓存失效。"
+          }
+        }
+      }
+    },
+    "When the cache grows past the limit, the least recently played sentences are deleted first. Cleanup only ever deletes inside the dedicated voice-cache folder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When the cache grows past the limit, the least recently played sentences are deleted first. Cleanup only ever deletes inside the dedicated voice-cache folder."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存超过上限时，优先删除最久未播放的语音。清理只会删除专用语音缓存文件夹内的文件。"
           }
         }
       }

@@ -35,6 +35,27 @@ enum MinisToast {
         }
     }
 
+    /// [batch19-B] Small translucent capsule near the TOP of the main
+    /// window (check-in results), shown for `duration` seconds (2 by
+    /// default) and then gone. Unlike `show`, it does not sit over the
+    /// composer, and it can be tapped (`onTap`) while visible — e.g. to
+    /// open a vendor's official rewards page. Safe from any thread.
+    static func showTop(_ message: String, duration: TimeInterval = 2,
+                        systemImage: String = "gift.fill",
+                        onTap: (() -> Void)? = nil) {
+        #if os(iOS)
+        if Thread.isMainThread {
+            presentTop(message, duration: duration, systemImage: systemImage, onTap: onTap)
+        } else {
+            DispatchQueue.main.async {
+                presentTop(message, duration: duration, systemImage: systemImage, onTap: onTap)
+            }
+        }
+        #else
+        show(message, duration: duration, systemImage: systemImage)
+        #endif
+    }
+
     #if os(iOS)
     private static func present(_ message: String, duration: TimeInterval,
                                 systemImage: String = "checkmark.circle.fill") {
@@ -113,6 +134,85 @@ enum MinisToast {
         } completion: { _ in
             NotificationCenter.default.removeObserver(follow)
             capsule.removeFromSuperview()
+        }
+    }
+
+    /// [batch19-B] The top capsule. Kept deliberately small and translucent
+    /// (0.72 alpha, footnote text) so it reads as a passing notice over the
+    /// main page, not a dialog; it never blocks touches outside itself.
+    private static func presentTop(_ message: String, duration: TimeInterval,
+                                   systemImage: String, onTap: (() -> Void)?) {
+        guard let window = keyWindow() else { return }
+
+        let label = UILabel()
+        label.text = message
+        label.font = .preferredFont(forTextStyle: .footnote)
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = .white
+        label.numberOfLines = 2
+        label.translatesAutoresizingMaskIntoConstraints = false
+
+        let icon = UIImageView(image: UIImage(systemName: systemImage))
+        icon.tintColor = .white
+        icon.contentMode = .scaleAspectFit
+        icon.translatesAutoresizingMaskIntoConstraints = false
+
+        let capsule = TopToastCapsule(onTap: onTap)
+        capsule.backgroundColor = UIColor.black.withAlphaComponent(0.72)
+        capsule.layer.cornerRadius = 16
+        capsule.layer.cornerCurve = .continuous
+        capsule.translatesAutoresizingMaskIntoConstraints = false
+        capsule.alpha = 0
+        capsule.isUserInteractionEnabled = onTap != nil
+        capsule.accessibilityLabel = message
+        if onTap != nil { capsule.accessibilityTraits = .button }
+
+        capsule.addSubview(icon)
+        capsule.addSubview(label)
+        window.addSubview(capsule)
+
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: capsule.leadingAnchor, constant: 12),
+            icon.centerYAnchor.constraint(equalTo: capsule.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 14),
+            icon.heightAnchor.constraint(equalToConstant: 14),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
+            label.trailingAnchor.constraint(equalTo: capsule.trailingAnchor, constant: -12),
+            label.topAnchor.constraint(equalTo: capsule.topAnchor, constant: 7),
+            label.bottomAnchor.constraint(equalTo: capsule.bottomAnchor, constant: -7),
+            capsule.centerXAnchor.constraint(equalTo: window.centerXAnchor),
+            capsule.topAnchor.constraint(equalTo: window.safeAreaLayoutGuide.topAnchor, constant: 10),
+            capsule.leadingAnchor.constraint(greaterThanOrEqualTo: window.leadingAnchor, constant: 24),
+            capsule.trailingAnchor.constraint(lessThanOrEqualTo: window.trailingAnchor, constant: -24),
+        ])
+
+        UIView.animate(withDuration: 0.25) { capsule.alpha = 1 }
+        UIView.animate(withDuration: 0.3, delay: duration, options: [.curveEaseIn]) {
+            capsule.alpha = 0
+        } completion: { _ in
+            capsule.removeFromSuperview()
+        }
+    }
+
+    /// Tappable capsule for `presentTop` (a plain UIView + gesture keeps
+    /// the closure with the view; no target/selector plumbing).
+    private final class TopToastCapsule: UIView {
+        private let onTap: (() -> Void)?
+        init(onTap: (() -> Void)?) {
+            self.onTap = onTap
+            super.init(frame: .zero)
+            if onTap != nil {
+                addGestureRecognizer(UITapGestureRecognizer(
+                    target: self, action: #selector(handleTap)))
+            }
+        }
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        @objc private func handleTap() {
+            onTap?()
+            UIView.animate(withDuration: 0.2) { self.alpha = 0 } completion: { _ in
+                self.removeFromSuperview()
+            }
         }
     }
 

@@ -495,6 +495,9 @@
 		E5SUB0011 /* SubAgentStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5SUB0010 /* SubAgentStore.swift */; };
 		E5SVP0021 /* ShadowVoiceProviderDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5SVP0031 /* ShadowVoiceProviderDetailView.swift */; };
 		FVVS00021 /* VoiceServiceVendorSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = FVVS00031 /* VoiceServiceVendorSections.swift */; };
+		B19VK00021 /* VoiceCheckInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B19VK00031 /* VoiceCheckInView.swift */; };
+		B19VC00021 /* VoiceCacheSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B19VC00031 /* VoiceCacheSettingsView.swift */; };
+		B19TC00021 /* TTSAudioCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = B19TC00031 /* TTSAudioCache.swift */; };
 		FVIP00021 /* ImportedVoicePacks.swift in Sources */ = {isa = PBXBuildFile; fileRef = FVIP00031 /* ImportedVoicePacks.swift */; };
 		E5T000001 /* SessionEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5T000011 /* SessionEntity.swift */; };
 		E5T000002 /* ListSessionsIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5T000012 /* ListSessionsIntent.swift */; };
@@ -1383,6 +1386,9 @@
 		E5SUB0010 /* SubAgentStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubAgentStore.swift; sourceTree = "<group>"; };
 		E5SVP0031 /* ShadowVoiceProviderDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShadowVoiceProviderDetailView.swift; sourceTree = "<group>"; };
 		FVVS00031 /* VoiceServiceVendorSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceServiceVendorSections.swift; sourceTree = "<group>"; };
+		B19VK00031 /* VoiceCheckInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceCheckInView.swift; sourceTree = "<group>"; };
+		B19VC00031 /* VoiceCacheSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceCacheSettingsView.swift; sourceTree = "<group>"; };
+		B19TC00031 /* TTSAudioCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TTSAudioCache.swift; sourceTree = "<group>"; };
 		FVIP00031 /* ImportedVoicePacks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportedVoicePacks.swift; sourceTree = "<group>"; };
 		E5T000011 /* SessionEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionEntity.swift; sourceTree = "<group>"; };
 		E5T000012 /* ListSessionsIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListSessionsIntent.swift; sourceTree = "<group>"; };
@@ -1655,6 +1661,7 @@
 				E5VC00011 /* VoiceCorrectionDB.swift */,
 				B7E2CB0D0D63E6D6FDB45568 /* VoiceActivityDetector.swift */,
 				424510790AF3FB2452D3CCE3 /* VoiceOutputPlayer.swift */,
+				B19TC00031 /* TTSAudioCache.swift */,
 				5F3D1138DBE516F31D76ABF4 /* VoiceProviderTemplate.swift */,
 				28E23EA0E199D6D50EBC76F2 /* VoiceLog.swift */,
 				DE154CF628D8699BD99CF9CB /* AudioSessionCoordinator.swift */,
@@ -2829,6 +2836,8 @@
 				E5D00030 /* ProviderInstancesView.swift */,
 				E5SVP0031 /* ShadowVoiceProviderDetailView.swift */,
 				FVVS00031 /* VoiceServiceVendorSections.swift */,
+				B19VK00031 /* VoiceCheckInView.swift */,
+				B19VC00031 /* VoiceCacheSettingsView.swift */,
 				FVIP00031 /* ImportedVoicePacks.swift */,
 				E5D00035 /* SessionModelPicker.swift */,
 				E5UMP0011 /* UnifiedModelPicker.swift */,
@@ -3638,6 +3647,9 @@
 				E5TRE001 /* ThinkingRuleEditorView.swift in Sources */,
 				E5SVP0021 /* ShadowVoiceProviderDetailView.swift in Sources */,
 				FVVS00021 /* VoiceServiceVendorSections.swift in Sources */,
+				B19VK00021 /* VoiceCheckInView.swift in Sources */,
+				B19VC00021 /* VoiceCacheSettingsView.swift in Sources */,
+				B19TC00021 /* TTSAudioCache.swift in Sources */,
 				FVIP00021 /* ImportedVoicePacks.swift in Sources */,
 				E5D00022 /* AddProviderView.swift in Sources */,
 				E5KIMIUI1 /* KimiDeviceLoginSheet.swift in Sources */,

@@ -602,6 +602,15 @@ struct MinisApp: App {
                 // unread conversations, which only reading them clears.
                 BackgroundKeepAliveManager.shared.refreshActiveTaskBadge()
                 BackgroundInterruptionTracker.shared.checkOnForeground()
+                // [batch19-B] Voice check-in scheduling: the first active
+                // in this process is the cold start (first-open mode +
+                // the one retry for a failed/unacted reminder); later
+                // actives catch up a scheduled time that passed while the
+                // app was closed. Also re-check the TTS cache size limit.
+                VoiceCheckInManager.shared.onAppBecameActive()
+                Task.detached(priority: .utility) {
+                    TTSAudioCache.shared.enforceLimit()
+                }
                 // [T-shortcuts-diag-and-pending] Scan for AppIntent runs that
                 // were marked pending but never cleared (i.e. the process was
                 // suspended before the completion path ran). Records where the

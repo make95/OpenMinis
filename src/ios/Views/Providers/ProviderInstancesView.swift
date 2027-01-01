@@ -207,6 +207,27 @@ struct ProviderInstancesView: View {
                     } label: {
                         Label(AppLocalized("Add Voice Service"), systemImage: "plus.circle")
                     }
+                    // [batch19] Voice cache (live size, clear, auto-clean)
+                    // and the unified auto check-in page for every voice
+                    // interface.
+                    NavigationLink {
+                        VoiceCacheSettingsView()
+                    } label: {
+                        VoiceCacheSettingsLinkRow()
+                    }
+                    NavigationLink {
+                        VoiceCheckInView()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "gift.fill")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 22)
+                            Text(AppLocalized("Auto Check-in", comment: "Auto check-in settings row"))
+                                .foregroundStyle(Color(UIColor.label))
+                            Spacer()
+                        }
+                        .padding(.vertical, 2)
+                    }
                 }
             } header: {
                 Text("Voice Services")
