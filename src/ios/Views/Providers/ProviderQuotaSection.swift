@@ -205,6 +205,18 @@ struct ProviderQuotaSection: View {
     // MARK: - Text
 
     static func poolName(_ pool: QuotaPool) -> String {
+        // [batch21-F] Known adapter labels are localized at display;
+        // a vendor-supplied name (a Fish package name) shows as sent.
+        switch pool.vendorLabel {
+        case "API credit":
+            return AppLocalized("API Credit", comment: "Fish Audio credit row label")
+        case "Package":
+            return AppLocalized("Package", comment: "Fish Audio package quota pool label")
+        case "Characters":
+            return AppLocalized("Characters", comment: "FineVoice character balance row")
+        default:
+            break
+        }
         switch pool.kind {
         case .prepaidBalance:
             if case .currency(let code) = pool.unit {

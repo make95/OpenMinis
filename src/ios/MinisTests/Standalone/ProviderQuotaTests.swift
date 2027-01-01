@@ -649,6 +649,23 @@ let elNoReset = try! ElevenLabsQuotaAdapter.parse(Data(#"{"character_count":1000
 t("ElevenLabs without tier/reset still parses; 100% used → exhausted",
   elNoReset.plan == nil && elNoReset.pools[0].windows.isEmpty
   && QuotaStatusRules.poolStatus(elNoReset.pools[0], now: now).status == .exhausted)
+// [batch21-F] Fish: API credit 0 + package 8000/8000 is a usable
+// account, never a rejected one.
+let fishSub = QuotaSubjectID(vendor: .fishAudio, accountKey: "k")
+let fish = try! FishAudioQuotaAdapter.parse(
+  creditData: Data(#"{"credit":0}"#.utf8),
+  packageData: Data(#"{"remaining":8000,"total":8000}"#.utf8),
+  subjectId: fishSub, now: now)
+t("Fish credit 0 + package 8000/8000: two pools, allowed, account available",
+  fish.pools.count == 2 && fish.accountAvailable == true
+  && fish.pools.allSatisfy { $0.verdict == .allowed }
+  && fish.pools[1].amounts?.remaining == 8000 && fish.pools[1].amounts?.total == 8000)
+let fishZero = try! FishAudioQuotaAdapter.parse(
+  creditData: Data(#"{"credit":0}"#.utf8), packageData: nil,
+  subjectId: fishSub, now: now)
+t("Fish credit 0 alone: no rejected verdict (free model still serves)",
+  fishZero.pools[0].verdict == nil && fishZero.accountAvailable == nil)
+
 let fakeEL = FakeTransport(elJSON)
 let semEL = DispatchSemaphore(value: 0)
 var fetchedEL: QuotaFetchOutcome?

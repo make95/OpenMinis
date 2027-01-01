@@ -382,10 +382,32 @@ enum VoiceUserVoices {
         let memberIds = store.voiceOutputGroupId
             .flatMap { store.group(for: $0)?.memberEntryIds } ?? []
         let members = Set(memberIds)
-        return store.entries(for: instanceId).filter { entry in
+        let candidates = store.entries(for: instanceId).filter { entry in
             entry.baseModel.isVoiceOutputCandidate && !entry.isHidden
+                // [batch21-F] The FineVoice placeholder seed is not a
+                // user voice; it must not sit in Text to Speech.
+                && entry.baseModel.id != "finevoice"
                 && (entry.isCustom || members.contains(entry.id))
         }
+        // [batch21-F] One row per voice id: the same voice can exist as
+        // both a custom entry and a seeded group member (or twice as
+        // custom after a re-add), which showed it duplicated in Text
+        // to Speech. Prefer the custom entry (its delete removes it
+        // outright); otherwise keep the first.
+        var byVoiceId: [String: ModelEntry] = [:]
+        var order: [String] = []
+        for entry in candidates {
+            let voiceId = entry.baseModel.id
+            if let existing = byVoiceId[voiceId] {
+                if entry.isCustom && !existing.isCustom {
+                    byVoiceId[voiceId] = entry
+                }
+            } else {
+                byVoiceId[voiceId] = entry
+                order.append(voiceId)
+            }
+        }
+        return order.compactMap { byVoiceId[$0] }
     }
 
     /// Swipe-delete one added voice. A custom entry is removed outright

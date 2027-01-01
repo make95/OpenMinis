@@ -155,6 +155,32 @@ let failing = NSError(domain: NSURLErrorDomain, code: -1203, userInfo: [
 CHECK("TLS diagnosis resolves host from the failing URL",
       (FineVoiceTLSDiagnostic.message(host: nil, error: failing) ?? "")
         .contains("usage.fineshare.net"))
+// [batch21-F] Fish free model is the default and sorts first.
+CHECK("Fish default model is s2.1-pro-free, free models first",
+      VoiceVendorSettings().fishModel == "s2.1-pro-free"
+      && VoiceVendorSettings.fishModels.first == "s2.1-pro-free"
+      && VoiceVendorSettings.fishModels.prefix(2).allSatisfy { $0.hasSuffix("-free") })
+
+// [batch21-F] FineVoice error envelopes: success shapes never fail,
+// failure shapes always name the vendor's message (never unknown).
+func envelope(_ s: String) -> String? {
+    VoiceVendorCatalog.errorEnvelopeMessage(in: json(s))
+}
+CHECK("error envelope success shapes pass",
+      envelope(#"{"error":{"code":"0000","message":"success"},"data":[]}"#) == nil
+      && envelope(#"{"error":{"code":0},"data":[]}"#) == nil
+      && envelope(#"{"error":null,"data":[]}"#) == nil
+      && envelope(#"{"error":{},"data":[]}"#) == nil
+      && envelope(#"{"error":false,"data":[]}"#) == nil
+      && envelope(#"{"error":{"message":"success"},"data":[]}"#) == nil
+      && envelope(#"{"success":true,"error":{"code":"x"},"data":[]}"#) == nil)
+CHECK("error envelope failure shapes carry the vendor message",
+      envelope(#"{"error":{"code":"4001","message":"voice not found"}}"#) == "4001: voice not found"
+      && envelope(#"{"error":{"errorCode":"E1","errorMessage":"bad voice"}}"#) == "E1: bad voice"
+      && envelope(#"{"error":{"description":"quota exceeded"}}"#) == "quota exceeded"
+      && envelope(#"{"error":"plain failure"}"#) == "plain failure"
+      && envelope(#"{"error":{"weird":1}}"#)?.contains("weird") == true
+      && envelope(#"{"error":{"weird":1}}"#)?.contains("unknown") != true)
 
 print(fails == 0 ? "ALL PASS" : "\(fails) FAILURES")
 exit(fails == 0 ? 0 : 1)

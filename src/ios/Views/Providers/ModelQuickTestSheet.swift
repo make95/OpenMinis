@@ -152,8 +152,22 @@ final class TestSession: ObservableObject {
     /// kind when its effective modality exposes that capability. Priority:
     /// image generation > speech output > transcription > text. Text is always
     /// included as a baseline if the model has text output (almost all do).
-    private static func applicableKinds(for entry: ModelEntry) -> [ModelQuickTestSheet.Kind] {
+    ///
+    /// [batch21-F] A VOICE entry is the exception: a user-added voice id
+    /// (custom entry with audio output on a voice vendor, or any entry
+    /// of a voice-only vendor) carries text in/out in its modality, so
+    /// the text baseline sent the voice ID as a chat model and failed
+    /// "400 unknown model" beside the working speech test. Voice
+    /// entries test by synthesis (and transcription when they take
+    /// audio in) only — never as a text model.
+    static func applicableKinds(for entry: ModelEntry) -> [ModelQuickTestSheet.Kind] {
         let m = entry.model.modalityOverride ?? entry.model.capabilities.supportedModalities
+        if isVoiceEntry(entry, modality: m) {
+            var kinds: [ModelQuickTestSheet.Kind] = []
+            if m.contains(.audioOutput) { kinds.append(.speechOut) }
+            if m.contains(.audioInput) { kinds.append(.transcription) }
+            if !kinds.isEmpty { return kinds }
+        }
         var kinds: [ModelQuickTestSheet.Kind] = []
         if m.contains(.imageOutput) { kinds.append(.imageGen) }
         if m.contains(.audioOutput) { kinds.append(.speechOut) }
@@ -161,6 +175,20 @@ final class TestSession: ObservableObject {
         if m.contains(.textOutput) { kinds.append(.text) }
         if kinds.isEmpty { kinds = [.text] }  // fallback so there's always one test
         return Array(kinds.prefix(3))
+    }
+
+    private static func isVoiceEntry(_ entry: ModelEntry, modality: ModelModality) -> Bool {
+        guard modality.contains(.audioOutput) || modality.contains(.audioInput) else {
+            return false
+        }
+        if VoiceProviderResolver.isSystemEntry(entry.providerInstanceId) { return true }
+        guard let instance = ProviderConfigStore.shared.instance(
+            for: entry.providerInstanceId) else { return false }
+        if ProviderVendorIdentity.isVoiceOnly(baseURL: instance.effectiveCustomBaseURL) {
+            return true
+        }
+        return entry.isCustom
+            && CustomVoiceEntryPolicy.offersCustomVoice(instance.customVoiceVendor)
     }
 
     func runAllIfNeeded() {
@@ -218,7 +246,8 @@ final class TestSession: ObservableObject {
             let provider = try await quickTestProvider(for: entry)
             let messages = [LLMMessage(
                 role: .user,
-                content: "Hi! I'm setting you up in Minis. Say hello back in one short, friendly sentence.")]
+                content: AppLocalized("Hi! I'm setting you up in Minis. Say hello back in one short, friendly sentence.",
+                                      comment: "Quick Test text prompt"))]
             let resp = try await provider.sendMessage(
                 messages: messages, systemPrompt: nil, maxTokens: 128, temperature: nil)
             let text = resp.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -259,7 +288,8 @@ final class TestSession: ObservableObject {
                 throw QuickTestError.unsupported(AppLocalized("This model can't be used for speech output."))
             }
             let req = VoiceOutputRequest(
-                input: "Hi! This is Minis testing text to speech.",
+                input: AppLocalized("Hi! This is Minis testing text to speech.",
+                                    comment: "Model availability test sample text"),
                 model: entry.model.id, voice: entry.model.id, speed: nil, responseFormat: .mp3,
                 resolvedModel: entry.model)
             let data = try await voice.synthesize(req)

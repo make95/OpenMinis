@@ -883,7 +883,7 @@ struct ProviderTemplate: Identifiable {
                 .voice(.openAI, "https://api.fish.audio/compat/v1", appendV1: false,
                        markers: ["fish.audio"], region: nil,
                        capability: AppLocalized("Recognition + synthesis", comment: "Voice provider capability"),
-                       note: AppLocalized("Copy a voice ID from the voice library on fish.audio (or from a voice you cloned) and paste it under Add Custom Model of this provider. For free development use fish-audio/s2.1-pro-free.",
+                       note: AppLocalized("Copy a voice ID from the voice library on fish.audio (or from a voice you cloned) and paste it under Add Custom Voice of this provider. For free development use fish-audio/s2.1-pro-free.",
                                           comment: "Fish Audio template note; keep fish-audio/s2.1-pro-free as is"),
                        keyApplyURL: nil,
                        mockModels: [
@@ -896,7 +896,7 @@ struct ProviderTemplate: Identifiable {
         // FineVoice: synthesis only, through its asynchronous task API
         // (FineVoiceVoiceProvider). No voice is preset: the seeded entry is a
         // placeholder that prompts the user to pick a voice, and a picked /
-        // cloned voice is an Add Custom Model entry carrying its name or id.
+        // cloned voice is an Add Custom Voice entry carrying its name or id.
         ProviderTemplate(
             id: "finevoice", name: "FineVoice", nameZh: "FineVoice", group: .cloud,
             symbol: "waveform", monogram: nil, tint: .purple,
@@ -911,11 +911,14 @@ struct ProviderTemplate: Identifiable {
                 .voice(.openAI, "https://apis.finevoice.ai", appendV1: false,
                        markers: ["finevoice"], region: nil,
                        capability: AppLocalized("Speech synthesis (TTS)", comment: "Voice provider capability"),
-                       note: AppLocalized("Pick a voice from the FineVoice voice library (or clone your own), then add it under Add Custom Model of this provider and select it for voice output.",
+                       note: AppLocalized("Pick a voice from the FineVoice voice library (or clone your own), then add it under Add Custom Voice of this provider and select it for voice output.",
                                           comment: "FineVoice template note"),
                        keyApplyURL: nil,
                        mockModels: [
-                        LLMModel(id: "finevoice", displayName: "FineVoice (pick a voice first)", provider: "finevoice", modalityOverride: .audioOutput),
+                        LLMModel(id: "finevoice",
+                                 displayName: AppLocalized("FineVoice (pick a voice first)",
+                                                           comment: "FineVoice placeholder entry prompting to pick a voice"),
+                                 provider: "finevoice", modalityOverride: .audioOutput),
                     ]),
             ]
         ),

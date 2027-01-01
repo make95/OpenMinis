@@ -521,46 +521,105 @@ struct DeepSeekQuotaAdapter: ProviderQuotaAdapter {
 
 // MARK: - Fish Audio
 
-/// `GET https://api.fish.audio/wallet/self/api-credit` (fixed host: the key
-/// is only ever sent to Fish's own API host, whatever path the instance's
-/// base URL carries). The exact envelope is not pinned by a captured reply,
-/// so the credit figure is read defensively from the first readable of
-/// `credit` / `balance` / `amount` / ... at the top level, under `data`, or
-/// one object deeper; no readable figure is an unsupported response, never a
+/// Fish wallet: `GET https://api.fish.audio/wallet/self/api-credit`
+/// AND `GET .../wallet/self/package` (fixed host: the key is only ever
+/// sent to Fish's own API host, whatever path the instance's base URL
+/// carries). [batch21-F] Both are read: an account can hold API credit
+/// 0 while its package still has thousands remaining, and judging the
+/// account by the credit figure alone showed a red "this account
+/// can't serve requests" over a perfectly usable package (the free
+/// s2.1-pro-free model needs neither). The exact envelopes are not
+/// pinned by a captured reply, so figures are read defensively from
+/// the first readable of `credit` / `balance` / `remaining` / ... at
+/// the top level, under `data`, or one object deeper; no readable
+/// figure on either endpoint is an unsupported response, never a
 /// guessed zero.
 struct FishAudioQuotaAdapter: ProviderQuotaAdapter {
     var adapterId: String { "fishaudio.api-credit" }
     var vendor: QuotaVendor { .fishAudio }
     static let endpoint = "api.fish.audio/wallet/self/api-credit"
+    static let packageEndpoint = "api.fish.audio/wallet/self/package"
 
     func capability(for d: QuotaInstanceDescriptor) -> QuotaCapability { .activeQuery() }
 
     func fetch(_ ctx: QuotaFetchContext) async throws -> QuotaFetchOutcome {
-        let r = try await ctx.transport.get(URL(string: "https://\(Self.endpoint)")!, bearer: ctx.credential)
-        if let e = QuotaHTTP.error(for: r, endpoint: Self.endpoint, now: ctx.now) { throw e }
-        let snap = try Self.parse(r.body, subjectId: ctx.subjectId, adapterId: adapterId, now: ctx.now,
-                                  clockOffset: QuotaHTTP.clockOffset(r, now: ctx.now))
-        return QuotaFetchOutcome(snapshot: snap, isComplete: true)
+        var creditBody: Data?
+        var packageBody: Data?
+        var partialErrors: [QuotaFetchError] = []
+        do {
+            let r = try await ctx.transport.get(URL(string: "https://\(Self.endpoint)")!, bearer: ctx.credential)
+            if let e = QuotaHTTP.error(for: r, endpoint: Self.endpoint, now: ctx.now) { throw e }
+            creditBody = r.body
+        } catch let e as QuotaFetchError {
+            partialErrors.append(e)
+        } catch {
+            partialErrors.append(QuotaFetchError(kind: .network, detail: "network \(Self.endpoint)"))
+        }
+        do {
+            let r = try await ctx.transport.get(URL(string: "https://\(Self.packageEndpoint)")!, bearer: ctx.credential)
+            if let e = QuotaHTTP.error(for: r, endpoint: Self.packageEndpoint, now: ctx.now) { throw e }
+            packageBody = r.body
+        } catch let e as QuotaFetchError {
+            partialErrors.append(e)
+        } catch {
+            partialErrors.append(QuotaFetchError(kind: .network, detail: "network \(Self.packageEndpoint)"))
+        }
+        guard creditBody != nil || packageBody != nil else {
+            throw partialErrors.first
+                ?? QuotaFetchError(kind: .unsupportedResponse, detail: "no wallet response")
+        }
+        let snap = try Self.parse(creditData: creditBody, packageData: packageBody,
+                                  subjectId: ctx.subjectId, adapterId: adapterId, now: ctx.now)
+        return QuotaFetchOutcome(snapshot: snap, isComplete: partialErrors.isEmpty,
+                                 partialErrors: partialErrors)
     }
 
     static func parse(_ data: Data, subjectId: QuotaSubjectID, adapterId: String = "fishaudio.api-credit",
                       now: Date, clockOffset: TimeInterval? = nil) throws -> UpstreamQuotaSnapshot {
-        guard let credit = creditAmount(in: data) else {
+        try parse(creditData: data, packageData: nil, subjectId: subjectId,
+                  adapterId: adapterId, now: now, clockOffset: clockOffset)
+    }
+
+    static func parse(creditData: Data?, packageData: Data?,
+                      subjectId: QuotaSubjectID, adapterId: String = "fishaudio.api-credit",
+                      now: Date, clockOffset: TimeInterval? = nil) throws -> UpstreamQuotaSnapshot {
+        let credit = creditData.flatMap { creditAmount(in: $0) }
+        let package = packageData.flatMap { packageFigures(in: $0) }
+        guard credit != nil || package != nil else {
             throw QuotaFetchError(kind: .unsupportedResponse, detail: "no credit figure in \(endpoint)")
         }
         let prov = officialProvenance(adapterId: adapterId, endpoint: endpoint)
-        let key = QuotaPoolKey(subject: subjectId, family: "api-credit")
-        let pool = QuotaPool(
-            id: key, subjectId: subjectId, kind: .prepaidBalance, unit: .credits(name: nil),
-            vendorLabel: "API credit",
-            amounts: QuotaAmounts(remaining: credit),
-            windows: [],
-            verdict: credit > 0 ? .allowed : .rejected,
-            unlimited: false, provenance: prov, observedAt: now)
+        // Usable when either figure is positive. When both read zero
+        // the verdict stays nil rather than rejected: the free model
+        // still serves, so "can't serve requests" would be wrong.
+        let usable = (credit ?? 0) > 0 || (package?.remaining ?? 0) > 0
+        var pools: [QuotaPool] = []
+        if let credit {
+            let key = QuotaPoolKey(subject: subjectId, family: "api-credit")
+            pools.append(QuotaPool(
+                id: key, subjectId: subjectId, kind: .prepaidBalance, unit: .credits(name: nil),
+                vendorLabel: "API credit",
+                amounts: QuotaAmounts(remaining: credit),
+                windows: [],
+                verdict: usable ? .allowed : nil,
+                unlimited: false, provenance: prov, observedAt: now))
+        }
+        if let package {
+            let key = QuotaPoolKey(subject: subjectId, family: "package")
+            pools.append(QuotaPool(
+                id: key, subjectId: subjectId, kind: .allowance, unit: .credits(name: nil),
+                vendorLabel: package.name ?? "Package",
+                amounts: QuotaAmounts(total: package.total, used: package.used,
+                                      remaining: package.remaining),
+                windows: [],
+                verdict: usable ? .allowed : nil,
+                unlimited: false, provenance: prov, observedAt: now))
+        }
         return UpstreamQuotaSnapshot(
             id: UUID(), subjectId: subjectId, provenance: prov, capturedAt: now,
-            serverClockOffset: clockOffset, plan: nil, pools: [pool],
-            bindings: [accountWideBinding(pool.id)], accountAvailable: credit > 0)
+            serverClockOffset: clockOffset, plan: nil, pools: pools,
+            bindings: pools.map { accountWideBinding($0.id) },
+            accountAvailable: usable ? true : nil)
     }
 
     private static func creditAmount(in data: Data) -> Decimal? {
@@ -569,18 +628,50 @@ struct FishAudioQuotaAdapter: ProviderQuotaAdapter {
         guard let value = try? JSONSerialization.jsonObject(with: data) else { return nil }
         if let amount = QuotaDecimalParser.parse(value) { return amount }
         guard let obj = value as? [String: Any] else { return nil }
-        func search(_ scope: [String: Any], depth: Int) -> Decimal? {
-            for key in keys {
-                if let amount = QuotaDecimalParser.parse(scope[key]) { return amount }
-            }
-            guard depth > 0 else { return nil }
-            for nested in scope.values {
-                if let inner = nested as? [String: Any],
-                   let amount = search(inner, depth: depth - 1) { return amount }
-            }
-            return nil
+        return search(obj, keys: keys, depth: 2)
+    }
+
+    private struct PackageFigures {
+        var name: String?
+        var remaining: Decimal?
+        var total: Decimal?
+        var used: Decimal?
+    }
+
+    private static func packageFigures(in data: Data) -> PackageFigures? {
+        guard let value = try? JSONSerialization.jsonObject(with: data),
+              let obj = value as? [String: Any] else { return nil }
+        // The package object itself, or nested under data/result/package.
+        var scopes: [[String: Any]] = [obj]
+        for key in ["data", "result", "package"] {
+            if let inner = obj[key] as? [String: Any] { scopes.append(inner) }
         }
-        return search(obj, depth: 2)
+        for scope in scopes {
+            let remaining = search(scope, keys: ["remaining", "remainingCredit",
+                                                 "remaining_credit", "balance", "credit"], depth: 1)
+            let total = search(scope, keys: ["total", "totalCredit", "total_credit",
+                                             "amount", "quota"], depth: 1)
+            let used = search(scope, keys: ["used", "usedCredit", "used_credit"], depth: 1)
+            guard remaining != nil || total != nil || used != nil else { continue }
+            let name = ["packageName", "package_name", "planName", "plan_name",
+                        "name", "title", "plan"]
+                .compactMap { scope[$0] as? String }
+                .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            return PackageFigures(name: name, remaining: remaining, total: total, used: used)
+        }
+        return nil
+    }
+
+    private static func search(_ scope: [String: Any], keys: [String], depth: Int) -> Decimal? {
+        for key in keys {
+            if let amount = QuotaDecimalParser.parse(scope[key]) { return amount }
+        }
+        guard depth > 0 else { return nil }
+        for nested in scope.values {
+            if let inner = nested as? [String: Any],
+               let amount = search(inner, keys: keys, depth: depth - 1) { return amount }
+        }
+        return nil
     }
 }
 
