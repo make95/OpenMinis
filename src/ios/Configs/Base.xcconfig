@@ -1,0 +1,11 @@
+// Base.xcconfig — [batch21-D] project-level base configuration.
+//
+// The project's configurations used to point straight at
+// ProviderCustomization.xcconfig, which is generated locally / in CI
+// from the .example template and therefore cannot carry committed
+// settings. This committed file is the base instead: it pulls in the
+// version single source of truth, then the optional provider
+// customization (absent on a fresh checkout, hence #include?).
+
+#include "Version.xcconfig"
+#include? "ProviderCustomization.xcconfig"

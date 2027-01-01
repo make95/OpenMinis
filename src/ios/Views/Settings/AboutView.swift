@@ -4,11 +4,12 @@ import UIKit
 #endif
 
 struct AboutView: View {
-    private let appVersion: String = {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-        return "\(version) (\(build))"
-    }()
+    /// [batch21-D] Display version "1.16-1": MARKETING_VERSION plus the
+    /// "-N" revision in CURRENT_PROJECT_VERSION, both from the single
+    /// source of truth Configs/Version.xcconfig.
+    private let appVersion: String = MinisDisplayVersion.current.description
+
+    @ObservedObject private var updateChecker = UpdateChecker.shared
 
     /// When this binary was built, from the executable's modification date.
     ///
@@ -123,6 +124,39 @@ struct AboutView: View {
                 .listRowBackground(Color.clear)
             }
 
+            // MARK: - Updates
+            // [batch21-D] Auto-check toggle + manual check against the
+            // make95/OpenMinis GitHub Releases. A manual result popup is
+            // presented on this page (the overlay below); the automatic
+            // launch check presents over the main page instead.
+            Section {
+                Toggle(AppLocalized("Auto Check for Updates",
+                                    comment: "About: check for updates at launch"),
+                       isOn: $updateChecker.autoCheckEnabled)
+                Button {
+                    updateChecker.checkManually()
+                } label: {
+                    HStack {
+                        Text(AppLocalized("Check for Updates",
+                                          comment: "About: manual update check"))
+                            .foregroundStyle(Color(UIColor.label))
+                        Spacer()
+                        if updateChecker.isCheckingManually {
+                            ProgressView()
+                        } else {
+                            Text(appVersion)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .disabled(updateChecker.isCheckingManually)
+            } header: {
+                Text(AppLocalized("Updates", comment: "About: updates section"))
+            } footer: {
+                Text(AppLocalized("Checks the latest GitHub Release of make95/OpenMinis once at launch.",
+                                  comment: "About: update check explanation"))
+            }
+
             // MARK: - Links
             Section("Links") {
                 Link(destination: URL(string: "https://github.com/OpenMinis")!) {
@@ -157,5 +191,7 @@ struct AboutView: View {
         }
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
+        // [batch21-D] Manual-check result popup, on this page.
+        .overlay { UpdatePopupOverlay(origin: .manual) }
     }
 }

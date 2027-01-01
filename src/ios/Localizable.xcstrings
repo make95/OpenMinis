@@ -27018,6 +27018,23 @@
         }
       }
     },
+    "Auto Check for Updates" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto Check for Updates"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动检测更新"
+          }
+        }
+      }
+    },
     "Auto Check-in" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34813,6 +34830,23 @@
         }
       }
     },
+    "Check for Updates" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for Updates"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检测更新"
+          }
+        }
+      }
+    },
     "Check for Updates…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -35827,6 +35861,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "通过厂商官方 API 签到，并显示真实结果。"
+          }
+        }
+      }
+    },
+    "Checks the latest GitHub Release of make95/OpenMinis once at launch." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checks the latest GitHub Release of make95/OpenMinis once at launch."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动时检测一次 make95/OpenMinis 的 GitHub Release 最新版本。"
           }
         }
       }
@@ -49705,6 +49756,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在產生…"
+          }
+        }
+      }
+    },
+    "Current Version" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Current Version"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前版本"
           }
         }
       }
@@ -84934,6 +85002,23 @@
         }
       }
     },
+    "Latest Version" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latest Version"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新版本"
+          }
+        }
+      }
+    },
     "Latest output" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -103231,6 +103316,23 @@
         }
       }
     },
+    "No release notes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No release notes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（无更新说明）"
+          }
+        }
+      }
+    },
     "No result" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -104560,6 +104662,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未登入"
+          }
+        }
+      }
+    },
+    "Not Now — Update Later" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Now — Update Later"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂不更新"
           }
         }
       }
@@ -166449,6 +166568,23 @@
         }
       }
     },
+    "The app is already up to date." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app is already up to date."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "app已是最新版本"
+          }
+        }
+      }
+    },
     "The assistant picks a sub agent by its description, so write the description as “when to use this”. Order is the order it sees them in." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -188044,6 +188180,74 @@
         }
       }
     },
+    "Update Available" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Available"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发现新版本"
+          }
+        }
+      }
+    },
+    "Update Now" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Now"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "马上更新"
+          }
+        }
+      }
+    },
+    "Update check failed. Please check manually." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update check failed. Please check manually."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检测更新失败请手动检测"
+          }
+        }
+      }
+    },
+    "Update check failed: please retry once, or check your network and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update check failed: please retry once, or check your network and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检测失败:请重试一次或检测网络后再试"
+          }
+        }
+      }
+    },
     "Updated %@.\nTo use it, ask Minis in any chat to read $%@.\nTo view, edit or delete it, open Minis → Settings → Environment Variables." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -188248,6 +188452,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已更新 %@。此變數已停用，需在 Minis → 設定 → 環境變數中啟用後，Minis 才能讀取它。"
+          }
+        }
+      }
+    },
+    "Updates" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updates"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
           }
         }
       }
