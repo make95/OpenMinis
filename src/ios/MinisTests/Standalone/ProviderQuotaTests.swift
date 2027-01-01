@@ -601,6 +601,25 @@ t("Azure Speech regional hosts (global + China) → own vendor, no quota API",
 t("Azure console: portal.azure.com, portal.azure.cn for the China cloud",
   link(desc(.openAI, base: "https://eastasia.tts.speech.microsoft.com")) == "https://portal.azure.com/"
   && link(desc(.openAI, base: "https://chinaeast2.tts.speech.azure.cn")) == "https://portal.azure.cn/")
+t("Deepgram host → own vendor, active balances adapter, console link",
+  QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://api.deepgram.com")) == .deepgram
+  && QuotaAdapterRegistry.adapter(for: .deepgram).capability(for: desc(.openAI)).active
+  && link(desc(.openAI, base: "https://api.deepgram.com")) == "https://console.deepgram.com/")
+t("iFlytek speech hosts → own vendor, no quota API, console link",
+  QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://iat-api.xfyun.cn")) == .xunfei
+  && QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://tts-api.xfyun.cn")) == .xunfei
+  && QuotaAdapterRegistry.adapter(for: .xunfei).capability(for: desc(.openAI)) == .unsupported(.vendorHasNoQuotaAPI)
+  && link(desc(.openAI, base: "https://iat-api.xfyun.cn")) == "https://console.xfyun.cn/")
+let dgSub = QuotaSubjectID(vendor: .deepgram, accountKey: "k")
+t("Deepgram project ids read from the projects reply",
+  (try! DeepgramQuotaAdapter.projectIds(Data(#"{"projects":[{"project_id":"p1","name":"x"},{"project_id":"p2"}]}"#.utf8))) == ["p1", "p2"])
+let dg = try! DeepgramQuotaAdapter.parse(
+  balanceBodies: [Data(#"{"balances":[{"balance_id":"b1","amount":12.5,"units":"USD"},{"balance_id":"b2","amount":2.5,"units":"USD"}]}"#.utf8),
+                  Data(#"{"balances":[{"balance_id":"b3","amount":5,"units":"USD"}]}"#.utf8)],
+  subjectId: dgSub, now: now)
+t("Deepgram balances summed per currency across projects: USD 20 left",
+  dg.pools.count == 1 && dg.pools[0].unit == .currency(code: "USD")
+  && dg.pools[0].amounts?.remaining == 20 && dg.accountAvailable == true)
 t("lookalike hosts stay relays (no vendor claim, relay probe unchanged)",
   QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://api.elevenlabs.io.evil.example.com")) == .customRelay
   && QuotaVendorDetector.vendor(for: desc(.openAI, base: "https://dashscope.evil.example.com/v1")) == .customRelay

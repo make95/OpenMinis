@@ -13,7 +13,8 @@ import Foundation
 // caps it at `mimoCloneSampleMaxBytes` decoded.)
 
 struct VoiceVendorSettings: Codable, Equatable, Sendable {
-    /// Fish native model header: "s2-pro" or "s1".
+    /// Fish native model header ("s3-pro", "s2.1-pro", "s2-pro", "drama-3",
+    /// "s1", or a manually entered official model id).
     var fishModel: String = "s2-pro"
     /// Fish prosody speed, 0.5...2.
     var fishSpeed: Double = 1.0
@@ -43,20 +44,51 @@ struct VoiceVendorSettings: Codable, Equatable, Sendable {
     var elevenStability: Double = 0.5
     /// ElevenLabs voice_settings.similarity_boost, 0...1.
     var elevenSimilarity: Double = 0.75
+    /// ElevenLabs voice_settings.style, 0...1 (0 = not sent; v2/v3 only).
+    var elevenStyle: Double = 0
+    /// ElevenLabs voice_settings.use_speaker_boost (sent only when off,
+    /// the vendor default being on).
+    var elevenSpeakerBoost: Bool = true
     /// Azure SSML prosody rate multiplier, 0.5...2 (1 = normal).
     var azureRate: Double = 1.0
+    /// Azure SSML prosody pitch in semitones, -12...12 (0 = not sent).
+    var azurePitch: Double = 0
+    /// Azure SSML prosody volume percent, -50...50 (0 = not sent).
+    var azureVolume: Double = 0
+    /// Azure mstts:express-as style; empty = none. Only voices whose
+    /// StyleList names the style accept it.
+    var azureStyle: String = ""
     /// MiniMax voice_setting.emotion; empty = the vendor default.
     var minimaxEmotion: String = ""
     /// MiniMax voice_setting.pitch, -12...12 semitones.
     var minimaxPitch: Int = 0
+    /// MiniMax speech model override; empty = the model entry's own model
+    /// (or speech-2.8-hd for a voice entry).
+    var minimaxModel: String = ""
+    /// MiniMax voice_setting.speed baseline, 0.5...2 (multiplies with the
+    /// per-request playback speed).
+    var minimaxSpeed: Double = 1.0
+    /// MiniMax voice_setting.vol, (0, 10] (1 = normal).
+    var minimaxVol: Double = 1.0
     /// Doubao req_params.speech_rate, -50...100 (100 ≈ 2×, -50 ≈ 0.5×).
     var doubaoSpeechRate: Int = 0
     /// Doubao req_params.loudness_rate, -50...100.
     var doubaoLoudnessRate: Int = 0
+    /// Doubao X-Api-Resource-Id override ("seed-tts-2.0", "seed-tts-1.0",
+    /// "seed-icl-2.0", "seed-icl-1.0"); empty = match the speaker.
+    var doubaoModel: String = ""
+    /// Doubao req_params.emotion; empty = none. Only multi-emotion
+    /// speakers accept it.
+    var doubaoEmotion: String = ""
+    /// Doubao req_params.emotion_scale, 1...5 (sent with an emotion).
+    var doubaoEmotionScale: Int = 4
     /// MiMo style instruction (the user-turn prompt); empty = none.
     var mimoStyleInstruction: String = ""
     /// MiMo voice-design description (mimo-v2.5-tts-voicedesign).
     var mimoVoiceDesign: String = ""
+    /// MiMo TTS model override; empty = match the entry (preset voice,
+    /// voice-design or voice-clone model).
+    var mimoModel: String = ""
     /// MiMo voice-clone sample audio, base64 (mimo-v2.5-tts-voiceclone);
     /// empty = none. Decoded size is capped at `mimoCloneSampleMaxBytes`.
     var mimoCloneSampleBase64: String = ""
@@ -67,19 +99,58 @@ struct VoiceVendorSettings: Codable, Equatable, Sendable {
     /// model's matched system voice. No UI row (the library picks voices);
     /// carried so saving settings never drops a value set elsewhere.
     var alibabaVoice: String = ""
+    /// Deepgram speak speed baseline, 0.5...1.5 (multiplies with the
+    /// per-request speed; clamped to the model's own range at synthesis).
+    var deepgramSpeed: Double = 1.0
+    /// Deepgram Flux expressivity, -2...2 (0 = not sent; Flux only).
+    var deepgramExpressivity: Int = 0
+    /// iFlytek business.speed / volume / pitch, 0...100 (50 = normal).
+    var xunfeiSpeed: Int = 50
+    var xunfeiVolume: Int = 50
+    var xunfeiPitch: Int = 50
 
-    static let fishModels = ["s2-pro", "s1"]
+    /// Fish TTS engine models (docs.fish.audio, verified 2027-01-01).
+    /// Fish has no engine-model list endpoint — GET /model lists voices —
+    /// so this is the fixed official list, plus manual entry in the UI.
+    static let fishModels = ["s3-pro", "s3-pro-free", "s2.1-pro", "s2-pro",
+                             "drama-3", "s1"]
     static let fishLatencies = ["normal", "balanced", "low"]
     static let openAIModels = ["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]
     static let elevenModels = ["eleven_multilingual_v2", "eleven_flash_v2_5",
-                               "eleven_turbo_v2_5", "eleven_v3"]
+                               "eleven_turbo_v2_5", "eleven_v3",
+                               "eleven_flash_v2", "eleven_turbo_v2"]
     /// MiniMax emotions the picker offers ("" = vendor default).
     static let minimaxEmotions = ["", "happy", "sad", "angry", "fearful",
                                   "disgusted", "surprised", "neutral",
                                   "calm", "fluent", "whisper"]
     /// Alibaba models the picker offers ("" = match the voice).
     static let alibabaModels = ["", "cosyvoice-v2", "cosyvoice-v3-flash",
-                                "cosyvoice-v3-plus"]
+                                "cosyvoice-v3-plus", "cosyvoice-v3.5-flash",
+                                "cosyvoice-v3.5-plus"]
+    /// MiniMax speech models (the t2a_v2 `model` enum; MiniMax publishes
+    /// no speech-model list endpoint). "" = the entry's own model.
+    static let minimaxModels = ["", "speech-2.8-hd", "speech-2.8-turbo",
+                                "speech-2.6-hd", "speech-2.6-turbo",
+                                "speech-02-hd", "speech-02-turbo",
+                                "speech-01-hd", "speech-01-turbo"]
+    /// Doubao resource ids ("" = match the speaker). Doubao publishes no
+    /// model list endpoint; the resource is the model version.
+    static let doubaoModels = ["", "seed-tts-2.0", "seed-tts-1.0",
+                               "seed-icl-2.0", "seed-icl-1.0"]
+    /// Doubao emotions the picker offers ("" = none).
+    static let doubaoEmotions = ["", "happy", "sad", "angry", "surprised",
+                                 "fear", "hate", "excited", "coldness",
+                                 "neutral", "chat", "warm"]
+    /// MiMo TTS models ("" = match the entry).
+    static let mimoModels = ["", "mimo-v2.5-tts", "mimo-v2.5-tts-voicedesign",
+                             "mimo-v2.5-tts-voiceclone"]
+    /// Azure speaking styles the picker offers ("" = none). A style only
+    /// works on voices whose StyleList includes it.
+    static let azureStyles = ["", "cheerful", "sad", "angry", "excited",
+                              "friendly", "hopeful", "shouting", "whispering",
+                              "terrified", "unfriendly", "gentle", "serious",
+                              "depressed", "embarrassed", "disgruntled",
+                              "fearful", "lyrical", "poetry-reading"]
     /// 10 MB decoded: MiMo's documented sample ceiling, and as much as a
     /// UserDefaults JSON blob should ever carry.
     static let mimoCloneSampleMaxBytes = 10 * 1024 * 1024
@@ -116,13 +187,33 @@ struct VoiceVendorSettings: Codable, Equatable, Sendable {
         mimoCloneSampleBase64 = try c.decodeIfPresent(String.self, forKey: .mimoCloneSampleBase64) ?? d.mimoCloneSampleBase64
         alibabaModel = try c.decodeIfPresent(String.self, forKey: .alibabaModel) ?? d.alibabaModel
         alibabaVoice = try c.decodeIfPresent(String.self, forKey: .alibabaVoice) ?? d.alibabaVoice
+        elevenStyle = try c.decodeIfPresent(Double.self, forKey: .elevenStyle) ?? d.elevenStyle
+        elevenSpeakerBoost = try c.decodeIfPresent(Bool.self, forKey: .elevenSpeakerBoost) ?? d.elevenSpeakerBoost
+        azurePitch = try c.decodeIfPresent(Double.self, forKey: .azurePitch) ?? d.azurePitch
+        azureVolume = try c.decodeIfPresent(Double.self, forKey: .azureVolume) ?? d.azureVolume
+        azureStyle = try c.decodeIfPresent(String.self, forKey: .azureStyle) ?? d.azureStyle
+        minimaxModel = try c.decodeIfPresent(String.self, forKey: .minimaxModel) ?? d.minimaxModel
+        minimaxSpeed = try c.decodeIfPresent(Double.self, forKey: .minimaxSpeed) ?? d.minimaxSpeed
+        minimaxVol = try c.decodeIfPresent(Double.self, forKey: .minimaxVol) ?? d.minimaxVol
+        doubaoModel = try c.decodeIfPresent(String.self, forKey: .doubaoModel) ?? d.doubaoModel
+        doubaoEmotion = try c.decodeIfPresent(String.self, forKey: .doubaoEmotion) ?? d.doubaoEmotion
+        doubaoEmotionScale = try c.decodeIfPresent(Int.self, forKey: .doubaoEmotionScale) ?? d.doubaoEmotionScale
+        mimoModel = try c.decodeIfPresent(String.self, forKey: .mimoModel) ?? d.mimoModel
+        deepgramSpeed = try c.decodeIfPresent(Double.self, forKey: .deepgramSpeed) ?? d.deepgramSpeed
+        deepgramExpressivity = try c.decodeIfPresent(Int.self, forKey: .deepgramExpressivity) ?? d.deepgramExpressivity
+        xunfeiSpeed = try c.decodeIfPresent(Int.self, forKey: .xunfeiSpeed) ?? d.xunfeiSpeed
+        xunfeiVolume = try c.decodeIfPresent(Int.self, forKey: .xunfeiVolume) ?? d.xunfeiVolume
+        xunfeiPitch = try c.decodeIfPresent(Int.self, forKey: .xunfeiPitch) ?? d.xunfeiPitch
     }
 
     /// Every value clamped to the range the vendor accepts, so a hand-edited
     /// or stale stored blob can never send an out-of-range request.
     var normalized: VoiceVendorSettings {
         var s = self
-        if !Self.fishModels.contains(s.fishModel) { s.fishModel = "s2-pro" }
+        // Free-form like the other model ids: a manually entered official
+        // model (or a future one) must survive a settings save.
+        s.fishModel = s.fishModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.fishModel.isEmpty { s.fishModel = "s2-pro" }
         s.fishSpeed = min(max(s.fishSpeed, 0.5), 2.0)
         s.fishVolume = min(max(s.fishVolume, -20), 20)
         s.fishTemperature = min(max(s.fishTemperature, 0), 1)
@@ -151,6 +242,23 @@ struct VoiceVendorSettings: Codable, Equatable, Sendable {
         s.mimoCloneSampleBase64 = Self.normalizedCloneSample(s.mimoCloneSampleBase64)
         s.alibabaModel = s.alibabaModel.trimmingCharacters(in: .whitespacesAndNewlines)
         s.alibabaVoice = s.alibabaVoice.trimmingCharacters(in: .whitespacesAndNewlines)
+        s.elevenStyle = min(max(s.elevenStyle, 0), 1)
+        s.azurePitch = min(max(s.azurePitch, -12), 12)
+        s.azureVolume = min(max(s.azureVolume, -50), 50)
+        s.azureStyle = s.azureStyle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        s.minimaxModel = s.minimaxModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        s.minimaxSpeed = min(max(s.minimaxSpeed, 0.5), 2.0)
+        s.minimaxVol = min(max(s.minimaxVol, 0.1), 10)
+        s.doubaoModel = s.doubaoModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        s.doubaoEmotion = s.doubaoEmotion.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !Self.doubaoEmotions.contains(s.doubaoEmotion) { s.doubaoEmotion = "" }
+        s.doubaoEmotionScale = min(max(s.doubaoEmotionScale, 1), 5)
+        s.mimoModel = s.mimoModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        s.deepgramSpeed = min(max(s.deepgramSpeed, 0.5), 1.5)
+        s.deepgramExpressivity = min(max(s.deepgramExpressivity, -2), 2)
+        s.xunfeiSpeed = min(max(s.xunfeiSpeed, 0), 100)
+        s.xunfeiVolume = min(max(s.xunfeiVolume, 0), 100)
+        s.xunfeiPitch = min(max(s.xunfeiPitch, 0), 100)
         return s
     }
 
@@ -200,6 +308,16 @@ struct VoiceCatalogItem: Identifiable, Equatable, Sendable {
     let sampleURL: URL?
 }
 
+/// One speech model in a vendor's model list, normalised for the model
+/// picker. `id` is what synthesis sends (OpenAI/ElevenLabs/MiMo/Alibaba
+/// model id).
+struct VoiceModelItem: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    /// Empty when the vendor sent none.
+    let description: String
+}
+
 /// The result of starting (or polling) a voice clone.
 struct VoiceCloneResult: Equatable, Sendable {
     /// Fish model `_id`, or the FineVoice model name.
@@ -243,10 +361,14 @@ enum VoiceCatalogError: LocalizedError, Equatable {
 // MARK: - VoiceVendorCatalog
 //
 // Voice-library listing for every TTS vendor (live APIs for Fish Audio,
-// FineVoice, ElevenLabs, Azure and MiniMax; static tables for OpenAI, MiMo,
-// Alibaba Bailian and Doubao, which publish no list endpoint), plus Fish /
-// FineVoice credit lookup and voice cloning — the calls behind the provider
-// detail UI. Pure logic + network:
+// FineVoice, ElevenLabs, Azure, MiniMax and Deepgram; static tables for
+// OpenAI, MiMo, Alibaba Bailian, Doubao and iFlytek, which publish no voice
+// list endpoint), speech-model listing where the vendor publishes one
+// (OpenAI / ElevenLabs / MiMo / Alibaba GET .../models; Fish, MiniMax and
+// Doubao have no speech-model list endpoint and use fixed official lists
+// in VoiceVendorSettings), plus Fish credit, Deepgram project balances
+// and voice cloning — the calls behind the provider detail UI. Pure
+// logic + network:
 // the caller passes the instance's base URL and the API key it read from the
 // Keychain (nothing here touches the Keychain), plus the instance id so the
 // request follows that instance's network route.
@@ -540,6 +662,176 @@ enum VoiceVendorCatalog {
         return try parseMinimaxVoices(data)
     }
 
+    /// The Deepgram API base: the configured host root, with a trailing
+    /// `/v1` or `/v2` removed (endpoints below carry their own version).
+    static func deepgramBase(fromBaseURL baseURL: String) -> String {
+        var base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasSuffix("/") { base.removeLast() }
+        for suffix in ["/v1", "/v2"] {
+            if base.lowercased().hasSuffix(suffix) {
+                base = String(base.dropLast(suffix.count))
+                while base.hasSuffix("/") { base.removeLast() }
+            }
+        }
+        return base.isEmpty ? "https://api.deepgram.com" : base
+    }
+
+    /// `{base}/v1/models`, tolerating a base that already ends in `/v1`
+    /// (OpenAI, MiMo and OpenAI-shaped relays).
+    static func modelsURLString(fromBaseURL baseURL: String, fallback: String) -> String {
+        var base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasSuffix("/") { base.removeLast() }
+        if base.isEmpty { base = fallback }
+        return base.lowercased().hasSuffix("/v1") ? base + "/models" : base + "/v1/models"
+    }
+
+    /// The Alibaba Bailian origin (scheme + host + port) of a compatible-
+    /// mode base, for the native `/api/v1/...` endpoints.
+    static func alibabaOrigin(fromBaseURL baseURL: String) -> String {
+        let base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let parts = URLComponents(string: base), let scheme = parts.scheme,
+           let host = parts.host, !host.isEmpty {
+            return "\(scheme)://\(host)" + (parts.port.map { ":\($0)" } ?? "")
+        }
+        return "https://dashscope.aliyuncs.com"
+    }
+
+    // MARK: Speech model listing
+    //
+    // Vendors with an official model-list endpoint, verified 2027-01-01:
+    // OpenAI GET /v1/models, ElevenLabs GET /v1/models, MiMo
+    // GET /v1/models, Alibaba GET /api/v1/models (native catalog; the
+    // compatible-mode list omits some audio models). Fish (GET /model is
+    // voices), MiniMax and Doubao publish none — fixed lists + manual
+    // entry cover them. Azure / iFlytek / FineVoice have no model choice:
+    // the voice is the selection.
+
+    /// OpenAI (and OpenAI-shaped relays): `GET {base}/v1/models` (Bearer),
+    /// filtered to speech models. A relay whose ids carry no "tts" marker
+    /// gets its full list back rather than an empty picker.
+    static func openAIModels(key apiKey: String?, baseURL: String,
+                             providerId: String? = nil) async throws -> [VoiceModelItem] {
+        let key = try requireKey(apiKey, vendor: "OpenAI")
+        let data = try await request(
+            vendor: "OpenAI", providerId: providerId,
+            url: url(modelsURLString(fromBaseURL: baseURL,
+                                     fallback: "https://api.openai.com"), query: []),
+            method: "GET", apiKey: key)
+        return try parseOpenAIModels(data)
+    }
+
+    /// ElevenLabs: `GET {base}/v1/models` (`xi-api-key`), filtered to
+    /// `can_do_text_to_speech`.
+    static func elevenModels(key apiKey: String?, baseURL: String,
+                             providerId: String? = nil) async throws -> [VoiceModelItem] {
+        let key = try requireKey(apiKey, vendor: "ElevenLabs")
+        let data = try await request(
+            vendor: "ElevenLabs", providerId: providerId,
+            url: url(elevenLabsBase(fromBaseURL: baseURL) + "/v1/models", query: []),
+            method: "GET", headers: [("xi-api-key", key)])
+        return try parseElevenModels(data)
+    }
+
+    /// MiMo: `GET {base}/v1/models` (`api-key` header, Bearer also sent),
+    /// filtered to the TTS models.
+    static func mimoModels(key apiKey: String?, baseURL: String,
+                           providerId: String? = nil) async throws -> [VoiceModelItem] {
+        let key = try requireKey(apiKey, vendor: "MiMo")
+        let data = try await request(
+            vendor: "MiMo", providerId: providerId,
+            url: url(modelsURLString(fromBaseURL: baseURL,
+                                     fallback: "https://api.xiaomimimo.com"), query: []),
+            method: "GET", apiKey: key, headers: [("api-key", key)])
+        return try parseMimoModels(data)
+    }
+
+    /// Alibaba Bailian: `GET {origin}/api/v1/models` (Bearer), paged,
+    /// filtered to CosyVoice / Qwen-TTS speech models.
+    static func alibabaModels(key apiKey: String?, baseURL: String,
+                              providerId: String? = nil) async throws -> [VoiceModelItem] {
+        let key = try requireKey(apiKey, vendor: "Alibaba Bailian")
+        let origin = alibabaOrigin(fromBaseURL: baseURL)
+        var items: [VoiceModelItem] = []
+        var seen = Set<String>()
+        // The native catalog runs to hundreds of models; page through it
+        // (bounded) and keep only the speech ones.
+        for page in 1...10 {
+            let data = try await request(
+                vendor: "Alibaba Bailian", providerId: providerId,
+                url: url(origin + "/api/v1/models",
+                         query: [("page_no", "\(page)"), ("page_size", "100")]),
+                method: "GET", apiKey: key)
+            let batch = try parseAlibabaModels(data)
+            let fresh = batch.items.filter { seen.insert($0.id).inserted }
+            items.append(contentsOf: fresh)
+            if !batch.hasMore || fresh.isEmpty { break }
+        }
+        return items
+    }
+
+    // MARK: Deepgram
+
+    /// `GET {base}/v1/models` (`Authorization: Token`) — the TTS half of
+    /// the catalog: every Aura / Aura-2 / Flux voice-model. Deepgram has
+    /// no separate voice list; the model string IS the voice, so rows
+    /// install as voice-output entries and preview by synthesis.
+    static func deepgramVoices(key apiKey: String?, baseURL: String,
+                               providerId: String? = nil) async throws -> [VoiceCatalogItem] {
+        let key = try requireKey(apiKey, vendor: "Deepgram")
+        let data = try await request(
+            vendor: "Deepgram", providerId: providerId,
+            url: url(deepgramBase(fromBaseURL: baseURL) + "/v1/models", query: []),
+            method: "GET", headers: [("Authorization", "Token \(key)")])
+        return try parseDeepgramVoices(data)
+    }
+
+    /// Project credit balances: `GET {base}/v1/projects`, then
+    /// `GET {base}/v1/projects/{id}/balances` per project (Token auth).
+    /// Summed per currency unit; a key without billing access fails with
+    /// the vendor's own message instead of a fabricated figure.
+    static func deepgramBalance(key apiKey: String?, baseURL: String,
+                                providerId: String? = nil) async throws -> String {
+        let key = try requireKey(apiKey, vendor: "Deepgram")
+        let base = deepgramBase(fromBaseURL: baseURL)
+        let headers = [("Authorization", "Token \(key)")]
+        let projectsData = try await request(
+            vendor: "Deepgram", providerId: providerId,
+            url: url(base + "/v1/projects", query: []),
+            method: "GET", headers: headers)
+        let projectIds = parseDeepgramProjectIds(projectsData)
+        guard !projectIds.isEmpty else {
+            throw VoiceCatalogError.invalidResponse(
+                vendor: "Deepgram", detail: "no project in the projects response")
+        }
+        var totals: [(units: String, amount: Double)] = []
+        var firstError: VoiceCatalogError?
+        for projectId in projectIds.prefix(10) {
+            do {
+                let data = try await request(
+                    vendor: "Deepgram", providerId: providerId,
+                    url: url(base + "/v1/projects/" + pathEscaped(projectId) + "/balances",
+                             query: []),
+                    method: "GET", headers: headers)
+                for balance in parseDeepgramBalances(data) {
+                    if let index = totals.firstIndex(where: { $0.units == balance.units }) {
+                        totals[index].amount += balance.amount
+                    } else {
+                        totals.append(balance)
+                    }
+                }
+            } catch let e as VoiceCatalogError {
+                if firstError == nil { firstError = e }
+            }
+        }
+        guard !totals.isEmpty else {
+            if let firstError { throw firstError }
+            throw VoiceCatalogError.invalidResponse(
+                vendor: "Deepgram", detail: "no balance in the balances response")
+        }
+        return totals.map { "\(formatNumber($0.amount)) \($0.units)" }
+            .joined(separator: " · ")
+    }
+
     // MARK: Static voice tables
     //
     // Vendors with no list endpoint. Ids are the voice names synthesis takes;
@@ -656,6 +948,31 @@ enum VoiceVendorCatalog {
         VoiceCatalogItem(id: id, title: title, description: "",
                          language: id.hasPrefix("en_") ? "en" : "zh",
                          sampleURL: nil)
+    }
+
+    /// iFlytek online-TTS speakers (vcn). iFlytek publishes no list
+    /// endpoint; a speaker must also be enabled for the app in the
+    /// console or synthesis answers 11200 — previewing a row is the
+    /// availability test. Manual entry covers the rest of the catalog.
+    static let xunfeiVoices: [VoiceCatalogItem] = [
+        ("xiaoyan", "小燕 (中文, 女)", "zh"),
+        ("aisjiuxu", "许久 (中文, 男)", "zh"),
+        ("xiaoyu", "小宇 (中文, 男)", "zh"),
+        ("xiaoqi", "小琪 (中文, 女)", "zh"),
+        ("xiaofeng", "小峰 (中文, 男)", "zh"),
+        ("xiaomei", "小梅 (中文, 女)", "zh"),
+        ("aisxping", "小萍 (中文, 女)", "zh"),
+        ("aisjinger", "小婧 (中文, 女)", "zh"),
+        ("xiaolin", "小琳 (中文, 女)", "zh"),
+        ("xiaorong", "小蓉 (中文, 女)", "zh"),
+        ("xiaoying", "小莹 (中文, 女)", "zh"),
+        ("xiaoxin", "小新 (中文, 男)", "zh"),
+        ("x3_xiaoyue", "小月 (粤语, 女)", "zh-HK"),
+        ("Catherine", "Catherine (EN, F)", "en"),
+        ("x_John", "John (EN, M)", "en"),
+    ].map { id, title, language in
+        VoiceCatalogItem(id: id, title: title, description: "",
+                         language: language, sampleURL: nil)
     }
 }
 
@@ -1023,6 +1340,158 @@ extension VoiceVendorCatalog {
             }
         }
         return items
+    }
+
+    // MARK: Model-list parsers (internal for the standalone tests)
+
+    /// OpenAI-shaped `{"data":[{"id":...}]}`: speech models only, unless
+    /// none carry a speech marker (a relay's own naming), in which case
+    /// the full list is returned for the user to pick from.
+    static func parseOpenAIModels(_ data: Data) throws -> [VoiceModelItem] {
+        guard let rows = rows(in: data) else {
+            throw VoiceCatalogError.invalidResponse(vendor: "OpenAI",
+                                                    detail: "no model list in the response")
+        }
+        let all = modelItems(rows)
+        let speech = all.filter { $0.id.lowercased().contains("tts") }
+        return speech.isEmpty ? all : speech
+    }
+
+    /// ElevenLabs `[{model_id, name, can_do_text_to_speech, ...}]`.
+    static func parseElevenModels(_ data: Data) throws -> [VoiceModelItem] {
+        guard let rows = rows(in: data) else {
+            throw VoiceCatalogError.invalidResponse(vendor: "ElevenLabs",
+                                                    detail: "no model list in the response")
+        }
+        return rows.compactMap { row in
+            // Voice-changer / realtime models cannot do TTS.
+            if let can = row["can_do_text_to_speech"] as? NSNumber,
+               isBool(can), !can.boolValue { return nil }
+            guard let id = firstString(row, ["model_id", "modelId", "id"]) else { return nil }
+            return VoiceModelItem(
+                id: id,
+                title: firstString(row, ["name", "title"]) ?? id,
+                description: firstString(row, ["description", "desc"]) ?? "")
+        }
+    }
+
+    /// MiMo OpenAI-shaped list, TTS models only.
+    static func parseMimoModels(_ data: Data) throws -> [VoiceModelItem] {
+        guard let rows = rows(in: data) else {
+            throw VoiceCatalogError.invalidResponse(vendor: "MiMo",
+                                                    detail: "no model list in the response")
+        }
+        return modelItems(rows).filter { $0.id.lowercased().contains("tts") }
+    }
+
+    /// Alibaba native catalog page: `{"output":{"models":[{model,...}],
+    /// "total":n}}` (envelope read defensively). `hasMore` follows the
+    /// page size / total when the reply carries them.
+    static func parseAlibabaModels(_ data: Data) throws
+        -> (items: [VoiceModelItem], hasMore: Bool) {
+        guard let obj = jsonValue(data) as? [String: Any] else {
+            throw VoiceCatalogError.invalidResponse(vendor: "Alibaba Bailian",
+                                                    detail: "no model list in the response")
+        }
+        if let code = firstString(obj, ["code"]), code != "200",
+           let message = firstString(obj, ["message", "msg"]) {
+            throw VoiceCatalogError.http(vendor: "Alibaba Bailian", status: 200,
+                                         message: "\(code): \(message)")
+        }
+        let rows = modelRows(in: obj) ?? []
+        let items = rows.compactMap { row -> VoiceModelItem? in
+            guard let id = firstString(row, ["model", "id", "name", "model_id"]) else { return nil }
+            let lower = id.lowercased()
+            guard lower.hasPrefix("cosyvoice-")
+                    || (lower.contains("-tts") && !lower.contains("realtime")) else { return nil }
+            return VoiceModelItem(
+                id: id,
+                title: firstString(row, ["model_name", "display_name", "title"]) ?? id,
+                description: firstString(row, ["description", "desc"]) ?? "")
+        }
+        let total = firstNumber(obj, ["total", "total_count"])
+            ?? (obj["output"] as? [String: Any]).flatMap { firstNumber($0, ["total", "total_count"]) }
+        let hasMore = rows.count >= 100 && (total == nil || total! > Double(rows.count))
+        return (items, hasMore)
+    }
+
+    /// Deepgram `{"tts":[{canonical_name, name, languages, metadata}]}`.
+    static func parseDeepgramVoices(_ data: Data) throws -> [VoiceCatalogItem] {
+        guard let obj = jsonValue(data) as? [String: Any],
+              let rows = (obj["tts"] as? [Any])?.compactMap({ $0 as? [String: Any] }) else {
+            throw VoiceCatalogError.invalidResponse(vendor: "Deepgram",
+                                                    detail: "no TTS model list in the response")
+        }
+        return rows.compactMap { row in
+            guard let id = firstString(row, ["canonical_name", "canonicalName", "name", "id"])
+            else { return nil }
+            let metadata = row["metadata"] as? [String: Any] ?? [:]
+            var parts: [String] = []
+            if let arch = firstString(row, ["architecture"]) { parts.append(arch) }
+            for key in ["accent", "gender"] {
+                if let value = firstString(metadata, [key]) { parts.append(value) }
+            }
+            if let useCases = metadata["use_cases"] as? [Any] {
+                parts += useCases.compactMap { $0 as? String }.filter { !$0.isEmpty }
+            }
+            let languages = (row["languages"] as? [Any])?
+                .compactMap { $0 as? String }.filter { !$0.isEmpty } ?? []
+            return VoiceCatalogItem(
+                id: id,
+                title: firstString(row, ["name"]) ?? id,
+                description: parts.joined(separator: " · "),
+                language: languages.joined(separator: ", "),
+                sampleURL: sampleURL(in: metadata) ?? sampleURL(in: row))
+        }
+    }
+
+    /// Deepgram `{"projects":[{project_id, ...}]}`.
+    static func parseDeepgramProjectIds(_ data: Data) -> [String] {
+        guard let obj = jsonValue(data) as? [String: Any],
+              let rows = (obj["projects"] as? [Any])?.compactMap({ $0 as? [String: Any] })
+        else { return [] }
+        return rows.compactMap { firstString($0, ["project_id", "projectId", "id"]) }
+    }
+
+    /// Deepgram `{"balances":[{amount, units, ...}]}`.
+    static func parseDeepgramBalances(_ data: Data) -> [(units: String, amount: Double)] {
+        guard let obj = jsonValue(data) as? [String: Any],
+              let rows = (obj["balances"] as? [Any])?.compactMap({ $0 as? [String: Any] })
+        else { return [] }
+        return rows.compactMap { row in
+            guard let amount = firstNumber(row, ["amount", "balance"]) else { return nil }
+            return (units: firstString(row, ["units", "unit", "currency"]) ?? "USD",
+                    amount: amount)
+        }
+    }
+
+    private static func modelItems(_ rows: [[String: Any]]) -> [VoiceModelItem] {
+        var seen = Set<String>()
+        return rows.compactMap { row in
+            guard let id = firstString(row, ["id", "model", "model_id", "name"]),
+                  seen.insert(id).inserted else { return nil }
+            return VoiceModelItem(
+                id: id,
+                title: firstString(row, ["display_name", "title"]) ?? id,
+                description: firstString(row, ["description", "desc", "owned_by"]) ?? "")
+        }
+    }
+
+    /// The model row array wherever the native catalog envelope put it
+    /// (`output.models`, `data.models`, `models`, ...), one level deep.
+    private static func modelRows(in obj: [String: Any]) -> [[String: Any]]? {
+        func asRows(_ value: Any?) -> [[String: Any]]? {
+            (value as? [Any])?.compactMap { $0 as? [String: Any] }
+        }
+        if let rows = asRows(obj["models"]) { return rows }
+        for key in ["output", "data", "result"] {
+            if let inner = obj[key] as? [String: Any] {
+                if let rows = asRows(inner["models"]) ?? asRows(inner["data"])
+                    ?? asRows(inner["items"]) { return rows }
+            }
+            if let rows = asRows(obj[key]) { return rows }
+        }
+        return nil
     }
 
     private static func parseCloneResult(_ data: Data, vendor: String,

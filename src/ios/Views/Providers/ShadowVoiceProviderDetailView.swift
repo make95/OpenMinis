@@ -26,8 +26,8 @@ struct ShadowVoiceProviderDetailView: View {
     /// [FEAT-261105-05] Vendors that take a custom voice id get the entry.
     private var customVoiceVendor: OpenAICompatibleVoiceVendor? { instance?.customVoiceVendor }
     private var offersCustomVoice: Bool { CustomVoiceEntryPolicy.offersCustomVoice(customVoiceVendor) }
-    /// [T-tts-vendor-settings] Fish Audio / FineVoice get the vendor
-    /// sections (credits & rewards, voice library, parameters, cloning).
+    /// [T-tts-vendor-settings] Voice vendors get the vendor sections
+    /// (credits, voice library, model picker + parameters, cloning).
     private var voiceServiceVendor: VoiceServiceVendorKind? {
         instance.flatMap { VoiceServiceVendorKind(instance: $0) }
     }
@@ -89,7 +89,8 @@ struct ShadowVoiceProviderDetailView: View {
                 ProviderQuotaSection(instance: instance, consoleURL: $quotaConsoleURL)
             }
 
-            // [T-tts-vendor-settings] Fish Audio / FineVoice only.
+            // [T-tts-vendor-settings] Vendor sections (library, model
+            // picker, parameters; credits/cloning where they apply).
             vendorSections
 
             if let asr = shadow?.inputModels, !asr.isEmpty {

@@ -95,6 +95,7 @@ enum QuotaVendorDetector {
         case "apis.finevoice.ai": return .fineVoice
         case "api.elevenlabs.io": return .elevenLabs
         case "openspeech.bytedance.com": return .doubao
+        case "api.deepgram.com": return .deepgram
         default: break
         }
         // Pattern hosts: the vendor serves many regional / plan subdomains.
@@ -118,6 +119,11 @@ enum QuotaVendorDetector {
             || host == "tts.speech.azure.cn" || host.hasSuffix(".tts.speech.azure.cn") {
             return .azureSpeech
         }
+        // iFlytek speech hosts (iat-api / tts-api .xfyun.cn, *.xf-yun.com).
+        if host == "xfyun.cn" || host.hasSuffix(".xfyun.cn")
+            || host == "xf-yun.com" || host.hasSuffix(".xf-yun.com") {
+            return .xunfei
+        }
         return nil
     }
 }
@@ -139,6 +145,8 @@ enum QuotaAuthStyle: Sendable, Equatable {
     case bearer
     /// Raw credential as the value of the named header, no Authorization.
     case apiKeyHeader(String)
+    /// `Authorization: Token <credential>` (Deepgram).
+    case token
 }
 
 protocol QuotaHTTPTransport: Sendable {
@@ -170,6 +178,10 @@ extension QuotaHTTPTransport {
         case .apiKeyHeader(let name):
             var headers = headers
             headers[name] = credential
+            return try await get(url, bearer: "", headers: headers)
+        case .token:
+            var headers = headers
+            headers["Authorization"] = "Token \(credential)"
             return try await get(url, bearer: "", headers: headers)
         }
     }
@@ -214,6 +226,8 @@ final class QuotaURLSessionTransport: QuotaHTTPTransport, @unchecked Sendable {
         case .apiKeyHeader(let name):
             req.setValue(nil, forHTTPHeaderField: "Authorization")
             req.setValue(credential, forHTTPHeaderField: name)
+        case .token:
+            req.setValue("Token \(credential)", forHTTPHeaderField: "Authorization")
         }
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: req)
@@ -379,7 +393,7 @@ enum QuotaAdapterRegistry {
             return UnsupportedQuotaAdapter(vendor: vendor, reason: .passiveNotImplemented)
         case .antigravity:
             return UnsupportedQuotaAdapter(vendor: vendor, reason: .passiveNotImplemented)
-        case .xAI, .xiaomiMiMo, .openCode, .fineVoice, .alibaba, .doubao, .azureSpeech:
+        case .xAI, .xiaomiMiMo, .openCode, .fineVoice, .alibaba, .doubao, .azureSpeech, .xunfei:
             // Named vendors with no key-readable quota API: the unsupported
             // adapter (plus the console link) also keeps these hosts out of
             // the relay capability probe.
@@ -388,6 +402,8 @@ enum QuotaAdapterRegistry {
             return FishAudioQuotaAdapter()
         case .elevenLabs:
             return ElevenLabsQuotaAdapter()
+        case .deepgram:
+            return DeepgramQuotaAdapter()
         case .kimiCode:
             return KimiCodeQuotaAdapter()
         case .miniMax:
@@ -625,6 +641,105 @@ struct ElevenLabsQuotaAdapter: ProviderQuotaAdapter {
             serverClockOffset: clockOffset,
             plan: tier.map { QuotaPlan(rawId: $0, tierName: $0) }, pools: [pool],
             bindings: [accountWideBinding(pool.id)], accountAvailable: nil)
+    }
+}
+
+// MARK: - Deepgram
+
+/// Project credit balances (documented; fixed host, `Authorization:
+/// Token <key>`): `GET https://api.deepgram.com/v1/projects`, then
+/// `GET /v1/projects/{project_id}/balances` per project, answering
+/// `{"balances":[{"balance_id":...,"amount":12.5,"units":"USD",...}]}`.
+/// One prepaid pool per currency unit, summed across the account's
+/// projects (currencies are never converted or summed together). A key
+/// without billing access gets the vendor's 403, reported as such.
+struct DeepgramQuotaAdapter: ProviderQuotaAdapter {
+    var adapterId: String { "deepgram.balances" }
+    var vendor: QuotaVendor { .deepgram }
+    static let endpoint = "api.deepgram.com/v1/projects/{id}/balances"
+
+    func capability(for d: QuotaInstanceDescriptor) -> QuotaCapability { .activeQuery() }
+
+    func fetch(_ ctx: QuotaFetchContext) async throws -> QuotaFetchOutcome {
+        let projects = try await ctx.transport.get(
+            URL(string: "https://api.deepgram.com/v1/projects")!,
+            credential: ctx.credential, auth: .token)
+        if let e = QuotaHTTP.error(for: projects, endpoint: "api.deepgram.com/v1/projects",
+                                   now: ctx.now) { throw e }
+        let projectIds = try Self.projectIds(projects.body)
+        var balanceBodies: [Data] = []
+        var partialErrors: [QuotaFetchError] = []
+        for projectId in projectIds.prefix(10) {
+            let endpoint = "api.deepgram.com/v1/projects/\(projectId)/balances"
+            guard let url = URL(string: "https://\(endpoint)") else { continue }
+            let r = try await ctx.transport.get(url, credential: ctx.credential, auth: .token)
+            if let e = QuotaHTTP.error(for: r, endpoint: endpoint, now: ctx.now) {
+                partialErrors.append(e)
+                continue
+            }
+            balanceBodies.append(r.body)
+        }
+        guard !balanceBodies.isEmpty else {
+            throw partialErrors.first
+                ?? QuotaFetchError(kind: .unsupportedResponse,
+                                   detail: "no project balances in \(Self.endpoint)")
+        }
+        let snap = try Self.parse(balanceBodies: balanceBodies, subjectId: ctx.subjectId,
+                                  adapterId: adapterId, now: ctx.now)
+        return QuotaFetchOutcome(snapshot: snap, isComplete: partialErrors.isEmpty,
+                                 partialErrors: partialErrors)
+    }
+
+    static func projectIds(_ data: Data) throws -> [String] {
+        let obj = try QuotaHTTP.jsonObject(data, endpoint: "api.deepgram.com/v1/projects")
+        guard let rows = obj["projects"] as? [[String: Any]] else {
+            throw QuotaFetchError(kind: .unsupportedResponse, detail: "missing projects")
+        }
+        let ids = rows.compactMap { ($0["project_id"] as? String) ?? ($0["id"] as? String) }
+            .filter { !$0.isEmpty }
+        guard !ids.isEmpty else {
+            throw QuotaFetchError(kind: .unsupportedResponse, detail: "no project_id in projects")
+        }
+        return ids
+    }
+
+    static func parse(balanceBodies: [Data], subjectId: QuotaSubjectID,
+                      adapterId: String = "deepgram.balances",
+                      now: Date) throws -> UpstreamQuotaSnapshot {
+        var totals: [(units: String, amount: Decimal)] = []
+        for body in balanceBodies {
+            let obj = try QuotaHTTP.jsonObject(body, endpoint: endpoint)
+            guard let rows = obj["balances"] as? [[String: Any]] else { continue }
+            for row in rows {
+                guard let amount = QuotaDecimalParser.parse(row["amount"]) else { continue }
+                let units = ((row["units"] as? String) ?? "USD").uppercased()
+                if let index = totals.firstIndex(where: { $0.units == units }) {
+                    totals[index].amount += amount
+                } else {
+                    totals.append((units, amount))
+                }
+            }
+        }
+        guard !totals.isEmpty else {
+            throw QuotaFetchError(kind: .unsupportedResponse,
+                                  detail: "no readable balances in \(endpoint)")
+        }
+        let prov = officialProvenance(adapterId: adapterId, endpoint: endpoint)
+        let pools = totals.map { total in
+            QuotaPool(
+                id: QuotaPoolKey(subject: subjectId, family: "balance", qualifier: total.units),
+                subjectId: subjectId, kind: .prepaidBalance,
+                unit: .currency(code: total.units),
+                vendorLabel: "\(total.units) balance",
+                amounts: QuotaAmounts(remaining: total.amount),
+                windows: [], verdict: total.amount > 0 ? .allowed : .rejected,
+                unlimited: false, provenance: prov, observedAt: now)
+        }
+        return UpstreamQuotaSnapshot(
+            id: UUID(), subjectId: subjectId, provenance: prov, capturedAt: now,
+            serverClockOffset: nil, plan: nil, pools: pools,
+            bindings: pools.map { accountWideBinding($0.id) },
+            accountAvailable: totals.contains { $0.amount > 0 })
     }
 }
 
@@ -1170,6 +1285,8 @@ enum QuotaConsoleLink {
         case .azureSpeech:
             raw = host.hasSuffix(".azure.cn") ? "https://portal.azure.cn/"
                                               : "https://portal.azure.com/"
+        case .deepgram: raw = "https://console.deepgram.com/"
+        case .xunfei: raw = "https://console.xfyun.cn/"
         case .siliconFlow, .geminiAPIKey, .geminiCodeAssist, .antigravity, .xAI, .githubCopilot,
              .customRelay, .unknown:
             raw = nil

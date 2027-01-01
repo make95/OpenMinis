@@ -55,6 +55,12 @@ enum QuotaVendor: String, Codable, Sendable, CaseIterable {
     /// usage lives in the Azure portal, not behind the speech key — console
     /// link only.
     case azureSpeech
+    /// Deepgram (api.deepgram.com): project credit balances are queryable
+    /// with the key (`GET /v1/projects/{id}/balances`, Token auth).
+    case deepgram
+    /// iFlytek (xfyun.cn): no balance/quota API for the app credentials —
+    /// console link only.
+    case xunfei
     case customRelay, unknown
 }
 

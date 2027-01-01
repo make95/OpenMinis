@@ -18,9 +18,12 @@ import CryptoKit
 // effect when written under these keys:
 //   openAIModel, openAIInstructions, alibabaModel, alibabaVoice,
 //   doubaoSpeechRate, doubaoLoudnessRate, mimoVoiceDesign,
-//   mimoCloneSampleBase64, mimoStyleInstruction, elevenModel, elevenSpeed,
-//   elevenStability, elevenSimilarity, azureRate, minimaxEmotion,
-//   minimaxPitch
+//   mimoCloneSampleBase64, mimoStyleInstruction, mimoModel, elevenModel,
+//   elevenSpeed, elevenStability, elevenSimilarity, elevenStyle,
+//   elevenSpeakerBoost, azureRate, azurePitch, azureVolume, azureStyle,
+//   minimaxEmotion, minimaxPitch, minimaxModel, minimaxSpeed, minimaxVol,
+//   doubaoModel, doubaoEmotion, doubaoEmotionScale, deepgramSpeed,
+//   deepgramExpressivity, xunfeiSpeed, xunfeiVolume, xunfeiPitch
 // NOTE: VoiceVendorSettings.save() re-encodes only its known fields, so a
 // key the catalog does not carry (alibabaModel / alibabaVoice) is dropped
 // the next time the settings UI saves that instance.
@@ -243,7 +246,10 @@ final class MiniMaxVoiceProvider: VoiceProvider {
         // [batch16-A] voice_setting.speed / vol are multipliers, not
         // percentages: speed 0.5...2 (default 1), vol (0, 10] (default 1).
         // The old speed=100 / vol=100 was a percent misreading.
-        let speed = min(max(Double(request.speed ?? 1.0), 0.5), 2.0)
+        // [batch18] The instance speed baseline multiplies with the
+        // per-request (playback) speed, as Fish's does.
+        let settingsSpeed = VoiceVendorRawSettings.double("minimaxSpeed", instanceId: providerId) ?? 1.0
+        let speed = min(max(settingsSpeed * Double(request.speed ?? 1.0), 0.5), 2.0)
         // [T-voice-minimax-quicktest-2054] Quick Test (and any caller whose
         // model entries double as voices) passes the MODEL id in `voice`.
         // MiniMax voice ids are a separate namespace — sending the model id
@@ -258,7 +264,7 @@ final class MiniMaxVoiceProvider: VoiceProvider {
         var voiceSetting: [String: Any] = [
             "voice_id": requestedVoice ?? defaultVoiceOutputVoice(),  // voice -> voice_id
             "speed":    speed,
-            "vol":      1.0,
+            "vol":      min(max(VoiceVendorRawSettings.double("minimaxVol", instanceId: providerId) ?? 1.0, 0.1), 10),
         ]
         // [batch16-A] emotion / pitch only when the instance settings carry
         // them (pitch -12...12; emotion e.g. happy / calm / whisper).
@@ -268,8 +274,12 @@ final class MiniMaxVoiceProvider: VoiceProvider {
         if let pitch = VoiceVendorRawSettings.int("minimaxPitch", instanceId: providerId) {
             voiceSetting["pitch"] = min(max(pitch, -12), 12)
         }
+        // [batch18] An explicit settings model wins over the entry, so
+        // switching it in the provider page really switches synthesis;
+        // empty keeps the entry's model (default for a voice entry).
+        let settingsModel = VoiceVendorRawSettings.string("minimaxModel", instanceId: providerId)
         let body: [String: Any] = [
-            "model": customVoice != nil ? defaultVoiceOutputModel() : (request.model ?? defaultVoiceOutputModel()),
+            "model": settingsModel ?? (customVoice != nil ? defaultVoiceOutputModel() : (request.model ?? defaultVoiceOutputModel())),
             "text":  request.input,                                  // input -> text
             "stream": false,
             "voice_setting": voiceSetting,
@@ -391,7 +401,12 @@ final class DoubaoVoiceProvider: VoiceProvider {
         // voice-cloning resource; the service checks speaker against resource.
         let cloned = CustomVoiceProtocols.doubaoIsClonedSpeaker(speaker)
         let resourceId: String
-        if cloned {
+        if let settingsModel = VoiceVendorRawSettings.string("doubaoModel", instanceId: providerId) {
+            // [batch18] Explicit resource (model version) from settings;
+            // empty matches the speaker below. A mismatched pair is the
+            // vendor's 55000000, reported as such.
+            resourceId = settingsModel
+        } else if cloned {
             resourceId = CustomVoiceProtocols.doubaoCloneResourceId
         } else if speaker.contains("_uranus_") || speaker.hasPrefix("saturn_") {
             resourceId = "seed-tts-2.0"
@@ -423,13 +438,19 @@ final class DoubaoVoiceProvider: VoiceProvider {
         if let loudness = VoiceVendorRawSettings.int("doubaoLoudnessRate", instanceId: providerId), loudness != 0 {
             audioParams["loudness_rate"] = min(max(loudness, -50), 100)
         }
-        let body: [String: Any] = [
-            "req_params": [
-                "text": request.input,
-                "speaker": speaker,
-                "audio_params": audioParams
-            ]
+        var reqParams: [String: Any] = [
+            "text": request.input,
+            "speaker": speaker,
+            "audio_params": audioParams
         ]
+        // [batch18] Emotion, only on multi-emotion speakers (official
+        // req_params.emotion / emotion_scale 1...5).
+        if let emotion = VoiceVendorRawSettings.string("doubaoEmotion", instanceId: providerId) {
+            reqParams["emotion"] = emotion
+            let scale = VoiceVendorRawSettings.int("doubaoEmotionScale", instanceId: providerId) ?? 4
+            reqParams["emotion_scale"] = min(max(scale, 1), 5)
+        }
+        let body: [String: Any] = ["req_params": reqParams]
         urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
         return urlRequest
     }
@@ -580,13 +601,26 @@ final class XunfeiVoiceProvider: VoiceProvider {
         ws.resume()
         defer { ws.cancel(with: .normalClosure, reason: nil) }
 
-        let voice = (request.voice?.isEmpty == false) ? request.voice! : Self.defaultTTSVoice
+        // Read-aloud sends the entry id as model too; a picked speaker
+        // may arrive in either slot.
+        let picked = [request.voice, request.model]
+            .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty }
+        let voice = picked ?? Self.defaultTTSVoice
         let textB64 = Data(request.input.utf8).base64EncodedString()
+        // [batch18] business.speed / volume / pitch, 0...100 (50 =
+        // normal), from the instance settings.
+        func param(_ key: String) -> Int {
+            min(max(VoiceVendorRawSettings.int(key, instanceId: providerId) ?? 50, 0), 100)
+        }
         let body: [String: Any] = [
             "common": ["app_id": appId],
             "business": [
                 "aue": "raw", "auf": "audio/L16;rate=16000",
-                "vcn": voice, "tte": "UTF8"
+                "vcn": voice, "tte": "UTF8",
+                "speed": param("xunfeiSpeed"),
+                "volume": param("xunfeiVolume"),
+                "pitch": param("xunfeiPitch")
             ],
             "data": ["status": 2, "text": textB64]
         ]
@@ -634,7 +668,13 @@ final class XunfeiVoiceProvider: VoiceProvider {
         ws.resume()
         defer { ws.cancel(with: .normalClosure, reason: nil) }
 
-        let frame = CustomVoiceProtocols.xunfeiCloneFrame(appId: appId, resId: resId, vcn: vcn, text: text)
+        func param(_ key: String) -> Int {
+            min(max(VoiceVendorRawSettings.int(key, instanceId: providerId) ?? 50, 0), 100)
+        }
+        let frame = CustomVoiceProtocols.xunfeiCloneFrame(
+            appId: appId, resId: resId, vcn: vcn, text: text,
+            speed: param("xunfeiSpeed"), volume: param("xunfeiVolume"),
+            pitch: param("xunfeiPitch"))
         let payload = try JSONSerialization.data(withJSONObject: frame)
         do {
             try await ws.send(.string(String(decoding: payload, as: UTF8.self)))
@@ -991,9 +1031,20 @@ final class ElevenLabsVoiceProvider: VoiceProvider {
             "stability": min(max(VoiceVendorRawSettings.double("elevenStability", instanceId: providerId) ?? 0.5, 0), 1),
             "similarity_boost": min(max(VoiceVendorRawSettings.double("elevenSimilarity", instanceId: providerId) ?? 0.75, 0), 1),
         ]
+        // Speed / style are sent only when they differ from the vendor
+        // default: newer models (eleven_v4) reject them, and the default
+        // request stays byte-identical for every model.
         if let speed = VoiceVendorRawSettings.double("elevenSpeed", instanceId: providerId)
-            ?? request.speed.map(Double.init) {
+            ?? request.speed.map(Double.init), abs(speed - 1.0) > 0.001 {
             voiceSettings["speed"] = min(max(speed, 0.7), 1.2)
+        }
+        if let style = VoiceVendorRawSettings.double("elevenStyle", instanceId: providerId),
+           style > 0.001 {
+            voiceSettings["style"] = min(max(style, 0), 1)
+        }
+        if let boost = VoiceVendorRawSettings.values(instanceId: providerId)["elevenSpeakerBoost"] as? NSNumber,
+           !boost.boolValue {
+            voiceSettings["use_speaker_boost"] = false
         }
         let body: [String: Any] = [
             "text": request.input,
@@ -1034,17 +1085,53 @@ final class DeepgramVoiceProvider: VoiceProvider {
     override var supportsVoiceInput: Bool { true }
     override var supportsVoiceOutput: Bool { true }
 
-    private func dgBase() -> String {
+    /// Host root, with any trailing `/v1` / `/v2` removed: Aura speaks
+    /// on `/v1/speak`, Flux on `/v2/speak`, ASR on `/v1/listen`.
+    private func dgRoot() -> String {
         var base = effectiveBaseURL()
-        if base.hasSuffix("/") { base.removeLast() }
-        if !base.contains("/v1") { base += "/v1" }
-        return base
+        while base.hasSuffix("/") { base.removeLast() }
+        for suffix in ["/v1", "/v2"] where base.lowercased().hasSuffix(suffix) {
+            base = String(base.dropLast(suffix.count))
+            while base.hasSuffix("/") { base.removeLast() }
+        }
+        return base.isEmpty ? "https://api.deepgram.com" : base
     }
 
-    // -- TTS (Aura) --------------------------------------------------
+    private func dgBase() -> String { dgRoot() + "/v1" }
+
+    // -- TTS (Aura / Flux) ---------------------------------------------
     override func synthesize(_ request: VoiceOutputRequest) async throws -> Data {
-        let model = (request.model?.isEmpty == false) ? request.model! : Self.defaultTTSModel
-        guard let url = URL(string: "\(dgBase())/speak?model=\(model)") else {
+        // The entry id is the voice-model; it may arrive as model or voice.
+        let picked = [request.model, request.voice]
+            .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty }
+        let model = picked ?? Self.defaultTTSModel
+        // [batch18] Flux voices are served only on /v2/speak, Aura only
+        // on /v1/speak (official docs, verified 2027-01-01).
+        let isFlux = model.lowercased().hasPrefix("flux-")
+        var components = URLComponents(string: dgRoot() + (isFlux ? "/v2/speak" : "/v1/speak"))
+        var query = [URLQueryItem(name: "model", value: model)]
+        // Speed: settings baseline × per-request speed, clamped to the
+        // model's range (Flux English 0.5...1.5, other languages
+        // 0.85...1.15, Aura 0.7...1.5) in 0.05 steps; sent only when it
+        // differs from 1.0 so the default request is unchanged.
+        let baseline = VoiceVendorRawSettings.double("deepgramSpeed", instanceId: providerId) ?? 1.0
+        let rawSpeed = baseline * Double(request.speed ?? 1.0)
+        let range: ClosedRange<Double> = isFlux
+            ? (model.lowercased().hasSuffix("-en") ? 0.5...1.5 : 0.85...1.15)
+            : 0.7...1.5
+        let speed = (min(max(rawSpeed, range.lowerBound), range.upperBound) * 20).rounded() / 20
+        if abs(speed - 1.0) > 0.001 {
+            query.append(URLQueryItem(name: "speed", value: String(format: "%.2f", speed)))
+        }
+        // Flux expressivity (beta, -2...2), only when set.
+        if isFlux, let expressivity = VoiceVendorRawSettings.int("deepgramExpressivity", instanceId: providerId),
+           expressivity != 0 {
+            query.append(URLQueryItem(name: "expressivity",
+                                      value: "\(min(max(expressivity, -2), 2))"))
+        }
+        components?.queryItems = query
+        guard let url = components?.url else {
             throw VoiceProviderError.parseError("Deepgram: bad TTS URL")
         }
         var req = URLRequest(url: url)
@@ -1112,7 +1199,11 @@ final class AzureTTSVoiceProvider: VoiceProvider {
         // text / attributes are quote-escaped as well as & < >.
         let rate = CustomVoiceProtocols.azureRateString(
             VoiceVendorRawSettings.values(instanceId: providerId)["azureRate"])
-        let ssml = CustomVoiceProtocols.azureSSML(voice: voice, text: request.input, rate: rate)
+        let ssml = CustomVoiceProtocols.azureSSML(
+            voice: voice, text: request.input, rate: rate,
+            pitch: VoiceVendorRawSettings.double("azurePitch", instanceId: providerId) ?? 0,
+            volume: VoiceVendorRawSettings.double("azureVolume", instanceId: providerId) ?? 0,
+            style: VoiceVendorRawSettings.string("azureStyle", instanceId: providerId))
 
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"
@@ -1200,15 +1291,23 @@ final class MimoVoiceProvider: VoiceProvider {
         applyVoiceAuth(&urlRequest)
 
         let apiModels: Set<String> = ["mimo-v2.5-tts", "mimo-v2.5-tts-voicedesign", "mimo-v2.5-tts-voiceclone"]
-        let rawModel = request.model ?? defaultVoiceOutputModel()
+        // [batch18] An explicit settings model (picked from the online
+        // list or typed) wins; a preset-voice entry then still supplies
+        // the voice for the plain TTS model.
+        let settingsModel = VoiceVendorRawSettings.string("mimoModel", instanceId: providerId)
+        let rawModel = settingsModel ?? request.model ?? defaultVoiceOutputModel()
 
         let apiModel: String
         let voiceId: String?
-        if apiModels.contains(rawModel) {
+        if apiModels.contains(rawModel) || settingsModel != nil {
             apiModel = rawModel
             // Read-aloud sends the entry id as the voice too; the model name
-            // is not a preset voice.
-            voiceId = (request.voice == rawModel) ? nil : request.voice
+            // is not a preset voice. With a settings override, a preset
+            // voice entry (request.model) is the voice.
+            let entryVoice = (request.model != nil && !apiModels.contains(request.model!))
+                ? request.model : nil
+            voiceId = (request.voice == rawModel || request.voice == entryVoice)
+                ? entryVoice : (request.voice ?? entryVoice)
         } else {
             apiModel = "mimo-v2.5-tts"
             voiceId = rawModel
@@ -1226,14 +1325,14 @@ final class MimoVoiceProvider: VoiceProvider {
         let userContent: String
         var audioParams: [String: Any] = ["format": "wav"]
         switch apiModel {
-        case "mimo-v2.5-tts-voicedesign":
+        case let m where m.hasSuffix("voicedesign"):
             guard let design = VoiceVendorRawSettings.string("mimoVoiceDesign", instanceId: providerId) else {
                 throw VoiceProviderError.service(AppLocalized(
                     "MiMo voice design needs a voice description. Add one in this provider's voice settings (mimoVoiceDesign) first.",
                     comment: "MiMo voicedesign entry used without a description in settings"))
             }
             userContent = design
-        case "mimo-v2.5-tts-voiceclone":
+        case let m where m.hasSuffix("voiceclone"):
             guard let sample = VoiceVendorRawSettings.string("mimoCloneSampleBase64", instanceId: providerId) else {
                 throw VoiceProviderError.service(AppLocalized(
                     "MiMo voice clone needs a voice sample. Add one in this provider's voice settings (mimoCloneSampleBase64) first.",
@@ -2353,9 +2452,14 @@ enum CustomVoiceProtocols {
         return "0%"
     }
 
-    /// SSML for one utterance, with a prosody rate. Text and attribute
-    /// values escape & < > " ' (the old body left quotes raw).
-    static func azureSSML(voice: String, text: String, rate: String) -> String {
+    /// SSML for one utterance, with prosody rate and — only when set —
+    /// pitch (semitones), volume (percent) and an mstts:express-as style
+    /// (official SSML; a style works only on voices listing it). With the
+    /// defaults the document is exactly what it was before. Text and
+    /// attribute values escape & < > " ' (the old body left quotes raw).
+    static func azureSSML(voice: String, text: String, rate: String,
+                          pitch: Double = 0, volume: Double = 0,
+                          style: String? = nil) -> String {
         func esc(_ s: String) -> String {
             s.replacingOccurrences(of: "&", with: "&amp;")
                 .replacingOccurrences(of: "<", with: "&lt;")
@@ -2365,8 +2469,22 @@ enum CustomVoiceProtocols {
         }
         let parts = voice.split(separator: "-", maxSplits: 2)
         let lang = parts.count >= 2 ? "\(parts[0])-\(parts[1])" : "en-US"
-        return "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"\(esc(lang))\">"
-            + "<voice name=\"\(esc(voice))\"><prosody rate=\"\(esc(rate))\">\(esc(text))</prosody></voice>"
+        var prosody = "<prosody rate=\"\(esc(rate))\""
+        if abs(pitch) > 0.001 {
+            let clamped = min(max(pitch, -12), 12)
+            prosody += " pitch=\"\(clamped > 0 ? "+" : "")\(String(format: "%.1f", clamped))st\""
+        }
+        if abs(volume) > 0.001 {
+            let clamped = min(max(volume, -50), 50)
+            prosody += " volume=\"\(clamped > 0 ? "+" : "")\(String(format: "%.0f", clamped))%\""
+        }
+        prosody += ">\(esc(text))</prosody>"
+        let styled = style.map {
+            "<mstts:express-as style=\"\(esc($0))\">\(prosody)</mstts:express-as>"
+        } ?? prosody
+        let mstts = style == nil ? "" : " xmlns:mstts=\"https://www.w3.org/2001/mstts\""
+        return "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\"\(mstts) xml:lang=\"\(esc(lang))\">"
+            + "<voice name=\"\(esc(voice))\">\(styled)</voice>"
             + "</speak>"
     }
 
@@ -2624,13 +2742,14 @@ enum CustomVoiceProtocols {
     /// [DOC-UNSPECIFIED] LanguageID / languageID: required in the parameter
     /// table, absent from both the docs' example and the demo; documented
     /// default 0 = Chinese. Not sent, so voices trained in Chinese are assumed.
-    static func xunfeiCloneFrame(appId: String, resId: String, vcn: String, text: String) -> [String: Any] {
+    static func xunfeiCloneFrame(appId: String, resId: String, vcn: String, text: String,
+                                 speed: Int = 50, volume: Int = 50, pitch: Int = 50) -> [String: Any] {
         [
             "header": ["app_id": appId, "res_id": resId, "status": 2],
             "parameter": [
                 "tts": [
                     "vcn": vcn,
-                    "volume": 50, "rhy": 0, "pybuffer": 1, "speed": 50, "pitch": 50,
+                    "volume": volume, "rhy": 0, "pybuffer": 1, "speed": speed, "pitch": pitch,
                     "bgs": 0, "reg": 0, "rdn": 0,
                     "audio": ["encoding": "lame", "sample_rate": 16000, "channels": 1, "bit_depth": 16, "frame_size": 0],
                     "pybuf": ["encoding": "utf8", "compress": "raw", "format": "plain"],

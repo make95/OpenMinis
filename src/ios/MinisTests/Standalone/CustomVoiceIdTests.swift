@@ -50,19 +50,19 @@ check("the CustomVoiceProtocols block exists", !block(vendors, "CustomVoiceProto
 print("[0] source guards")
 // iFlytek /v2/tts is a WebSocket the recorder cannot see; its body is pinned
 // as source text instead (unchanged from HEAD).
+// [batch18] The /v2/tts body now also carries business.speed / volume /
+// pitch from the instance settings (50 = the vendor default, so an
+// untouched instance synthesizes exactly as before).
 let xunfeiBuiltIn = #"""
-        let voice = (request.voice?.isEmpty == false) ? request.voice! : Self.defaultTTSVoice
-        let textB64 = Data(request.input.utf8).base64EncodedString()
-        let body: [String: Any] = [
-            "common": ["app_id": appId],
             "business": [
                 "aue": "raw", "auf": "audio/L16;rate=16000",
-                "vcn": voice, "tte": "UTF8"
+                "vcn": voice, "tte": "UTF8",
+                "speed": param("xunfeiSpeed"),
+                "volume": param("xunfeiVolume"),
+                "pitch": param("xunfeiPitch")
             ],
-            "data": ["status": 2, "text": textB64]
-        ]
 """#
-check("iFlytek /v2/tts body is unchanged", vendors.contains(xunfeiBuiltIn))
+check("iFlytek /v2/tts body carries speed/volume/pitch", vendors.contains(xunfeiBuiltIn))
 check("iFlytek /v2/tts host and path are unchanged",
       vendors.contains("let host = \"tts-api.xfyun.cn\"\n        let path = \"/v2/tts\""))
 check("the clone branch is taken before /v2/tts",

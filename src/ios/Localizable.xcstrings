@@ -3128,6 +3128,29 @@
         }
       }
     },
+    "%@ speech models loaded from your account. Pick one above to use it for read-aloud." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ speech models loaded from your account. Pick one above to use it for read-aloud."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已从你的账号加载 %@ 个语音模型。在上方选择一个即可用于朗读。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已從你的帳號載入 %@ 個語音模型。在上方選擇一個即可用於朗讀。"
+          }
+        }
+      }
+    },
     "%@ used" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15488,6 +15511,29 @@
         }
       }
     },
+    "A speaking style only works on voices that support it (the library shows each voice's styles); other voices reject it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A speaking style only works on voices that support it (the library shows each voice's styles); other voices reject it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "说话风格只对支持它的音色有效（音色库里会显示每个音色支持的风格）；其他音色会拒绝。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "說話風格只對支援它的音色有效（音色庫裡會顯示每個音色支援的風格）；其他音色會拒絕。"
+          }
+        }
+      }
+    },
     "A task is running in this chat, and so are sub agents or scheduled tasks. Choose what to stop. Anything left running reports back to this chat." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19219,6 +19265,29 @@
         }
       }
     },
+    "Add an official model ID" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add an official model ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加官方模型 ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增官方模型 ID"
+          }
+        }
+      }
+    },
     "Add attachment" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19364,6 +19433,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "加入附件"
+          }
+        }
+      }
+    },
+    "Add by ID" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add by ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 ID 添加"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 ID 新增"
           }
         }
       }
@@ -30915,6 +31007,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "瀏覽其他伺服器…"
+          }
+        }
+      }
+    },
+    "Browse the built-in iFlytek speakers, preview one, then add it to Voice Output. A speaker must be enabled for your app in the iFlytek console first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse the built-in iFlytek speakers, preview one, then add it to Voice Output. A speaker must be enabled for your app in the iFlytek console first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浏览内置的讯飞发音人，试听后添加到语音输出。发音人需先在讯飞控制台为你的应用开通。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "瀏覽內置的訊飛發音人，試聽後新增到語音輸出。發音人需先在訊飛控制台為你的應用開通。"
           }
         }
       }
@@ -52817,6 +52932,52 @@
         }
       }
     },
+    "Deepgram's voice is its model. Refresh loads every Aura and Flux voice-model on your account; preview one, then add it to Voice Output." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deepgram's voice is its model. Refresh loads every Aura and Flux voice-model on your account; preview one, then add it to Voice Output."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deepgram 的音色就是它的模型。刷新会加载账号下全部 Aura 与 Flux 音色模型；试听后添加到语音输出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deepgram 的音色就是它的模型。重新整理會載入帳號下全部 Aura 與 Flux 音色模型；試聽後新增到語音輸出。"
+          }
+        }
+      }
+    },
+    "Deepgram's voice is its model: pick one in the library above (Aura on /v1/speak, Flux on /v2/speak). Speed here multiplies with the playback speed in the player; expressivity applies to Flux voices only." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deepgram's voice is its model: pick one in the library above (Aura on /v1/speak, Flux on /v2/speak). Speed here multiplies with the playback speed in the player; expressivity applies to Flux voices only."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deepgram 的音色就是它的模型：在上方音色库选择（Aura 走 /v1/speak，Flux 走 /v2/speak）。这里的语速会与播放器语速相乘；表现力仅适用于 Flux 音色。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deepgram 的音色就是它的模型：在上方音色庫選擇（Aura 走 /v1/speak，Flux 走 /v2/speak）。這裡的語速會與播放器語速相乘；表現力僅適用於 Flux 音色。"
+          }
+        }
+      }
+    },
     "Default (badge)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -62316,6 +62477,52 @@
         }
       }
     },
+    "Emotion Strength" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emotion Strength"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "情绪强度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "情緒強度"
+          }
+        }
+      }
+    },
+    "Emotion only takes effect on multi-emotion speakers; other speakers ignore or reject it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emotion only takes effect on multi-emotion speakers; other speakers ignore or reject it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "情绪仅对多情感音色生效；其他音色会忽略或拒绝。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "情緒僅對多情感音色生效；其他音色會忽略或拒絕。"
+          }
+        }
+      }
+    },
     "Empty reply, asked again" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -63349,6 +63556,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請先填寫 Client ID 與兩個端點。"
+          }
+        }
+      }
+    },
+    "Entry's Model" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entry's Model"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "条目自身模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "條目自身模型"
           }
         }
       }
@@ -67824,6 +68054,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "匯出環境變數中…"
+          }
+        }
+      }
+    },
+    "Expressivity (Flux)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expressivity (Flux)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表现力 (Flux)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表現力 (Flux)"
           }
         }
       }
@@ -90355,6 +90608,29 @@
         }
       }
     },
+    "Match Entry" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Match Entry"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匹配条目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匹配條目"
+          }
+        }
+      }
+    },
     "Meituan LongCat" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -103312,6 +103588,29 @@
         }
       }
     },
+    "No speech models came back for this account. The built-in list above still works." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No speech models came back for this account. The built-in list above still works."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此账号没有返回语音模型。上方内置列表仍可使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此帳號沒有返回語音模型。上方內置清單仍可使用。"
+          }
+        }
+      }
+    },
     "No usable model is left in this model group." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -107467,6 +107766,29 @@
         }
       }
     },
+    "Official voice or model ID" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Official voice or model ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "官方音色或模型 ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "官方音色或模型 ID"
+          }
+        }
+      }
+    },
     "Offline" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -109930,6 +110252,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打開阿里雲百煉，開通服務後創建 API Key。"
+          }
+        }
+      }
+    },
+    "Open Official Console" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Official Console"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开官方控制台"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟官方控制台"
           }
         }
       }
@@ -114142,6 +114487,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "貼上配對連結"
+          }
+        }
+      }
+    },
+    "Paste an official voice or model ID that is not listed. Preview synthesizes a sample with your key, so it also tests whether the account can use it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste an official voice or model ID that is not listed. Preview synthesizes a sample with your key, so it also tests whether the account can use it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴未列出的官方音色或模型 ID。试听会用你的 Key 合成样本，因此也能测试账号是否可用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上未列出的官方音色或模型 ID。試聽會用你的 Key 合成樣本，因此也能測試帳號是否可用。"
           }
         }
       }
@@ -118513,6 +118881,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "進度回報"
+          }
+        }
+      }
+    },
+    "Project Balance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project Balance"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "项目余额"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "專案餘額"
+          }
+        }
+      }
+    },
+    "Project credit balances from the official Deepgram API. A key without billing access cannot read them; the console shows the same figures." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project credit balances from the official Deepgram API. A key without billing access cannot read them; the console shows the same figures."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自 Deepgram 官方 API 的项目信用余额。没有账单权限的 Key 无法读取；控制台显示相同数字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來自 Deepgram 官方 API 的專案信用餘額。沒有帳單權限的 Key 無法讀取；控制台顯示相同數字。"
           }
         }
       }
@@ -126709,6 +127123,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新導向 URI"
+          }
+        }
+      }
+    },
+    "Refresh Model List" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh Model List"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新模型列表"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新整理模型清單"
+          }
+        }
+      }
+    },
+    "Refresh balance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh balance"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新余额"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新整理餘額"
           }
         }
       }
@@ -153526,6 +153986,52 @@
         }
       }
     },
+    "Speaker Boost" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speaker Boost"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "说话人增强"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "說話人增強"
+          }
+        }
+      }
+    },
+    "Speaking Style" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speaking Style"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "说话风格"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "說話風格"
+          }
+        }
+      }
+    },
     "Speech rate" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -154265,6 +154771,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "朗讀音量"
+          }
+        }
+      }
+    },
+    "Speed, volume and pitch are iFlytek's 0-100 scales; 50 is normal. A speaker must also be enabled for your app in the iFlytek console, or synthesis fails with 11200 — previewing it in the library is the test." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speed, volume and pitch are iFlytek's 0-100 scales; 50 is normal. A speaker must also be enabled for your app in the iFlytek console, or synthesis fails with 11200 — previewing it in the library is the test."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语速、音量、音高为讯飞的 0-100 刻度，50 为正常。发音人还需在讯飞控制台为你的应用开通，否则合成会报 11200——在音色库试听即可测试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語速、音量、音高為訊飛的 0-100 刻度，50 為正常。發音人還需在訊飛控制台為你的應用開通，否則合成會報 11200——在音色庫試聽即可測試。"
           }
         }
       }
@@ -158395,6 +158924,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "停止正在生成的回覆"
+          }
+        }
+      }
+    },
+    "Style and speed apply to v2/v3 models; newer models ignore them and take emotion from audio tags in the text." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Style and speed apply to v2/v3 models; newer models ignore them and take emotion from audio tags in the text."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "风格与语速适用于 v2/v3 模型；更新的模型会忽略它们，情绪改由文本中的音频标签控制。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "風格與語速適用於 v2/v3 模型；更新的模型會忽略它們，情緒改由文本中的音訊標籤控制。"
           }
         }
       }
@@ -187724,6 +188276,29 @@
         }
       }
     },
+    "Usage and remaining quota live in the official iFlytek console; there is no balance API the app credentials can read." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage and remaining quota live in the official iFlytek console; there is no balance API the app credentials can read."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用量与剩余额度在讯飞官方控制台查看；应用凭证没有可读的余额 API。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用量與剩餘額度在訊飛官方控制台查看；應用憑證沒有可讀的餘額 API。"
+          }
+        }
+      }
+    },
     "Usage limit" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -201592,6 +202167,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iCloud 同步"
+          }
+        }
+      }
+    },
+    "iFlytek offers no balance or quota API for the app credentials, so Minis cannot show your remaining quota here. Open the official console below to check usage and enable speakers." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iFlytek offers no balance or quota API for the app credentials, so Minis cannot show your remaining quota here. Open the official console below to check usage and enable speakers."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讯飞没有供应用凭证读取的余额或额度 API，因此 Minis 无法在此显示剩余额度。打开下方官方控制台查看用量并开通发音人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訊飛沒有供應用憑證讀取的餘額或額度 API，因此 Minis 無法在此顯示剩餘額度。開啟下方官方控制台查看用量並開通發音人。"
           }
         }
       }
@@ -502294,25 +502892,140 @@
         }
       }
     },
-    "Emotion tags can also be written into the text itself, for example [happy] or [whispering]. Speed is controlled by the playback speed in the player." : {
+    "Emotion tags can also be written into the text itself, for example [happy] or [whispering]. The official FineVoice API takes only a voice and the text, so there is no speed or pitch setting here; speed is controlled by the playback speed in the player." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Emotion tags can also be written into the text itself, for example [happy] or [whispering]. Speed is controlled by the playback speed in the player."
+            "value" : "Emotion tags can also be written into the text itself, for example [happy] or [whispering]. The official FineVoice API takes only a voice and the text, so there is no speed or pitch setting here; speed is controlled by the playback speed in the player."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "情绪标签也可以直接写进文本，例如 [happy] 或 [whispering]。语速由播放器的播放倍速控制。"
+            "value" : "情绪标签也可以直接写进文本，例如 [happy] 或 [whispering]。FineVoice 官方 API 只接受音色和文本，这里没有语速或音高设置；语速由播放器的播放倍速控制。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "情绪标簽也可以直接寫進檔本，例如 [happy] 或 [whispering]。語速由播放器的播放倍速控制。"
+            "value" : "情緒標籤也可以直接寫進文本，例如 [happy] 或 [whispering]。FineVoice 官方 API 只接受音色和文本，這裡沒有語速或音高設定；語速由播放器的播放倍速控制。"
+          }
+        }
+      }
+    },
+    "Happy [happy]" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Happy [happy]"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "愉快 [happy]"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "愉快 [happy]"
+          }
+        }
+      }
+    },
+    "Sad [sad]" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sad [sad]"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "悲伤 [sad]"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "悲傷 [sad]"
+          }
+        }
+      }
+    },
+    "Breathe [breathe]" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Breathe [breathe]"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "呼吸 [breathe]"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "呼吸 [breathe]"
+          }
+        }
+      }
+    },
+    "Whispering [whispering]" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whispering [whispering]"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低语 [whispering]"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低語 [whispering]"
+          }
+        }
+      }
+    },
+    "Excited [excited]" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excited [excited]"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兴奋 [excited]"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "興奮 [excited]"
           }
         }
       }
@@ -502340,25 +503053,25 @@
         }
       }
     },
-    "FineVoice offers no balance or quota API, so Minis cannot show your coins or remaining characters here. Open the rewards page to check them." : {
+    "FineVoice offers no official API for daily check-in, coins, character balance or redemption, so Minis cannot check in for you (manually or automatically), show your coins or remaining characters, or redeem characters here. Use the official rewards page below and sign in there." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FineVoice offers no balance or quota API, so Minis cannot show your coins or remaining characters here. Open the rewards page to check them."
+            "value" : "FineVoice offers no official API for daily check-in, coins, character balance or redemption, so Minis cannot check in for you (manually or automatically), show your coins or remaining characters, or redeem characters here. Use the official rewards page below and sign in there."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FineVoice 没有提供余额/额度 API，Minis 无法在这里显示你的金币或剩余字符。打开奖励页查看。"
+            "value" : "FineVoice 没有提供每日签到、积分、字符余额或兑换的官方 API，Minis 无法替你签到（手动或自动）、显示积分或剩余字符，也无法在这里兑换字符。请打开下方官方奖励页并在网页登录后操作。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "FineVoice 没有提供余額/額度 API，Minis 无法在這裡顯示你的金币或剩余字符。打開獎励頁查看。"
+            "value" : "FineVoice 沒有提供每日簽到、積分、字元餘額或兌換的官方 API，Minis 無法替你簽到（手動或自動）、顯示積分或剩餘字元，也無法在這裡兌換字元。請打開下方官方獎勵頁並在網頁登入後操作。"
           }
         }
       }

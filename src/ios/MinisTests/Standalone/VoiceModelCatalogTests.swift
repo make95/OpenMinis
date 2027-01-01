@@ -1,0 +1,142 @@
+// Tests for [batch18]: speech-model listing (OpenAI / ElevenLabs / MiMo /
+// Alibaba online lists), Deepgram voice-models + balances, and the new
+// per-instance settings fields. Compiles the REAL VoiceVendorCatalog.swift
+// against small stubs; no network — parsers and settings only.
+//
+// Standalone: `swift VoiceModelCatalogTests.swift` from this directory.
+import Foundation
+
+var failures = 0
+func check(_ label: String, _ ok: Bool) {
+    print(ok ? "  ✅ \(label)" : "  ❌ \(label)")
+    if !ok { failures += 1 }
+}
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+let catalog = (try? String(contentsOf: root.appendingPathComponent(
+    "Providers/Voice/VoiceVendorCatalog.swift"), encoding: .utf8)) ?? ""
+check("catalog source found", !catalog.isEmpty)
+
+let stubs = #"""
+import Foundation
+func AppLocalized(_ key: String.LocalizationValue, comment: StaticString? = nil) -> String { String(localized: key) }
+enum NetworkSessionFactory {
+    static func session(_ n: String, tag: String, make: () -> URLSessionConfiguration) -> URLSession {
+        URLSession(configuration: make())
+    }
+    static func tag(forProvider: String) -> String { "" }
+    static var ambientTag: String { "" }
+}
+"""#
+
+let main = #"""
+import Foundation
+var fails = 0
+func CHECK(_ l: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+    print(ok ? "  ✅ \(l)" : "FAIL \(l)\n     \(detail())"); if !ok { fails += 1 }
+}
+func json(_ s: String) -> Data { Data(s.utf8) }
+
+// OpenAI: speech models only; a relay with no tts marker keeps its list.
+let oa = try! VoiceVendorCatalog.parseOpenAIModels(json(
+    #"{"object":"list","data":[{"id":"gpt-5"},{"id":"tts-1"},{"id":"gpt-4o-mini-tts"},{"id":"whisper-1"}]}"#))
+CHECK("OpenAI list filtered to speech models", oa.map(\.id) == ["tts-1", "gpt-4o-mini-tts"], "\(oa.map(\.id))")
+let relay = try! VoiceVendorCatalog.parseOpenAIModels(json(
+    #"{"data":[{"id":"kokoro"},{"id":"chat-1"}]}"#))
+CHECK("relay list without tts marker returned whole", relay.map(\.id) == ["kokoro", "chat-1"])
+
+// ElevenLabs: can_do_text_to_speech=false dropped, names kept.
+let el = try! VoiceVendorCatalog.parseElevenModels(json(
+    #"[{"model_id":"eleven_multilingual_v2","name":"Multilingual v2","can_do_text_to_speech":true},{"model_id":"eleven_voice_changer_v2","name":"Voice Changer","can_do_text_to_speech":false},{"model_id":"eleven_v3","name":"Eleven v3","can_do_text_to_speech":true}]"#))
+CHECK("ElevenLabs list keeps TTS models with names",
+      el.map(\.id) == ["eleven_multilingual_v2", "eleven_v3"] && el[0].title == "Multilingual v2")
+
+// MiMo: TTS only.
+let mimo = try! VoiceVendorCatalog.parseMimoModels(json(
+    #"{"data":[{"id":"mimo-v2.5-pro"},{"id":"mimo-v2.5-tts"},{"id":"mimo-v2.5-asr"},{"id":"mimo-v2.5-tts-voiceclone"}]}"#))
+CHECK("MiMo list filtered to TTS", mimo.map(\.id) == ["mimo-v2.5-tts", "mimo-v2.5-tts-voiceclone"])
+
+// Alibaba native catalog: cosyvoice / qwen-tts kept, realtime + chat dropped.
+let ali = try! VoiceVendorCatalog.parseAlibabaModels(json(
+    #"{"output":{"total":4,"models":[{"model":"qwen3-max"},{"model":"cosyvoice-v3-flash"},{"model":"qwen3-tts-flash"},{"model":"qwen3-tts-flash-realtime"}]}}"#))
+CHECK("Alibaba list keeps speech models", ali.items.map(\.id) == ["cosyvoice-v3-flash", "qwen3-tts-flash"],
+      "\(ali.items.map(\.id))")
+CHECK("Alibaba short page has no more pages", ali.hasMore == false)
+
+// Deepgram voice-models + balances.
+let dg = try! VoiceVendorCatalog.parseDeepgramVoices(json(
+    #"{"stt":[{"canonical_name":"nova-3"}],"tts":[{"canonical_name":"aura-2-thalia-en","name":"Thalia","architecture":"aura-2","languages":["en"],"metadata":{"accent":"American","gender":"Female","use_cases":["Conversational AI"]}},{"canonical_name":"flux-haley-en","name":"Haley","architecture":"flux","languages":["en"]}]}"#))
+CHECK("Deepgram TTS voice-models parsed",
+      dg.map(\.id) == ["aura-2-thalia-en", "flux-haley-en"] && dg[0].title == "Thalia"
+      && dg[0].description.contains("American"), "\(dg)")
+CHECK("Deepgram project ids parsed",
+      VoiceVendorCatalog.parseDeepgramProjectIds(json(#"{"projects":[{"project_id":"p1"}]}"#)) == ["p1"])
+let bal = VoiceVendorCatalog.parseDeepgramBalances(json(
+    #"{"balances":[{"amount":12.5,"units":"USD"},{"amount":2.5,"units":"USD"}]}"#))
+CHECK("Deepgram balances parsed", bal.count == 2 && bal[0].amount == 12.5 && bal[0].units == "USD")
+
+// Base URL derivation.
+CHECK("models URL dedupes /v1",
+      VoiceVendorCatalog.modelsURLString(fromBaseURL: "https://api.openai.com/v1", fallback: "x")
+        == "https://api.openai.com/v1/models"
+      && VoiceVendorCatalog.modelsURLString(fromBaseURL: "https://api.xiaomimimo.com", fallback: "x")
+        == "https://api.xiaomimimo.com/v1/models")
+CHECK("Deepgram base strips version",
+      VoiceVendorCatalog.deepgramBase(fromBaseURL: "https://api.deepgram.com/v1") == "https://api.deepgram.com")
+CHECK("Alibaba origin from compatible base",
+      VoiceVendorCatalog.alibabaOrigin(fromBaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1")
+        == "https://dashscope.aliyuncs.com")
+
+// Settings: new fields round-trip, clamp, and old blobs still decode.
+var settings = VoiceVendorSettings()
+settings.minimaxModel = "speech-2.6-turbo"
+settings.doubaoModel = "seed-tts-1.0"
+settings.doubaoEmotion = "happy"
+settings.mimoModel = "mimo-v2.5-tts-voicedesign"
+settings.fishModel = "s3-pro"
+settings.xunfeiSpeed = 250
+settings.deepgramExpressivity = 9
+let roundTripped = try! JSONDecoder().decode(
+    VoiceVendorSettings.self, from: JSONEncoder().encode(settings.normalized))
+CHECK("new model settings round-trip",
+      roundTripped.minimaxModel == "speech-2.6-turbo"
+      && roundTripped.doubaoModel == "seed-tts-1.0"
+      && roundTripped.mimoModel == "mimo-v2.5-tts-voicedesign"
+      && roundTripped.fishModel == "s3-pro")
+CHECK("new settings clamp to vendor ranges",
+      roundTripped.xunfeiSpeed == 100 && roundTripped.deepgramExpressivity == 2)
+let oldBlob = try! JSONDecoder().decode(VoiceVendorSettings.self, from: json(#"{"fishModel":"s1"}"#))
+CHECK("old settings blob decodes with defaults",
+      oldBlob.fishModel == "s1" && oldBlob.minimaxModel == "" && oldBlob.xunfeiSpeed == 50
+      && oldBlob.elevenSpeakerBoost == true)
+CHECK("fixed official model lists present",
+      VoiceVendorSettings.fishModels.contains("s3-pro")
+      && VoiceVendorSettings.minimaxModels.contains("speech-01-turbo")
+      && VoiceVendorSettings.doubaoModels.contains("seed-icl-2.0")
+      && !VoiceVendorCatalog.xunfeiVoices.isEmpty)
+
+print(fails == 0 ? "ALL PASS" : "\(fails) FAILURES")
+exit(fails == 0 ? 0 : 1)
+"""#
+
+// Compile stubs + real catalog + main in one module.
+let dir = FileManager.default.temporaryDirectory
+    .appendingPathComponent("voice-model-catalog-tests-\(UUID().uuidString)")
+try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+defer { try? FileManager.default.removeItem(at: dir) }
+let combined = stubs + "\n" + catalog + "\n" + main
+let file = dir.appendingPathComponent("main.swift")
+try! combined.write(to: file, atomically: true, encoding: .utf8)
+let process = Process()
+process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+process.arguments = ["swift", file.path]
+let pipe = Pipe()
+process.standardOutput = pipe
+process.standardError = pipe
+try! process.run()
+let data = pipe.fileHandleForReading.readDataToEndOfFile()
+process.waitUntilExit()
+print(String(decoding: data, as: UTF8.self))
+check("harness exits clean", process.terminationStatus == 0)
+print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
+exit(failures == 0 ? 0 : 1)
