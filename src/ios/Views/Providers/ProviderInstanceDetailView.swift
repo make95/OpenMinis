@@ -1921,6 +1921,23 @@ struct ModelEntryDetailSheet: View {
         return entry.model.provider
     }
 
+    /// [batch21-F] A voice entry (any entry of a voice-only vendor, or a
+    /// custom voice id on a mixed vendor) has no chat capabilities: the
+    /// Context Window / Thinking / image / PDF / modality options are
+    /// AI-model settings and must not show here — the Add Custom Voice
+    /// form already hides them, this detail sheet was the residue.
+    private var isVoiceEntry: Bool {
+        guard let instance = store.config.instances.first(
+            where: { $0.id == entry.providerInstanceId }) else { return false }
+        if ProviderVendorIdentity.isVoiceOnly(baseURL: instance.effectiveCustomBaseURL) {
+            return true
+        }
+        let modality = entry.model.modalityOverride
+            ?? entry.baseModel.capabilities.supportedModalities
+        return entry.isCustom && modality.contains(.audioOutput)
+            && CustomVoiceEntryPolicy.offersCustomVoice(instance.customVoiceVendor)
+    }
+
     @State private var displayName: String = ""
     @State private var modelId: String = ""
     @State private var isHidden: Bool = false
@@ -1943,7 +1960,9 @@ struct ModelEntryDetailSheet: View {
             List {
                 Section("Identity") {
                     HStack {
-                        Text("Model ID")
+                        Text(isVoiceEntry
+                             ? AppLocalized("Voice ID", comment: "Add Custom Voice: voice id field")
+                             : AppLocalized("Model ID"))
                             .foregroundStyle(.secondary)
                         Spacer()
                         if entry.isCustom {
@@ -1994,7 +2013,9 @@ struct ModelEntryDetailSheet: View {
                     }
                 }
 
-                if entry.isCustom {
+                if isVoiceEntry {
+                    // No Capabilities section for a voice entry.
+                } else if entry.isCustom {
                     Section {
                         HStack {
                             Text(AppLocalized("Context Window"))
@@ -2062,24 +2083,26 @@ struct ModelEntryDetailSheet: View {
                     Text("Hidden models won't appear in the model picker.")
                 }
 
-                Section {
-                    Toggle("Image input", isOn: $imageInput)
-                    Toggle("PDF input", isOn: $pdfInput)
-                    Toggle("Audio input", isOn: $audioInput)
-                    Toggle("Video input", isOn: $videoInput)
-                } header: {
-                    Text("Input Modality")
-                } footer: {
-                    Text("Text input is always enabled. Configure which additional input modalities this model supports.")
-                }
+                if !isVoiceEntry {
+                    Section {
+                        Toggle("Image input", isOn: $imageInput)
+                        Toggle("PDF input", isOn: $pdfInput)
+                        Toggle("Audio input", isOn: $audioInput)
+                        Toggle("Video input", isOn: $videoInput)
+                    } header: {
+                        Text("Input Modality")
+                    } footer: {
+                        Text("Text input is always enabled. Configure which additional input modalities this model supports.")
+                    }
 
-                Section {
-                    Toggle("Image output", isOn: $imageOutput)
-                    Toggle("Audio output", isOn: $audioOutput)
-                } header: {
-                    Text("Output Modality")
-                } footer: {
-                    Text("Enable for models that generate images (e.g. gpt-image-1, dall-e-3, flux) or audio (e.g. TTS models). Text output is always enabled.")
+                    Section {
+                        Toggle("Image output", isOn: $imageOutput)
+                        Toggle("Audio output", isOn: $audioOutput)
+                    } header: {
+                        Text("Output Modality")
+                    } footer: {
+                        Text("Enable for models that generate images (e.g. gpt-image-1, dall-e-3, flux) or audio (e.g. TTS models). Text output is always enabled.")
+                    }
                 }
 
                 if !entry.isCustom && !entry.overrides.isEmpty {
@@ -2112,7 +2135,9 @@ struct ModelEntryDetailSheet: View {
                     Text(AppLocalized("Run a quick test matching this model's main capability."))
                 }
             }
-            .navigationTitle("Model Details")
+            .navigationTitle(isVoiceEntry
+                             ? AppLocalized("Voice Details", comment: "Title of the voice entry detail sheet")
+                             : AppLocalized("Model Details"))
             .navigationBarTitleDisplayMode(.inline)
             // [T-ipad-sheet-keyboard-crash] `.immediately`, NOT `.interactively`.
             // Field crash, iPadOS 27.0 (iPad13,4, 1.15 build 5): editing Context
@@ -2379,7 +2404,11 @@ struct ModelEntryDetailSheet: View {
             newOverrides.displayName = effectiveTypedName
         }
 
-        newOverrides.maxOutputTokens = parsedMaxTokens
+        // [batch21-F] Voice entry: the AI fields are hidden, so saving a
+        // name/hidden change must not write modality/context/thinking
+        // overrides from their loaded values. Preserve what was there.
+        newOverrides.maxOutputTokens = isVoiceEntry
+            ? entry.overrides.maxOutputTokens : parsedMaxTokens
 
         // All three fields below are loaded from `effective` (see loadFromEntry) and so
         // must be recorded against what the sheet SHOWED, never against baseModel.
@@ -2393,16 +2422,21 @@ struct ModelEntryDetailSheet: View {
         // a later vendor flip back to false loses the user's choice entirely.
         let baselineModality = entry.model.modalityOverride
             ?? entry.baseModel.capabilities.supportedModalities
-        if modality != baselineModality || entry.overrides.modalityOverride != nil {
+        if isVoiceEntry {
+            newOverrides.modalityOverride = entry.overrides.modalityOverride
+        } else if modality != baselineModality || entry.overrides.modalityOverride != nil {
             newOverrides.modalityOverride = modality
         }
 
         // Filled → record it, even when equal to the current auto value. Empty → nil,
         // which is the documented way back to auto-detection.
-        newOverrides.contextWindow = typedContextWindow
+        newOverrides.contextWindow = isVoiceEntry
+            ? entry.overrides.contextWindow : typedContextWindow
 
         let baselineThinking = entry.model.supportsReasoning ?? false
-        if supportsThinking != baselineThinking || entry.overrides.supportsReasoning != nil {
+        if isVoiceEntry {
+            newOverrides.supportsReasoning = entry.overrides.supportsReasoning
+        } else if supportsThinking != baselineThinking || entry.overrides.supportsReasoning != nil {
             newOverrides.supportsReasoning = supportsThinking
         }
 
@@ -2465,9 +2499,17 @@ struct ModelRefreshSummary {
                           why, outcome.diff.total)
             isProblem = true
         case .builtIn:
-            text = String(format: AppLocalized("The provider's list was unavailable (%@). Used the built-in model list instead: %lld models."),
-                          why, outcome.diff.total)
-            isProblem = true
+            if outcome.vendorError == nil {
+                // [batch21-F] Nothing to ask (voice-only vendor): the
+                // built-in official list IS the list, not a fallback.
+                text = String(format: AppLocalized("This service has no model list to refresh. Using the built-in official list: %lld models."),
+                              outcome.diff.total)
+                isProblem = false
+            } else {
+                text = String(format: AppLocalized("The provider's list was unavailable (%@). Used the built-in model list instead: %lld models."),
+                              why, outcome.diff.total)
+                isProblem = true
+            }
         }
     }
 }

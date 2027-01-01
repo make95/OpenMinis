@@ -15,7 +15,10 @@ import Foundation
 struct VoiceVendorSettings: Codable, Equatable, Sendable {
     /// Fish native model header ("s3-pro", "s2.1-pro", "s2-pro", "drama-3",
     /// "s1", or a manually entered official model id).
-    var fishModel: String = "s2-pro"
+    /// [batch21-F] Default is the free model: a fresh Fish instance must
+    /// speak without API credit (the paid defaults read as "no credit"
+    /// failures on a package-only account).
+    var fishModel: String = "s2.1-pro-free"
     /// Fish prosody speed, 0.5...2.
     var fishSpeed: Double = 1.0
     /// Fish prosody volume (dB), -20...20.
@@ -124,8 +127,10 @@ struct VoiceVendorSettings: Codable, Equatable, Sendable {
     /// Fish TTS engine models (docs.fish.audio, verified 2027-01-01).
     /// Fish has no engine-model list endpoint — GET /model lists voices —
     /// so this is the fixed official list, plus manual entry in the UI.
-    static let fishModels = ["s3-pro", "s3-pro-free", "s2.1-pro",
-                             "s2.1-pro-free", "s2-pro", "drama-3", "s1"]
+    /// Free models first (the default `s2.1-pro-free` at the top), then
+    /// the paid ones newest-first. [batch21-F]
+    static let fishModels = ["s2.1-pro-free", "s3-pro-free", "s3-pro",
+                             "s2.1-pro", "s2-pro", "drama-3", "s1"]
     static let fishLatencies = ["normal", "balanced", "low"]
     static let openAIModels = ["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]
     static let elevenModels = ["eleven_multilingual_v2", "eleven_flash_v2_5",
@@ -227,7 +232,7 @@ struct VoiceVendorSettings: Codable, Equatable, Sendable {
         // Free-form like the other model ids: a manually entered official
         // model (or a future one) must survive a settings save.
         s.fishModel = s.fishModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.fishModel.isEmpty { s.fishModel = "s2-pro" }
+        if s.fishModel.isEmpty { s.fishModel = "s2.1-pro-free" }
         s.fishSpeed = min(max(s.fishSpeed, 0.5), 2.0)
         s.fishVolume = min(max(s.fishVolume, -20), 20)
         s.fishTemperature = min(max(s.fishTemperature, 0), 1)
@@ -576,7 +581,7 @@ enum VoiceVendorCatalog {
         guard !lines.isEmpty else {
             if let firstError { throw firstError }
             throw VoiceCatalogError.invalidResponse(vendor: "Fish Audio",
-                                                    detail: "no credit figure in the wallet response")
+                                                    detail: AppLocalized("no credit figure in the wallet response", comment: "Fish Audio credit parse failure"))
         }
         return lines.joined(separator: "\n")
     }
@@ -882,7 +887,7 @@ enum VoiceVendorCatalog {
         let projectIds = parseDeepgramProjectIds(projectsData)
         guard !projectIds.isEmpty else {
             throw VoiceCatalogError.invalidResponse(
-                vendor: "Deepgram", detail: "no project in the projects response")
+                vendor: "Deepgram", detail: AppLocalized("no project in the projects response", comment: "Deepgram balance parse failure"))
         }
         var totals: [(units: String, amount: Double)] = []
         var firstError: VoiceCatalogError?
@@ -907,7 +912,7 @@ enum VoiceVendorCatalog {
         guard !totals.isEmpty else {
             if let firstError { throw firstError }
             throw VoiceCatalogError.invalidResponse(
-                vendor: "Deepgram", detail: "no balance in the balances response")
+                vendor: "Deepgram", detail: AppLocalized("no balance in the balances response", comment: "Deepgram balance parse failure"))
         }
         return totals.map { "\(formatNumber($0.amount)) \($0.units)" }
             .joined(separator: " · ")
@@ -1102,7 +1107,7 @@ extension VoiceVendorCatalog {
                                 headers: [(String, String)] = [],
                                 body: Data? = nil, contentType: String? = nil) async throws -> Data {
         guard let url else {
-            throw VoiceCatalogError.invalidResponse(vendor: vendor, detail: "invalid base URL")
+            throw VoiceCatalogError.invalidResponse(vendor: vendor, detail: AppLocalized("invalid base URL", comment: "Voice catalog: bad configured base URL"))
         }
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = method
@@ -1133,11 +1138,14 @@ extension VoiceVendorCatalog {
             throw VoiceCatalogError.transport(vendor: vendor, message: error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else {
-            throw VoiceCatalogError.invalidResponse(vendor: vendor, detail: "non-HTTP response")
+            throw VoiceCatalogError.invalidResponse(vendor: vendor, detail: AppLocalized("non-HTTP response", comment: "Voice catalog: non-HTTP reply"))
         }
         guard (200..<300).contains(http.statusCode) else {
+            // [batch21-F] A non-JSON error body (plain text / HTML page)
+            // still carries the reason; show a snippet of it instead of
+            // a bare status with no cause.
             throw VoiceCatalogError.http(vendor: vendor, status: http.statusCode,
-                                         message: errorMessage(in: data))
+                                         message: errorMessage(in: data) ?? bodySnippet(data))
         }
         if let message = errorEnvelopeMessage(in: data) {
             throw VoiceCatalogError.http(vendor: vendor, status: http.statusCode, message: message)
@@ -1153,60 +1161,147 @@ extension VoiceVendorCatalog {
 
     /// The vendor's error text, from any of the envelopes these APIs use:
     /// `{"error":{"code","message"}}`, `{"message":...}`, `{"detail":...}`,
-    /// `{"msg":...}` (possibly nested under `data`).
-    private static func errorMessage(in data: Data) -> String? {
+    /// `{"msg":...}` (possibly nested under `data`), plus the alternate
+    /// spellings seen in the wild (`errorCode`/`errorMessage`,
+    /// `description`/`reason`, an `errors` array, FastAPI's `detail`
+    /// array). [batch21-F] FineVoice validation failures arrive as
+    /// HTTP 200 with an `error` object (official quickstart), and its
+    /// message field is not always spelled `message` — missing a
+    /// spelling used to surface as a bare "unknown error".
+    static func errorMessage(in data: Data) -> String? {
         guard let obj = jsonValue(data) as? [String: Any] else { return nil }
         return errorMessage(inObject: obj)
     }
 
-    private static func errorMessage(inObject obj: [String: Any]) -> String? {
+    private static let errorMessageKeys = ["message", "msg", "detail",
+                                           "errorMessage", "error_message",
+                                           "description", "reason", "title"]
+    private static let errorCodeKeys = ["code", "type", "errorCode",
+                                        "error_code", "status", "statusCode",
+                                        "status_code"]
+
+    static func errorMessage(inObject obj: [String: Any]) -> String? {
         if let error = obj["error"] as? [String: Any] {
-            let message = firstString(error, ["message", "msg", "detail"])
-            let code = firstString(error, ["code", "type"])
-            switch (code, message) {
-            case let (code?, message?): return "\(code): \(message)"
-            case let (nil, message?): return message
-            case let (code?, nil): return code
-            case (nil, nil): break
-            }
+            if let text = codeMessageText(in: error) { return text }
+            // One more nesting level: {"error": {"error": {...}}}.
+            if let nested = errorMessage(inObject: error) { return nested }
         }
-        if let error = obj["error"] as? String, !error.isEmpty { return error }
+        if let error = obj["error"] as? String,
+           !error.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return error
+        }
+        if let errors = obj["errors"] as? [Any] {
+            let parts = errors.compactMap { entry -> String? in
+                if let text = entry as? String, !text.isEmpty { return text }
+                if let dict = entry as? [String: Any] {
+                    return codeMessageText(in: dict)
+                        ?? firstString(dict, errorMessageKeys)
+                }
+                return nil
+            }
+            if !parts.isEmpty { return parts.joined(separator: "; ") }
+        }
         // ElevenLabs: {"detail": {"status": "...", "message": "..."}}.
         if let detail = obj["detail"] as? [String: Any],
-           let message = firstString(detail, ["message", "msg"]) {
-            if let status = firstString(detail, ["status", "code"]) {
-                return "\(status): \(message)"
+           let text = codeMessageText(in: detail) {
+            return text
+        }
+        // FastAPI: {"detail": [{"msg": "...", ...}]}.
+        if let detail = obj["detail"] as? [Any] {
+            let parts = detail.compactMap { entry -> String? in
+                (entry as? [String: Any]).flatMap { firstString($0, errorMessageKeys) }
             }
-            return message
+            if !parts.isEmpty { return parts.joined(separator: "; ") }
         }
         // MiniMax: {"base_resp": {"status_code": n, "status_msg": "..."}}.
         if let base = obj["base_resp"] as? [String: Any],
-           let message = firstString(base, ["status_msg", "message"]) {
+           let message = firstString(base, ["status_msg"] + errorMessageKeys) {
             return message
         }
-        if let message = firstString(obj, ["message", "msg", "detail", "errorMessage"]) {
-            return message
-        }
+        if let text = codeMessageText(in: obj) { return text }
         if let data = obj["data"] as? [String: Any] { return errorMessage(inObject: data) }
         return nil
     }
 
+    /// "code: message" / "message" / "code" from one object, nil when it
+    /// carries neither.
+    private static func codeMessageText(in obj: [String: Any]) -> String? {
+        let message = firstString(obj, errorMessageKeys)
+        let code = firstString(obj, errorCodeKeys)
+        switch (code, message) {
+        case let (code?, message?): return "\(code): \(message)"
+        case let (nil, message?): return message
+        case let (code?, nil): return code
+        case (nil, nil): return nil
+        }
+    }
+
     /// A 2xx body that still carries an `error` object is a failure wearing a
     /// success status; a bare `message` on a 2xx is not (listings carry one).
-    private static func errorEnvelopeMessage(in data: Data) -> String? {
-        guard let obj = jsonValue(data) as? [String: Any], obj["error"] != nil,
-              !(obj["error"] is NSNull) else { return nil }
-        // [batch21-B] FineShare-style envelopes carry `error` on SUCCESS
-        // too, with a success code (the site API's "0000" / "0001", see
-        // FineVoiceSiteAPI). Treating any `error` object as a failure made
-        // a successful FineVoice library reply read as a connection
-        // failure. Only a non-success code is an error.
-        if let error = obj["error"] as? [String: Any],
-           let code = firstString(error, ["code", "status"]),
-           ["0000", "0001", "0", "200", "success", "ok"].contains(code.lowercased()) {
+    ///
+    /// [batch21-B/F] FineShare-style envelopes carry `error` on SUCCESS
+    /// too. Every success shape is recognised, not just a success code:
+    /// `error` null / false / 0 / "" / {} / [], a success code
+    /// ("0000" / "0001" / 0 / 200 / "success" / "ok", numeric or
+    /// string), a success message with no code, and a top-level
+    /// `success: true`. Anything else is a failure and MUST name its
+    /// cause: the vendor's message when it sent one, otherwise the
+    /// error object's own field names — never "unknown error".
+    static func errorEnvelopeMessage(in data: Data) -> String? {
+        guard let obj = jsonValue(data) as? [String: Any],
+              let rawError = obj["error"], !(rawError is NSNull) else { return nil }
+        if let flag = obj["success"] as? NSNumber, isBool(flag), flag.boolValue {
             return nil
         }
-        return errorMessage(inObject: obj) ?? "unknown error"
+        let successCodes: Set<String> = ["0000", "0001", "0", "200",
+                                         "success", "ok", "true"]
+        let successMessages: Set<String> = ["success", "ok", "successful",
+                                            "成功", "操作成功"]
+        switch rawError {
+        case let flag as NSNumber where isBool(flag):
+            if !flag.boolValue { return nil }
+        case let number as NSNumber:
+            if successCodes.contains(number.stringValue.lowercased()) { return nil }
+        case let text as String:
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty || successMessages.contains(trimmed.lowercased()) {
+                return nil
+            }
+            return trimmed
+        case let list as [Any]:
+            if list.isEmpty { return nil }
+        case let error as [String: Any]:
+            if error.isEmpty { return nil }
+            if let code = firstString(error, errorCodeKeys),
+               successCodes.contains(code.lowercased()) {
+                return nil
+            }
+            let message = firstString(error, errorMessageKeys)
+            if firstString(error, errorCodeKeys) == nil, let message,
+               successMessages.contains(message.lowercased()) {
+                return nil
+            }
+            if let text = errorMessage(inObject: obj) { return text }
+            let fields = error.keys.sorted().joined(separator: ", ")
+            return AppLocalized(
+                "the service reported an error without a message (error fields: \(fields))",
+                comment: "Voice catalog: error envelope with no readable message; the interpolated value lists its field names")
+        default:
+            break
+        }
+        if let text = errorMessage(inObject: obj) { return text }
+        return AppLocalized(
+            "the service reported an error without a message",
+            comment: "Voice catalog: error envelope with no readable message")
+    }
+
+    /// A short plain-text excerpt of a non-JSON body, for error display.
+    private static func bodySnippet(_ data: Data) -> String? {
+        guard let raw = String(data: data, encoding: .utf8) else { return nil }
+        let flat = raw.split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+        guard !flat.isEmpty, !flat.hasPrefix("<") else { return nil }
+        return String(flat.prefix(200))
     }
 
     private static func firstString(_ obj: [String: Any], _ keys: [String]) -> String? {
@@ -1327,7 +1422,7 @@ extension VoiceVendorCatalog {
     private static func parseFishVoices(_ data: Data) throws -> [VoiceCatalogItem] {
         guard let rows = rows(in: data) else {
             throw VoiceCatalogError.invalidResponse(vendor: "Fish Audio",
-                                                    detail: "no voice list in the response")
+                                                    detail: AppLocalized("no voice list in the response", comment: "Voice catalog parse failure"))
         }
         var seen = Set<String>()
         return rows.compactMap { row in
@@ -1345,7 +1440,7 @@ extension VoiceVendorCatalog {
     private static func parseFineVoiceVoices(_ data: Data) throws -> [VoiceCatalogItem] {
         guard let rows = rows(in: data) else {
             throw VoiceCatalogError.invalidResponse(vendor: "FineVoice",
-                                                    detail: "no voice list in the response")
+                                                    detail: AppLocalized("no voice list in the response", comment: "Voice catalog parse failure"))
         }
         var seen = Set<String>()
         return rows.compactMap { row in
@@ -1369,7 +1464,7 @@ extension VoiceVendorCatalog {
     private static func parseElevenVoices(_ data: Data) throws -> [VoiceCatalogItem] {
         guard let rows = rows(in: data) else {
             throw VoiceCatalogError.invalidResponse(vendor: "ElevenLabs",
-                                                    detail: "no voice list in the response")
+                                                    detail: AppLocalized("no voice list in the response", comment: "Voice catalog parse failure"))
         }
         return rows.compactMap { row in
             guard let id = firstString(row, ["voice_id", "voiceId", "id"]) else { return nil }
@@ -1392,7 +1487,7 @@ extension VoiceVendorCatalog {
     private static func parseAzureVoices(_ data: Data) throws -> [VoiceCatalogItem] {
         guard let rows = rows(in: data) else {
             throw VoiceCatalogError.invalidResponse(vendor: "Azure",
-                                                    detail: "no voice list in the response")
+                                                    detail: AppLocalized("no voice list in the response", comment: "Voice catalog parse failure"))
         }
         let items = rows.compactMap { row -> VoiceCatalogItem? in
             guard let id = firstString(row, ["ShortName", "shortName", "id"]) else { return nil }
@@ -1426,7 +1521,7 @@ extension VoiceVendorCatalog {
         }
         guard let obj = jsonValue(data) as? [String: Any] else {
             throw VoiceCatalogError.invalidResponse(vendor: "MiniMax",
-                                                    detail: "no voice list in the response")
+                                                    detail: AppLocalized("no voice list in the response", comment: "Voice catalog parse failure"))
         }
         let groups: [(String, String)] = [
             ("system_voice", AppLocalized("System voice",
@@ -1469,7 +1564,7 @@ extension VoiceVendorCatalog {
     static func parseOpenAIModels(_ data: Data) throws -> [VoiceModelItem] {
         guard let rows = rows(in: data) else {
             throw VoiceCatalogError.invalidResponse(vendor: "OpenAI",
-                                                    detail: "no model list in the response")
+                                                    detail: AppLocalized("no model list in the response", comment: "Voice catalog parse failure"))
         }
         let all = modelItems(rows)
         let speech = all.filter { $0.id.lowercased().contains("tts") }
@@ -1480,7 +1575,7 @@ extension VoiceVendorCatalog {
     static func parseElevenModels(_ data: Data) throws -> [VoiceModelItem] {
         guard let rows = rows(in: data) else {
             throw VoiceCatalogError.invalidResponse(vendor: "ElevenLabs",
-                                                    detail: "no model list in the response")
+                                                    detail: AppLocalized("no model list in the response", comment: "Voice catalog parse failure"))
         }
         return rows.compactMap { row in
             // Voice-changer / realtime models cannot do TTS.
@@ -1498,7 +1593,7 @@ extension VoiceVendorCatalog {
     static func parseMimoModels(_ data: Data) throws -> [VoiceModelItem] {
         guard let rows = rows(in: data) else {
             throw VoiceCatalogError.invalidResponse(vendor: "MiMo",
-                                                    detail: "no model list in the response")
+                                                    detail: AppLocalized("no model list in the response", comment: "Voice catalog parse failure"))
         }
         return modelItems(rows).filter { $0.id.lowercased().contains("tts") }
     }
@@ -1510,7 +1605,7 @@ extension VoiceVendorCatalog {
         -> (items: [VoiceModelItem], hasMore: Bool) {
         guard let obj = jsonValue(data) as? [String: Any] else {
             throw VoiceCatalogError.invalidResponse(vendor: "Alibaba Bailian",
-                                                    detail: "no model list in the response")
+                                                    detail: AppLocalized("no model list in the response", comment: "Voice catalog parse failure"))
         }
         if let code = firstString(obj, ["code"]), code != "200",
            let message = firstString(obj, ["message", "msg"]) {
@@ -1539,7 +1634,7 @@ extension VoiceVendorCatalog {
         guard let obj = jsonValue(data) as? [String: Any],
               let rows = (obj["tts"] as? [Any])?.compactMap({ $0 as? [String: Any] }) else {
             throw VoiceCatalogError.invalidResponse(vendor: "Deepgram",
-                                                    detail: "no TTS model list in the response")
+                                                    detail: AppLocalized("no TTS model list in the response", comment: "Voice catalog parse failure"))
         }
         return rows.compactMap { row in
             guard let id = firstString(row, ["canonical_name", "canonicalName", "name", "id"])
@@ -1623,12 +1718,12 @@ extension VoiceVendorCatalog {
             }
             if let fallbackId { return VoiceCloneResult(id: fallbackId, state: nil) }
             throw VoiceCatalogError.invalidResponse(vendor: vendor,
-                                                    detail: "no voice id in the response")
+                                                    detail: AppLocalized("no voice id in the response", comment: "Voice clone parse failure"))
         }
         let id = firstString(obj, ["_id", "id", "modelId", "model_id", "name", "modelName"]) ?? fallbackId
         guard let id else {
             throw VoiceCatalogError.invalidResponse(vendor: vendor,
-                                                    detail: "no voice id in the response")
+                                                    detail: AppLocalized("no voice id in the response", comment: "Voice clone parse failure"))
         }
         let state = firstString(obj, ["state", "status", "trainStatus", "train_status",
                                       "trainingStatus", "training_status"])
@@ -1657,14 +1752,19 @@ extension VoiceVendorCatalog {
                                         "name", "title", "plan", "package"]) {
             parts.append(name)
         }
-        let figures: [(String, [String])] = [
-            ("remaining", ["remaining", "remainingCredit", "remaining_credit", "balance", "credit"]),
-            ("total", ["total", "totalCredit", "total_credit", "amount", "quota"]),
-            ("used", ["used", "usedCredit", "used_credit"]),
+        // [batch21-F] Labels localized: "remaining 8000, total 8000" was
+        // English inside an otherwise Chinese credit line.
+        let figures: [([String], (String) -> String)] = [
+            (["remaining", "remainingCredit", "remaining_credit", "balance", "credit"],
+             { AppLocalized("remaining \($0)", comment: "Fish Audio package remaining figure") }),
+            (["total", "totalCredit", "total_credit", "amount", "quota"],
+             { AppLocalized("total \($0)", comment: "Fish Audio package total figure") }),
+            (["used", "usedCredit", "used_credit"],
+             { AppLocalized("used \($0)", comment: "Fish Audio package used figure") }),
         ]
-        for (label, keys) in figures {
+        for (keys, label) in figures {
             if let value = firstNumber(obj, keys) {
-                parts.append("\(label) \(formatNumber(value))")
+                parts.append(label(formatNumber(value)))
             }
         }
         if let expires = firstString(obj, ["expiresAt", "expires_at", "expireAt", "expiry",
@@ -1956,7 +2056,7 @@ enum FineVoiceSiteAPI {
             throw VoiceCatalogError.missingAPIKey(vendor: "FineVoice")
         }
         guard let url = URL(string: urlString) else {
-            throw VoiceCatalogError.invalidResponse(vendor: "FineVoice", detail: "invalid URL")
+            throw VoiceCatalogError.invalidResponse(vendor: "FineVoice", detail: AppLocalized("invalid URL", comment: "FineVoice site API: bad URL"))
         }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -2003,7 +2103,7 @@ enum FineVoiceSiteAPI {
         }
         guard let http = response as? HTTPURLResponse else {
             throw VoiceCatalogError.invalidResponse(vendor: "FineVoice",
-                                                    detail: "non-HTTP response")
+                                                    detail: AppLocalized("non-HTTP response", comment: "Voice catalog: non-HTTP reply"))
         }
         let status = http.statusCode
         if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {

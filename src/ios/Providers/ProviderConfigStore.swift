@@ -1135,7 +1135,12 @@ final class ProviderConfigStore: ObservableObject {
                 let e = config.modelEntries[i]
                 guard e.providerInstanceId == instance.id,
                       let tplModel = templateById[e.baseModel.id],
-                      e.baseModel.modalityOverride != tplModel.modalityOverride else { continue }
+                      // [batch21-F] Also heal a seeded entry's display name
+                      // (the FineVoice placeholder was English-only; a
+                      // user rename lives in overrides and is preserved).
+                      e.baseModel.modalityOverride != tplModel.modalityOverride
+                        || (!e.isCustom && e.baseModel.displayName != tplModel.displayName)
+                else { continue }
                 logger.info("[VoiceTemplateMigrate] \(instance.label): healing modality for \(e.baseModel.id): \(e.baseModel.modalityOverride?.rawValue ?? -1) → \(tplModel.modalityOverride?.rawValue ?? -1)")
                 config.modelEntries[i] = ModelEntry(
                     uuid: e.uuid,
@@ -2948,9 +2953,11 @@ final class ProviderConfigStore: ObservableObject {
     static func keptReason(_ error: Error) -> String {
         switch error {
         case ModelRefreshError.noCredential:
-            return "no API key is set for this provider"
+            return AppLocalized("no API key is set for this provider",
+                                comment: "Model refresh kept reason: no credential")
         case ModelRefreshError.modelsDevNoMatch(_, let vendorError):
-            return vendorError ?? "no model list is available"
+            return vendorError ?? AppLocalized("no model list is available",
+                                               comment: "Model refresh kept reason: no list")
         default:
             return vendorErrorReason(error)
         }
@@ -2960,7 +2967,8 @@ final class ProviderConfigStore: ObservableObject {
     static func vendorErrorReason(_ error: Error) -> String {
         if let listError = error as? ModelListFetchError { return listError.reason }
         if case LLMError.invalidAPIKey(let detail) = error, !detail.isEmpty { return detail }
-        return "could not read the model list: \(error.localizedDescription)"
+        return AppLocalized("could not read the model list: \(error.localizedDescription)",
+                            comment: "Model refresh vendor error reason")
     }
 
     /// Auto-refresh: fetch models for a single instance.
@@ -3147,6 +3155,21 @@ final class ProviderConfigStore: ObservableObject {
 
     private static func fetchModelsForInstanceUnrouted(_ instance: ProviderInstance, forceRefresh: Bool) async throws -> FetchedModelList {
         let customBase = instance.effectiveCustomBaseURL
+        // [batch21-F] A voice-only template vendor (FineVoice, Fish,
+        // ElevenLabs, Azure TTS, Deepgram, iFlytek) has no chat model
+        // list to refresh. FineVoice's documented API has no
+        // GET /v1/models at all (only GET /v1/models/{name} for clone
+        // training status; voices list via /v1/voice/pagevoices), so the
+        // generic OpenAI-shaped refresh hit it and got HTTP 500 — on the
+        // daily auto-refresh too, not just the (already hidden) manual
+        // button. Answer with the template's fixed official seed list
+        // instead of sending a request that cannot succeed. Mixed
+        // vendors (MiMo, Alibaba, MiniMax, Doubao) are not voice-only
+        // and keep their real /models fetch.
+        if ProviderVendorIdentity.isVoiceOnly(baseURL: customBase) {
+            let seeds = VoiceProviderTemplate.template(forBaseURL: customBase)?.mockModels ?? []
+            return FetchedModelList(models: seeds, kind: .staticList)
+        }
         let appendV1 = instance.appendV1Suffix
         // Custom UA only for custom-base OpenAI/Anthropic-compat instances (proxy/relay);
         // OAuth-login paths keep their required client UA, so we never pass it there.
@@ -3402,15 +3425,19 @@ final class ProviderConfigStore: ObservableObject {
                     return ModelFetchResult(models: list.models, source: "api", warnings: [],
                                             authority: complete ? .complete : .partial)
                 }
-                vendorError = "the provider listed no models"
+                vendorError = AppLocalized("the provider listed no models",
+                                           comment: "Model refresh: empty vendor list")
                 warnings.append("API returned empty model list")
                 logger.info("API returned empty model list for \(instance.label)")
             case .staticList:
                 // Nothing to ask (Gemini sign-in, no /models): the build's own
                 // list, adding what is new to this build. It says nothing about
                 // what the account lost.
+                // [batch21-F] Not an error: there is nothing to ask
+                // (voice-only vendor, Gemini sign-in), so no vendorError
+                // and the summary does not report it as a failure.
                 return ModelFetchResult(models: list.models, source: "built-in", warnings: [],
-                                        vendorError: "this provider has no model list to ask")
+                                        vendorError: nil)
             case .degraded(let reason):
                 vendorThrew = true
                 vendorError = reason

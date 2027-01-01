@@ -3506,20 +3506,13 @@ final class DebugJSONRPC: @unchecked Sendable {
             guard let entry = store.entry(for: entryId) ?? UnifiedModelPicker.systemEntry(for: entryId) else {
                 throw RPCError(code: -32602, message: "No model entry found for id '\(entryId)'.")
             }
-            let allKinds: [ModelQuickTestSheet.Kind] = [.text, .imageGen, .speechOut, .transcription]
             let kinds: [ModelQuickTestSheet.Kind]
             if let raw = params["kinds"] as? [String] {
                 kinds = raw.compactMap { ModelQuickTestSheet.Kind(rawValue: $0) }
             } else {
-                let m = entry.model.modalityOverride ?? entry.model.capabilities.supportedModalities
-                kinds = allKinds.filter { kind in
-                    switch kind {
-                    case .text:          return m.contains(.textOutput)
-                    case .imageGen:      return m.contains(.imageOutput)
-                    case .speechOut:     return m.contains(.audioOutput)
-                    case .transcription: return m.contains(.audioInput)
-                    }
-                }
+                // [batch21-F] Same selection as the UI sheet: a voice
+                // entry tests by synthesis, never as a text model.
+                kinds = TestSession.applicableKinds(for: entry)
             }
             return (entry, kinds)
         }
