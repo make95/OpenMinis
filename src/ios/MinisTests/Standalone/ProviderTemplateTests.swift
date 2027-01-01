@@ -202,6 +202,15 @@ if let fish = all.first(where: { $0.id == "fishaudio" }), let v = fish.endpoints
     R("fish.entries", v.mockModels.map { $0.id }.joined(separator: ","))
 }
 R("fish.seedsByURL", (VoiceProviderTemplate.template(forBaseURL: "https://api.fish.audio")?.id ?? "nil") + " " + (VoiceProviderTemplate.template(forBaseURL: "https://api.openai.com/v1")?.id ?? "nil"))
+for (k, b) in [("root", "https://apis.finevoice.ai"), ("upper", "HTTPS://APIS.FINEVOICE.AI/"),
+               ("openai", "https://api.openai.com/v1"), ("fish", "https://api.fish.audio/compat/v1")] {
+    R("fine.route.\(k)", "\(VoiceProviderFactory.openAICompatibleVendor(normalizedBase: b.lowercased()))")
+}
+if let fine = all.first(where: { $0.id == "finevoice" }), let v = fine.endpoints.first {
+    R("fine.endpoint", "\(fine.endpoints.count) \(v.kind.rawValue) \(v.providerType.rawValue) \(v.baseURL) appendV1=\(v.appendV1) key=\(fine.keyApplyURL(for: v) ?? "nil") group=\(fine.group.rawValue)")
+    R("fine.entries", v.mockModels.map { $0.id }.joined(separator: ","))
+}
+R("fine.seedsByURL", (VoiceProviderTemplate.template(forBaseURL: "https://apis.finevoice.ai")?.id ?? "nil") + " " + (VoiceProviderTemplate.template(forBaseURL: "https://api.openai.com/v1")?.id ?? "nil"))
 
 // [5] voice visibility of each chat endpoint
 func route(_ e: ProviderTemplate.Endpoint) -> String {
@@ -311,10 +320,11 @@ V|doubao|Doubao (Volcano)|openAI|https://openspeech.bytedance.com|false|Recognit
 V|xunfei|iFlytek (Xunfei)|openAI|https://iat-api.xfyun.cn|false|Recognition + synthesis|xfyun|mic|indigo|iFlytek needs App ID and API Secret — enter them as "appId;apiKey;apiSecret" in the API Key field.|iat=iFlytek IAT (ASR)/xunfei/16;xiaoyan=讯飞·晓燕 (TTS, 中文女)/xunfei/128;aisjiuxu=讯飞·许久 (TTS, 中文男)/xunfei/128
 V|mimo|Xiaomi MiMo|openAI|https://api.xiaomimimo.com|true|Recognition + synthesis|xiaomimimo|mic.and.signal.meter|orange|nil|mimo-v2.5-asr=MiMo ASR v2.5/mimo/16;mimo_default=MiMo 默认 (Auto)/mimo/128;冰糖=冰糖 (中文, 女)/mimo/128;茉莉=茉莉 (中文, 女)/mimo/128;苏打=苏打 (中文, 男)/mimo/128;白桦=白桦 (中文, 男)/mimo/128;Mia=Mia (EN, F)/mimo/128;Chloe=Chloe (EN, F)/mimo/128;Milo=Milo (EN, M)/mimo/128;Dean=Dean (EN, M)/mimo/128
 V|fishaudio|Fish Audio|openAI|https://api.fish.audio/compat/v1|false|Recognition + synthesis|fish.audio|fish|teal|Copy a voice ID from the voice library on fish.audio (or from a voice you cloned) and paste it under Add Custom Model of this provider. For free development use fish-audio/s2.1-pro-free.|fish-audio/s2.1-pro-free=Fish S2.1 Pro (Free)/fishaudio/128;fish-audio/s2.1-pro=Fish S2.1 Pro/fishaudio/128;fish-audio/transcribe-1=Fish Transcribe-1 (ASR)/fishaudio/16
+V|finevoice|FineVoice|openAI|https://apis.finevoice.ai|false|Speech synthesis (TTS)|finevoice|waveform|purple|Pick a voice from the FineVoice voice library (or clone your own), then add it under Add Custom Model of this provider and select it for voice output.|finevoice=FineVoice (pick a voice first)/finevoice/128
 """#
 let gotVoice = lines.filter { $0.hasPrefix("V|") }
 let expectedLines = expectedVoice.split(separator: "\n").map(String.init)
-check("9 voice templates: the 8 in the same order, then [FEAT-261105-02] Fish Audio", gotVoice.map { $0.split(separator: "|")[1] } == ["elevenlabs", "deepgram", "azure-tts", "minimax", "alibaba", "doubao", "xunfei", "mimo", "fishaudio"])
+check("10 voice templates: the 9 in the same order, then FineVoice", gotVoice.map { $0.split(separator: "|")[1] } == ["elevenlabs", "deepgram", "azure-tts", "minimax", "alibaba", "doubao", "xunfei", "mimo", "fishaudio", "finevoice"])
 for (i, exp) in expectedLines.enumerated() where i < gotVoice.count {
     let id = exp.split(separator: "|")[1]
     check("snapshot.voice.\(id): every field as before", gotVoice[i] == exp, "\n      got \(gotVoice[i].prefix(300))\n      exp \(exp.prefix(300))")
@@ -323,7 +333,7 @@ check("snapshot covers every voice template", expectedLines.count == gotVoice.co
 
 // MARK: [2] integrity
 print("\n[2] template data")
-check("27 templates ([FEAT-261105-16] + OpenCode)", r["count"] == "27", r["count"] ?? "")
+check("28 templates ([FEAT-261105-16] + OpenCode + FineVoice)", r["count"] == "28", r["count"] ?? "")
 check("ids unique", r["idsUnique"] == "true")
 check("every template has an endpoint", r["everyHasEndpoint"] == "true")
 check("every base URL parses (https; http only for local servers), no trailing slash", r["badURLs"] == "none", r["badURLs"] ?? "")
@@ -347,7 +357,7 @@ check("voice endpoints keep the old voice base URLs",
 check("only the local servers need no key", r["noKey"] == "ollama,lmstudio")
 check("[FEAT-261104-09] two list sections: cloud, local", r["groups"] == "cloud,local")
 check("[FEAT-261104-09] cloud: one fixed order, most used first, voice-only vendors included",
-      r["cloud"] == "deepseek,moonshot,zhipu,alibaba,minimax,doubao,stepfun,mimo,siliconflow,groq,mistral,together,fireworks,cerebras,opencode,nvidia,huggingface,modelscope,qianfan,longcat,elevenlabs,fishaudio,deepgram,azure-tts,xunfei", r["cloud"] ?? "")
+      r["cloud"] == "deepseek,moonshot,zhipu,alibaba,minimax,doubao,stepfun,mimo,siliconflow,groq,mistral,together,fireworks,cerebras,opencode,nvidia,huggingface,modelscope,qianfan,longcat,elevenlabs,fishaudio,finevoice,deepgram,azure-tts,xunfei", r["cloud"] ?? "")
 check("[FEAT-261104-09] local: Ollama and LM Studio", r["local"] == "ollama,lmstudio")
 check("a protocol the plan lacks falls back to one it has", r["settle.codingHasNoAnthropic"] == "global coding openAI", r["settle.codingHasNoAnthropic"] ?? "")
 check("switching use to voice lands on the voice endpoint", r["settle.useSwitchToVoice"] == "https://api.minimax.io")
@@ -365,6 +375,18 @@ check("factory: OpenAI and look-alike hosts are untouched", r["fish.route.openai
 check("seeds by URL: a hand-typed api.fish.audio gets the Fish entries, OpenAI none", r["fish.seedsByURL"] == "fishaudio nil", r["fish.seedsByURL"] ?? "")
 check("the Fish template does not lock the base URL (an ordinary prefilled template)",
       !templateSrc.contains("lockBaseURL") && !templateSrc.contains("baseURLLocked"))
+
+print("\n[2c] FineVoice template and routing")
+check("FineVoice: one voice endpoint, OpenAI type, apis base prefilled, appendV1 off, key page, cloud",
+      r["fine.endpoint"] == "1 voice openAI https://apis.finevoice.ai appendV1=false key=https://finevoice.ai/usercenter group=cloud", r["fine.endpoint"] ?? "")
+check("FineVoice: one placeholder entry prompting to pick a voice",
+      r["fine.entries"] == "finevoice", r["fine.entries"] ?? "")
+check("factory: the apis base (any case) is FineVoice",
+      r["fine.route.root"] == "fineVoice" && r["fine.route.upper"] == "fineVoice")
+check("factory: OpenAI and Fish bases are untouched by the FineVoice marker",
+      r["fine.route.openai"] == "generic" && r["fine.route.fish"] == "fishAudio")
+check("seeds by URL: a hand-typed apis.finevoice.ai gets the FineVoice placeholder, OpenAI none",
+      r["fine.seedsByURL"] == "finevoice nil", r["fine.seedsByURL"] ?? "")
 
 // MARK: [3] final URLs
 print("\n[3] final request URLs")
@@ -506,7 +528,7 @@ check("the voice lookups themselves are untouched",
 print("\n[8] key guides and OpenCode  [FEAT-261105-16]")
 check("every cloud template has a guide sentence (en / zh-Hans / zh-Hant) and an https key page; site keys are real regions; every endpoint resolves a page",
       r["guide.problems"] == "none", r["guide.problems"] ?? "")
-check("25 cloud templates have a guide, the 2 local servers none", r["guide.count"] == "25", r["guide.count"] ?? "")
+check("26 cloud templates have a guide, the 2 local servers none", r["guide.count"] == "26", r["guide.count"] ?? "")
 check("the key page follows the chosen site (every two-site vendor)", !(r["guide.siteSwitch"] ?? "").split(separator: ",").contains { !$0.hasPrefix("OK ") }
       && (r["guide.siteSwitch"] ?? "").components(separatedBy: "OK ").count - 1 == 6, r["guide.siteSwitch"] ?? "")
 check("Kimi: China and International pages",
@@ -607,7 +629,7 @@ let nameRE = try! NSRegularExpression(pattern: #"name: "([^"]+)", nameZh: "([^"]
 let names: [(String, String)] = nameRE.matches(in: templateSrc, range: NSRange(templateSrc.startIndex..., in: templateSrc)).map { m in
     (String(templateSrc[Range(m.range(at: 1), in: templateSrc)!]), String(templateSrc[Range(m.range(at: 2), in: templateSrc)!]))
 }
-check("27 names in the data", names.count == 27)
+check("28 names in the data", names.count == 28)
 for (en, zh) in names where en != zh && !keptNames.contains(en) {
     check("“\(en)” is “\(zh)” in Chinese", zhHans(en) == zh, zhHans(en) ?? "missing")
 }
@@ -628,7 +650,7 @@ let guideRE = try! NSRegularExpression(pattern: #"en: ("(?:[^"\\]|\\.)*"),\n\s+z
 let guideTexts: [[String]] = guideRE.matches(in: templateSrc, range: NSRange(templateSrc.startIndex..., in: templateSrc)).map { m in
     (1...3).map { i in try! JSONSerialization.jsonObject(with: Data(templateSrc[Range(m.range(at: i), in: templateSrc)!].utf8), options: .fragmentsAllowed) as! String }
 }
-check("25 guide sentences in the data", guideTexts.count == 25, "\(guideTexts.count)")
+check("26 guide sentences in the data", guideTexts.count == 26, "\(guideTexts.count)")
 let badGuideL10n = guideTexts.filter { catalogValue($0[0], "zh-Hans") != $0[1] || catalogValue($0[0], "zh-Hant") != $0[2] }
 check("every guide sentence is in the catalog: zh-Hans and zh-Hant as in the data", badGuideL10n.isEmpty,
       badGuideL10n.map { $0[0] }.joined(separator: " | "))

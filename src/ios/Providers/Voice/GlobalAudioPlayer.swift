@@ -156,15 +156,6 @@ class GlobalAudioPlayer: ObservableObject {
         seek(to: newTime)
     }
 
-    /// Deprecated: capsule visibility is now derived from `isLoaded`. Kept as a
-    /// no-op so existing callers that minimize the full preview into PiP keep
-    /// compiling — minimization now happens by simply dismissing the sheet.
-    func activatePiP() {}
-
-    /// Deprecated: capsule visibility is now derived from `isLoaded`. Use
-    /// `stop()` to fully hide the capsule.
-    func deactivatePiP() {}
-
     /// Stop all playback and reset state. This is the only way to hide the
     /// PiP capsule (driven by `isLoaded` flipping to false in `stopInternal`).
     func stop() {

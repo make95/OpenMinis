@@ -1361,6 +1361,48 @@
     "endpoints" : [
       {
         "appendV1" : false,
+        "baseURL" : "https://apis.finevoice.ai",
+        "baseURLMarkers" : [
+          "finevoice"
+        ],
+        "capability" : "Speech synthesis (TTS)",
+        "isDashScope" : false,
+        "keyApplyURL" : "https://finevoice.ai/usercenter",
+        "kind" : "voice",
+        "label" : "Voice, Pay as you go, OpenAI-compatible",
+        "mockModels" : [
+          {
+            "displayName" : "FineVoice (pick a voice first)",
+            "id" : "finevoice",
+            "modality" : "audioOutput"
+          }
+        ],
+        "note" : "Pick a voice from the FineVoice voice library (or clone your own), then add it under Add Custom Model of this provider and select it for voice output.",
+        "plan" : "payg",
+        "providerType" : "openAI"
+      }
+    ],
+    "group" : "cloud",
+    "id" : "finevoice",
+    "keyApplyURL" : "https://finevoice.ai/usercenter",
+    "keyGuide" : {
+      "en" : "Sign up at finevoice.ai, then create a token under User Center → API Tokens.",
+      "urls" : {
+        "" : "https://finevoice.ai/usercenter"
+      },
+      "zh" : "在 finevoice.ai 注册，在用户中心的 API Tokens 里创建令牌。",
+      "zhHant" : "在 finevoice.ai 註冊，在用戶中心的 API Tokens 裡創建令牌。"
+    },
+    "name" : "FineVoice",
+    "nameZh" : "FineVoice",
+    "noKey" : false,
+    "symbol" : "waveform",
+    "tint" : "purple"
+  },
+  {
+    "endpoints" : [
+      {
+        "appendV1" : false,
         "baseURL" : "https://api.deepgram.com",
         "baseURLMarkers" : [
           "deepgram"

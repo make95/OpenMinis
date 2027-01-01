@@ -167,7 +167,22 @@ extension CollectionViewMessageListV3.Coordinator {
                     "[BottomGapDiag][footer-shape] msg=\(message.id.uuidString.prefix(8)) changed "
                     + "active=\(beforeShape.isActiveMessage)→\(afterShape.isActiveMessage) "
                     + "typing=\(beforeShape.showsTypingIndicator)→\(afterShape.showsTypingIndicator) "
+                    + "resume=\(beforeShape.canResume)→\(afterShape.canResume) "
+                    + "error=\(beforeShape.hasError)→\(afterShape.hasError) "
                     + "— footer height caches dropped")
+                // [T-interrupt-banner-hit] Clearing caches is NOT enough: when
+                // the hug policy does not change (typing → resume banner, both
+                // prominent) nothing invalidated the layout at all, so the cell
+                // kept its old frame height and the taller banner was cropped
+                // by `contentView.clipsToBounds` — its button's lower half sat
+                // outside the cell frame and could not be tapped. On iOS 15 the
+                // legacy hosting view does not invalidate its intrinsic size
+                // when the bridge flips in place either. Force a re-measure the
+                // same way the typing-disappears path in +Snapshot does:
+                // deferred to the next runloop (this can run inside a snapshot
+                // apply / cell configuration, where reconfigure + apply would
+                // be re-entrant), de-duplicated per message.
+                scheduleFooterReconfigure(messageId: message.id)
             }
         }
 
@@ -192,6 +207,16 @@ extension CollectionViewMessageListV3.Coordinator {
             // turn (each tool round: waiting -> producing -> waiting), and the
             // footer's height must follow every one of those edges.
             let showsTypingIndicator: Bool
+            // [T-interrupt-banner-hit] The error banner is a footer section of
+            // its own, yet the shape never tracked it: an error appearing (or
+            // clearing) while the other fields held still compared EQUAL, so
+            // no cache was dropped and no re-measure was scheduled — the same
+            // frozen-frame crop as the resume banner. `errorLineBucket` is the
+            // rendered line count reduced to the seed tiers (0 = no error,
+            // 1 = one line, 2 = the `lineLimit(2)` cap in the footer view), so
+            // a short error growing into a two-line one also flips the shape.
+            let hasError: Bool
+            let errorLineBucket: Int
 
             init(bridge: CellStateBridgeV2, message: ChatMessage) {
                 isActiveMessage = bridge.isActiveMessage
@@ -202,9 +227,45 @@ extension CollectionViewMessageListV3.Coordinator {
                 hasRetryRow = bridge.autoRetryAttempt != 0
                 showsTypingIndicator = bridge.isActiveMessage
                     && message.shouldShowTypingIndicator
+                hasError = message.error != nil
+                errorLineBucket = Self.errorLineBucket(for: message.error)
+            }
+
+            /// Coarse rendered-line bucket for the footer's error text
+            /// (`.caption`, capped at 2 lines). The shape has no width to
+            /// measure against, so this estimates from the text alone: wide
+            /// (CJK) glyphs count double, ~34 narrow-glyph units fit beside
+            /// the icon and the Retry capsule on a phone-width banner. It
+            /// only picks the seed tier and detects a 1→2 line flip; the
+            /// scheduled reconfigure measures the real height.
+            static func errorLineBucket(for error: String?) -> Int {
+                guard let error, !error.isEmpty else { return error == nil ? 0 : 1 }
+                var lines = 0
+                for segment in error.split(separator: "\n", omittingEmptySubsequences: false) {
+                    var units = 0
+                    for scalar in segment.unicodeScalars {
+                        units += scalar.value > 0x2E7F ? 2 : 1
+                    }
+                    lines += max(1, (units + 33) / 34)
+                    if lines >= 2 { return 2 }
+                }
+                return max(1, lines)
             }
         }
 
+
+        /// [T-interrupt-banner-hit] A bridge field was flipped outside
+        /// `updateBridge` (see `updateLastCellBridge`): record the new
+        /// shape so the next comparison has the right baseline, and run
+        /// the same cache-drop + hug refresh + deferred reconfigure a
+        /// shape change in `updateBridge` gets.
+        func noteDirectFooterShapeFlip(bridge: CellStateBridgeV2, message: ChatMessage,
+                                       in messages: [ChatMessage]) {
+            lastFooterShapeByMessage[message.id] = FooterHeightShape(bridge: bridge, message: message)
+            invalidateFooterHeightCaches(messageId: message.id)
+            refreshFooterHug(messageId: message.id, message: message, in: messages)
+            scheduleFooterReconfigure(messageId: message.id)
+        }
 
         func updateLastCellBridge() {
             guard let vm else { return }
@@ -226,11 +287,17 @@ extension CollectionViewMessageListV3.Coordinator {
                 if let prevBridge = cellBridges[prev.id], prevBridge.canResume {
                     prevBridge.canResume = false
                     prevBridge.onResume = nil
+                    // [T-interrupt-banner-hit] Direct flips bypass
+                    // updateBridge's shape comparison; route them through
+                    // the same invalidation + deferred reconfigure, or the
+                    // footer keeps the banner-sized frame with nothing in it.
+                    noteDirectFooterShapeFlip(bridge: prevBridge, message: prev, in: messages)
                 }
             }
             for msg in messages.dropLast() where msg.id != liveTail?.id {
                 if msg.role == .assistant, let b = cellBridges[msg.id], b.isActiveMessage {
                     b.isActiveMessage = false
+                    noteDirectFooterShapeFlip(bridge: b, message: msg, in: messages)
                 }
             }
             for msg in messages where msg.role == .user {

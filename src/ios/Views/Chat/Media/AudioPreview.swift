@@ -314,7 +314,6 @@ struct MinisAudioPreviewView: View {
             Spacer()
 
             Button {
-                player.activatePiP()
                 dismiss()
             } label: {
                 ZStack {

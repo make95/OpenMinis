@@ -781,13 +781,21 @@ extension CollectionViewMessageListV3.Coordinator {
                         // Now: the learned real height, else the layout formula.
                         layout.setEstimatedHeight(layout.headerEstimate(width: cvWidth), at: i)
 
-                    case .assistantFooter:
+                    case .assistantFooter(let footerMsgId):
                         // Prominent banners (error/resume/typing) measure
-                        // ~44-56pt; the quiet meta footer is ~0-4pt. Seeding
+                        // ~52-56pt; the quiet meta footer is ~0-4pt. Seeding
                         // closer to the real height keeps the first-display
                         // correction (and its scroll shift) small.
                         // (footerProminent computed above, pre-guard.)
-                        layout.setEstimatedHeight(footerProminent ? 48 : 4, at: i)
+                        // [T-interrupt-banner-hit] 52pt prominent / 56pt for a
+                        // two-line error (was a flat 48pt, which under-seeded
+                        // every banner and cropped it on the first frame).
+                        let footerMsg = messageIndex[footerMsgId].flatMap {
+                            $0 < messages.count ? messages[$0] : nil
+                        }
+                        let footerSeed = footerSeedHeight(message: footerMsg,
+                                                          prominent: footerProminent)
+                        layout.setEstimatedHeight(footerSeed, at: i)
                         #if DEBUG
                         // [BottomGapDiag] The footer is the item DIRECTLY BELOW
                         // the last block of the live assistant turn — i.e.
@@ -795,9 +803,9 @@ extension CollectionViewMessageListV3.Coordinator {
                         // first tool card after sending".
                         //
                         // It is also the only item whose height is driven by
-                        // transient state rather than content: 48pt while
+                        // transient state rather than content: 52-56pt while
                         // `isProcessing` (typing indicator / resume / error
-                        // banner), ~4pt once quiet. If it is seeded at 48 and
+                        // banner), ~4pt once quiet. If it is seeded tall and
                         // the real content turns out shorter — or the estimate
                         // is never corrected because the cell is off-screen when
                         // the state flips — the surplus reads as dead space
@@ -810,7 +818,7 @@ extension CollectionViewMessageListV3.Coordinator {
                         // real height the layout already holds, so the estimate
                         // can be compared against the truth.
                         AppLogger(category: "BottomGapDiag").info(
-                            "[BottomGapDiag][footer] idx=\(i) seeded=\(footerProminent ? 48 : 4) "
+                            "[BottomGapDiag][footer] idx=\(i) seeded=\(Int(footerSeed)) "
                             + "prominent=\(footerProminent) isProcessing=\(vm.isProcessing) "
                             + "cached=\(layout.cachedHeight(at: i).map { String(format: "%.1f", $0) } ?? "-") "
                             + "precalc=\(layout.precalcHeight(at: i).map { String(format: "%.1f", $0) } ?? "-")")

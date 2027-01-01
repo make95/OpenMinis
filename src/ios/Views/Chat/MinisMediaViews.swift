@@ -22,6 +22,17 @@ final class MinisMediaCache {
     private init() {
         imageCache.countLimit = 50
         thumbnailCache.countLimit = 30
+        // Byte bounds, not just counts: a 2048px decode is ~16MB, so 50
+        // count-only entries could pin ~800MB (same jetsam class batch 13
+        // fixed in NativeMediaImageCache).
+        imageCache.totalCostLimit = 128 * 1024 * 1024
+        thumbnailCache.totalCostLimit = 32 * 1024 * 1024
+        resolvedURLCache.countLimit = 512
+    }
+
+    private static func cost(of image: UIImage) -> Int {
+        guard let cg = image.cgImage else { return 0 }
+        return cg.bytesPerRow * cg.height
     }
 
     func image(for key: String) -> UIImage? {
@@ -29,7 +40,7 @@ final class MinisMediaCache {
     }
 
     func setImage(_ image: UIImage, for key: String) {
-        imageCache.setObject(image, forKey: key as NSString)
+        imageCache.setObject(image, forKey: key as NSString, cost: Self.cost(of: image))
     }
 
     func thumbnail(for key: String) -> UIImage? {
@@ -37,7 +48,7 @@ final class MinisMediaCache {
     }
 
     func setThumbnail(_ image: UIImage, for key: String) {
-        thumbnailCache.setObject(image, forKey: key as NSString)
+        thumbnailCache.setObject(image, forKey: key as NSString, cost: Self.cost(of: image))
     }
 
     func resolvedURL(for key: String) -> URL? {
@@ -84,14 +95,6 @@ final class MinisMediaCache {
         fingerprints[path] = (value, CFAbsoluteTimeGetCurrent())
     }
 
-    /// Drop a cached fingerprint so the next read re-stats immediately. Called
-    /// after we write to a minis:// path ourselves, where waiting out the TTL
-    /// would leave a visibly stale thumbnail.
-    func invalidateFingerprint(for path: String) {
-        fingerprintLock.lock()
-        defer { fingerprintLock.unlock() }
-        fingerprints.removeValue(forKey: path)
-    }
 }
 
 /// Downsample an image from data using ImageIO to avoid decoding the full bitmap.

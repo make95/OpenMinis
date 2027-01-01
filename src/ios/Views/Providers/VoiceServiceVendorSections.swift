@@ -1,0 +1,1684 @@
+import SwiftUI
+import AVFoundation
+import UniformTypeIdentifiers
+
+// MARK: - Fish Audio / FineVoice TTS settings  [T-tts-vendor-settings]
+//
+// Vendor-specific sections embedded in ShadowVoiceProviderDetailView for
+// Fish Audio and FineVoice instances: credits + official rewards page, the
+// official voice library, synthesis parameters, and voice cloning.
+//
+// The network / persistence layer is VoiceVendorCatalog.swift (backend):
+//   VoiceCatalogItem { id, title, description, language, sampleURL }
+//   VoiceCatalogError { message }
+//   VoiceVendorCatalog.fishVoices / fishCredit / fishClone / fishModelState
+//   VoiceVendorCatalog.fineVoices / fineClone / fineModelState
+//   VoiceVendorSettings.load(instanceId:) / save(instanceId:)
+// This file is UI only; it never invents balances, points or check-in
+// results — rewards and check-in happen on the vendor's own web page.
+
+// MARK: - Vendor detection
+
+enum VoiceServiceVendorKind {
+    case fishAudio
+    case fineVoice
+
+    /// By the instance's voice routing (customVoiceVendor), with the base
+    /// URL as a fallback for instances the routing does not classify.
+    init?(instance: ProviderInstance) {
+        let base = (instance.effectiveCustomBaseURL ?? "").lowercased()
+        if instance.customVoiceVendor == .fishAudio || base.contains("fish.audio") {
+            self = .fishAudio
+        } else if instance.customVoiceVendor == .fineVoice || base.contains("finevoice") {
+            self = .fineVoice
+        } else {
+            return nil
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .fishAudio: return "Fish Audio"
+        case .fineVoice: return "FineVoice"
+        }
+    }
+
+    /// The matching imported-pack vendor: this page shows only its own
+    /// packs; the other vendor's packs wait on that provider's page.
+    var importedVendor: ImportedVoiceVendor {
+        switch self {
+        case .fishAudio: return .fish
+        case .fineVoice: return .fine
+        }
+    }
+
+    /// Official check-in / rewards / claim page. Neither vendor offers a
+    /// check-in or redemption API, so this only opens the web page.
+    var rewardsURL: URL {
+        switch self {
+        case .fishAudio: return URL(string: "https://fish.audio/app/claim/startup-fae25d4e87/")!
+        case .fineVoice: return URL(string: "https://finevoice.ai/rewards")!
+        }
+    }
+}
+
+// MARK: - Shared helpers
+
+/// Key + base URL for one catalog request, read at request time (never in a
+/// view body — the Keychain is not a render dependency).
+struct VoiceVendorCredentials {
+    let key: String
+    let baseURL: String
+    /// Instance id, so catalog requests follow that instance's network route.
+    let providerId: String
+
+    static func load(instance: ProviderInstance?) -> VoiceVendorCredentials? {
+        guard let instance,
+              let raw = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id) else { return nil }
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        return VoiceVendorCredentials(key: key, baseURL: instance.effectiveCustomBaseURL ?? "",
+                                      providerId: instance.id)
+    }
+
+    static func hasKey(instanceId: String) -> Bool {
+        guard let raw = ProviderKeychainHelper.loadAPIKey(instanceId: instanceId) else { return false }
+        return !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+func voiceCatalogErrorMessage(_ error: Error) -> String {
+    if let catalogError = error as? VoiceCatalogError {
+        return catalogError.message
+    }
+    return error.localizedDescription
+}
+
+extension View {
+    /// One alert shape for every catalog / clone failure in this file.
+    func voiceCatalogErrorAlert(_ message: Binding<String?>) -> some View {
+        alert(AppLocalized("Error", comment: "Title of the voice vendor error alert"),
+              isPresented: Binding(
+                get: { message.wrappedValue != nil },
+                set: { if !$0 { message.wrappedValue = nil } }
+              )) {
+            Button(AppLocalized("OK", comment: "Dismiss button of the voice vendor error alert")) {
+                message.wrappedValue = nil
+            }
+        } message: {
+            Text(message.wrappedValue ?? "")
+        }
+    }
+}
+
+/// Shown wherever a request needs a key the instance does not have yet.
+struct VoiceVendorNoKeyRows: View {
+    let instanceId: String
+
+    var body: some View {
+        Label {
+            Text(AppLocalized("Add an API key for this provider first, then come back here.",
+                              comment: "Voice vendor sections: no API key yet"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } icon: {
+            Image(systemName: "key.slash")
+                .foregroundStyle(.orange)
+        }
+        NavigationLink {
+            ProviderInstanceDetailView(instanceId: instanceId)
+        } label: {
+            Label(AppLocalized("Open Provider Settings",
+                               comment: "Voice vendor sections: link to the provider detail page to add a key"),
+                  systemImage: "gearshape")
+        }
+    }
+}
+
+/// Landing a chosen / cloned voice as a model entry in the Voice Output
+/// group — the same entry shape Add Custom Voice saves, plus text in/out.
+enum VoiceVendorEntryInstaller {
+    static func isInstalled(store: ProviderConfigStore, instanceId: String, voiceId: String) -> Bool {
+        let entryId = "\(instanceId)/\(voiceId)"
+        guard store.entries(for: instanceId).contains(where: { $0.baseModel.id == voiceId }),
+              let groupId = store.voiceOutputGroupId,
+              let group = store.group(for: groupId) else { return false }
+        return group.memberEntryIds.contains(entryId)
+    }
+
+    /// Returns true when the voice was newly added to the group.
+    @discardableResult
+    static func install(store: ProviderConfigStore, instance: ProviderInstance,
+                        voiceId: String, displayName: String) -> Bool {
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = LLMModel(
+            id: voiceId,
+            displayName: name.isEmpty ? voiceId : name,
+            provider: instance.label,
+            modalityOverride: [.textInput, .textOutput, .audioOutput])
+        // False just means the entry already exists; group membership below
+        // is still ensured either way.
+        store.addEntry(ModelEntry(providerInstanceId: instance.id, model: model, isCustom: true))
+        guard let groupId = store.ensureDefaultVoiceOutputGroup(),
+              var group = store.group(for: groupId) else { return false }
+        let entryId = "\(instance.id)/\(voiceId)"
+        guard !group.memberEntryIds.contains(entryId) else { return false }
+        group.memberEntryIds.append(entryId)
+        store.updateGroup(group, orderReason: "user-add")
+        return true
+    }
+}
+
+/// Unsaved speech-only entry for auditioning a voice that has no official
+/// sample: ModelQuickTestSheet synthesizes through the vendor's normal
+/// path, exactly as Add Custom Voice previews an unsaved voice id.
+func makeVoiceAuditionEntry(instance: ProviderInstance, voiceId: String,
+                            displayName: String) -> ModelEntry {
+    let model = LLMModel(id: voiceId, displayName: displayName,
+                         provider: instance.label,
+                         modalityOverride: [.audioOutput])
+    return ModelEntry(providerInstanceId: instance.id, model: model, isCustom: true)
+}
+
+// MARK: - Credits & official rewards page
+
+struct VoiceVendorCreditsSection: View {
+    let instanceId: String
+    let vendor: VoiceServiceVendorKind
+    /// Owned by the detail view, which presents the in-app browser (same
+    /// host as the quota console sheet).
+    let onOpenURL: (URL) -> Void
+
+    @ObservedObject private var store = ProviderConfigStore.shared
+    @State private var hasKey = false
+    @State private var credit: String?
+    @State private var isLoadingCredit = false
+    @State private var didLoadCredit = false
+    @State private var errorMessage: String?
+
+    private var instance: ProviderInstance? { store.instance(for: instanceId) }
+
+    var body: some View {
+        Section {
+            if vendor == .fishAudio {
+                fishCreditRow
+            } else {
+                fineCreditNote
+            }
+            if !hasKey {
+                VoiceVendorNoKeyRows(instanceId: instanceId)
+            }
+            VoiceRewardsLinkRow(vendor: vendor) { onOpenURL(vendor.rewardsURL) }
+        } header: {
+            Text(AppLocalized("Credits & Rewards",
+                              comment: "Voice vendor credits section header"))
+        } footer: {
+            Text(footerText)
+        }
+        .onAppear {
+            hasKey = VoiceVendorCredentials.hasKey(instanceId: instanceId)
+            if vendor == .fishAudio, hasKey, !didLoadCredit {
+                // Set before the attempt: a failure alerts once, then the
+                // refresh button is the way to retry.
+                didLoadCredit = true
+                Task { await loadCredit() }
+            }
+        }
+        .voiceCatalogErrorAlert($errorMessage)
+    }
+
+    private var footerText: String {
+        switch vendor {
+        case .fishAudio:
+            return AppLocalized("Opens the official claim / rewards page. Sign in on the website; credits earned or spent are whatever the official site shows.",
+                                comment: "Fish Audio rewards link footer; no in-app check-in")
+        case .fineVoice:
+            return AppLocalized("Daily check-in coins and TTS character redemption live on the official rewards page. Opens that page; sign in on the website, and amounts earned or spent are whatever the official site shows.",
+                                comment: "FineVoice rewards link footer; no in-app check-in")
+        }
+    }
+
+    private var fishCreditRow: some View {
+        MinisLabeledContent {
+            HStack(spacing: 8) {
+                if isLoadingCredit {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(credit ?? "—")
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+                Button {
+                    Task { await loadCredit() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .disabled(!hasKey || isLoadingCredit)
+                .accessibilityLabel(Text(AppLocalized("Refresh credit",
+                                                      comment: "Fish Audio credit refresh button")))
+            }
+        } label: {
+            Label(AppLocalized("API Credit", comment: "Fish Audio credit row label"),
+                  systemImage: "creditcard")
+        }
+    }
+
+    private var fineCreditNote: some View {
+        Text(AppLocalized("FineVoice offers no balance or quota API, so Minis cannot show your coins or remaining characters here. Open the rewards page to check them.",
+                          comment: "FineVoice has no quota API note"))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    @MainActor
+    private func loadCredit() async {
+        guard let credentials = VoiceVendorCredentials.load(instance: instance) else {
+            hasKey = false
+            return
+        }
+        isLoadingCredit = true
+        defer { isLoadingCredit = false }
+        do {
+            credit = try await VoiceVendorCatalog.fishCredit(
+                key: credentials.key, baseURL: credentials.baseURL,
+                providerId: credentials.providerId)
+            didLoadCredit = true
+        } catch {
+            errorMessage = voiceCatalogErrorMessage(error)
+        }
+    }
+}
+
+/// "Open the official check-in / rewards page" row, in the quota console
+/// link style. The wording never implies an in-app check-in.
+private struct VoiceRewardsLinkRow: View {
+    let vendor: VoiceServiceVendorKind
+    let onOpen: () -> Void
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: 12) {
+                Image(systemName: "gift.fill")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.white)
+                    .frame(width: 21, height: 21)
+                    .background(Color.pink, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(AppLocalized("Open Official Check-in / Rewards Page",
+                                      comment: "Voice vendor rewards link row title"))
+                        .foregroundStyle(Color(UIColor.label))
+                    Text(vendor.rewardsURL.host ?? vendor.rewardsURL.absoluteString)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .accessibilityHint(Text(AppLocalized("Opens in the in-app browser",
+                                             comment: "Voice vendor rewards link accessibility hint")))
+    }
+}
+
+// MARK: - Voice library / clone entry points
+
+struct VoiceVendorLibrarySection: View {
+    let instanceId: String
+    let vendor: VoiceServiceVendorKind
+
+    @ObservedObject private var packStore = ImportedVoicePackStore.shared
+    @State private var showImporter = false
+    @State private var importMessage: String?
+    @State private var errorMessage: String?
+    @State private var packToDelete: ImportedVoicePack?
+
+    /// Only this vendor's packs; packs imported for the other vendor are
+    /// stored too and appear on that provider's page.
+    private var packs: [ImportedVoicePack] {
+        packStore.packs(for: vendor.importedVendor)
+    }
+
+    var body: some View {
+        Section {
+            NavigationLink {
+                VoiceCatalogListView(instanceId: instanceId, vendor: vendor)
+            } label: {
+                Label(AppLocalized("Official Voice Library",
+                                   comment: "Link to the vendor voice catalog"),
+                      systemImage: "person.wave.2")
+            }
+            Button {
+                showImporter = true
+            } label: {
+                Label(AppLocalized("Import Voice File",
+                                   comment: "Button to import a voice pack JSON file"),
+                      systemImage: "tray.and.arrow.down")
+            }
+            ForEach(packs) { pack in
+                NavigationLink {
+                    ImportedVoicePackView(instanceId: instanceId, vendor: vendor, pack: pack)
+                } label: {
+                    importedPackRow(pack)
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button(role: .destructive) {
+                        packToDelete = pack
+                    } label: {
+                        Label(AppLocalized("Delete",
+                                           comment: "Delete an imported voice group (swipe action)"),
+                              systemImage: "trash")
+                    }
+                }
+            }
+        } header: {
+            Text(AppLocalized("Voice Library",
+                              comment: "Voice library section header: official catalog, import, imported groups"))
+        } footer: {
+            Text(AppLocalized("Browse and preview voices, then add one to Voice Output. Imported \(vendor.displayName) groups appear here; groups for the other service are saved and appear on its provider page.",
+                              comment: "Voice library footer; the interpolated name is Fish Audio or FineVoice"))
+        }
+        .onAppear {
+            packStore.loadIfNeeded()
+        }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
+            handleImport(result)
+        }
+        .alert(AppLocalized("Import Voice File",
+                            comment: "Title of the voice pack import result alert"),
+               isPresented: Binding(
+                get: { importMessage != nil },
+                set: { if !$0 { importMessage = nil } }
+               )) {
+            Button(AppLocalized("OK", comment: "Dismiss button of the voice pack import result alert")) {
+                importMessage = nil
+            }
+        } message: {
+            Text(importMessage ?? "")
+        }
+        .confirmationDialog(
+            AppLocalized("Delete this imported group?",
+                         comment: "Title of the imported voice group delete confirmation"),
+            isPresented: Binding(
+                get: { packToDelete != nil },
+                set: { if !$0 { packToDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(AppLocalized("Delete",
+                                comment: "Confirm deleting an imported voice group"),
+                   role: .destructive) {
+                if let packToDelete {
+                    deletePack(packToDelete)
+                }
+                packToDelete = nil
+            }
+            Button(AppLocalized("Cancel",
+                                comment: "Cancel deleting an imported voice group"),
+                   role: .cancel) {
+                packToDelete = nil
+            }
+        } message: {
+            if let packToDelete {
+                Text(AppLocalized("“\(packToDelete.name)” and its \(packToDelete.voices.count) imported voices will be removed. Voices already added to Voice Output stay.",
+                                  comment: "Imported voice group delete confirmation message"))
+            }
+        }
+        .voiceCatalogErrorAlert($errorMessage)
+    }
+
+    private func importedPackRow(_ pack: ImportedVoicePack) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label(pack.name, systemImage: "waveform")
+                    .lineLimit(1)
+                Spacer()
+                Text(AppLocalized("\(pack.voices.count) voices",
+                                  comment: "Imported voice group row: number of voices in the group"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if !pack.desc.isEmpty {
+                Text(pack.desc)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    // MARK: Import / delete
+
+    private func handleImport(_ result: Result<URL, Error>) {
+        switch result {
+        case .failure(let error):
+            // Cancelling the picker is not an error worth an alert.
+            if (error as NSError).code != CocoaError.userCancelled.rawValue {
+                errorMessage = voiceCatalogErrorMessage(error)
+            }
+        case .success(let url):
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else {
+                errorMessage = AppLocalized("Could not read the selected file.",
+                                            comment: "Voice pack import error: file unreadable")
+                return
+            }
+            do {
+                let parsed = try ImportedVoicePackParser.parse(data)
+                let summary = try packStore.importPacks(parsed.packs)
+                importMessage = importSummaryText(parsed: parsed, summary: summary)
+            } catch let error as ImportedVoicePackImportError {
+                errorMessage = error.message
+            } catch {
+                errorMessage = voiceCatalogErrorMessage(error)
+            }
+        }
+    }
+
+    private func importSummaryText(parsed: ImportedVoicePackParseResult,
+                                   summary: ImportedVoicePackMergeSummary) -> String {
+        var lines = [AppLocalized(
+            "Imported \(summary.groups) group(s) with \(summary.voicesAdded) new voice(s).",
+            comment: "Voice pack import result: groups and new voices imported")]
+        if summary.voicesAlreadyPresent > 0 {
+            lines.append(AppLocalized(
+                "\(summary.voicesAlreadyPresent) voice(s) were already imported.",
+                comment: "Voice pack import result: voices already present"))
+        }
+        if parsed.skippedGroups > 0 || parsed.skippedVoices > 0 {
+            lines.append(AppLocalized(
+                "Skipped \(parsed.skippedGroups) group(s) and \(parsed.skippedVoices) voice(s) that were missing a type, a voice list or a vid.",
+                comment: "Voice pack import result: skipped groups and voices"))
+        }
+        let otherPacks = parsed.packs.filter { $0.vendor != vendor.importedVendor }
+        if let otherVendor = otherPacks.first?.vendor {
+            lines.append(AppLocalized(
+                "\(otherPacks.count) group(s) are for \(otherVendor.displayName) and will appear on that provider's page.",
+                comment: "Voice pack import result: groups saved for the other vendor; the interpolated name is Fish Audio or FineVoice"))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func deletePack(_ pack: ImportedVoicePack) {
+        do {
+            try packStore.delete(packId: pack.id)
+        } catch let error as ImportedVoicePackImportError {
+            errorMessage = error.message
+        } catch {
+            errorMessage = voiceCatalogErrorMessage(error)
+        }
+    }
+}
+
+// MARK: - Imported voice group
+
+/// Browses one imported group. Groups can hold thousands of voices, so
+/// this is a plain lazy List and the search filter is cached in state
+/// instead of recomputed on every render.
+struct ImportedVoicePackView: View {
+    let instanceId: String
+    let vendor: VoiceServiceVendorKind
+    let pack: ImportedVoicePack
+
+    @ObservedObject private var store = ProviderConfigStore.shared
+    @ObservedObject private var packStore = ImportedVoicePackStore.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchText = ""
+    @State private var visibleVoices: [ImportedVoice]
+    @State private var installedVoiceIds: Set<String> = []
+    @State private var auditionEntry: ModelEntry?
+    @State private var showDeleteConfirm = false
+    @State private var errorMessage: String?
+
+    init(instanceId: String, vendor: VoiceServiceVendorKind, pack: ImportedVoicePack) {
+        self.instanceId = instanceId
+        self.vendor = vendor
+        self.pack = pack
+        _visibleVoices = State(initialValue: pack.voices)
+    }
+
+    private var instance: ProviderInstance? { store.instance(for: instanceId) }
+
+    var body: some View {
+        List {
+            if !pack.desc.isEmpty || packURL != nil {
+                Section {
+                    if !pack.desc.isEmpty {
+                        Text(pack.desc)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let packURL {
+                        Link(destination: packURL) {
+                            Label(packURL.host ?? pack.url, systemImage: "link")
+                                .font(.footnote)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            Section {
+                if visibleVoices.isEmpty {
+                    Text(AppLocalized("No voices found.",
+                                      comment: "Imported voice group empty search state"))
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(visibleVoices) { voice in
+                    ImportedVoiceRow(
+                        voice: voice,
+                        isInstalled: installedVoiceIds.contains(voice.vid),
+                        onPreview: { preview(voice) },
+                        onUse: { use(voice) })
+                }
+            } header: {
+                Text(AppLocalized("\(visibleVoices.count) voices",
+                                  comment: "Imported voice group header: voices shown after filtering"))
+            }
+        }
+        .navigationTitle(pack.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText,
+                    prompt: AppLocalized("Search voices",
+                                         comment: "Imported voice group search field placeholder"))
+        .onChange(of: searchText) { _ in
+            refilter()
+        }
+        .toolbar {
+            ToolbarItem(placement: .minisTopBarTrailing) {
+                Button(role: .destructive) {
+                    showDeleteConfirm = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .accessibilityLabel(Text(AppLocalized(
+                    "Delete Group",
+                    comment: "Imported voice group delete toolbar button")))
+            }
+        }
+        .onAppear {
+            refreshInstalled()
+        }
+        .sheet(item: $auditionEntry) { entry in
+            ModelQuickTestSheet(entry: entry)
+                .id(entry.id)
+                .minisPresentationDetents([.medium, .large])
+        }
+        .confirmationDialog(
+            AppLocalized("Delete this imported group?",
+                         comment: "Title of the imported voice group delete confirmation"),
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(AppLocalized("Delete",
+                                comment: "Confirm deleting an imported voice group"),
+                   role: .destructive) {
+                deletePack()
+            }
+            Button(AppLocalized("Cancel",
+                                comment: "Cancel deleting an imported voice group"),
+                   role: .cancel) {}
+        } message: {
+            Text(AppLocalized("“\(pack.name)” and its \(pack.voices.count) imported voices will be removed. Voices already added to Voice Output stay.",
+                              comment: "Imported voice group delete confirmation message"))
+        }
+        .voiceCatalogErrorAlert($errorMessage)
+    }
+
+    private var packURL: URL? {
+        guard let url = URL(string: pack.url),
+              url.scheme == "http" || url.scheme == "https",
+              url.host != nil else { return nil }
+        return url
+    }
+
+    private func refilter() {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            visibleVoices = pack.voices
+            return
+        }
+        visibleVoices = pack.voices.filter {
+            $0.name.localizedCaseInsensitiveContains(query)
+                || $0.desc.localizedCaseInsensitiveContains(query)
+                || $0.vid.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    /// One pass over the instance's entries + group members, so rows do
+    /// not each rescan them (the catalog page's per-row check is fine at
+    /// page size, not at thousands of rows).
+    private func refreshInstalled() {
+        guard let groupId = store.voiceOutputGroupId,
+              let group = store.group(for: groupId) else {
+            installedVoiceIds = []
+            return
+        }
+        let entryVoiceIds = Set(store.entries(for: instanceId).map(\.baseModel.id))
+        let prefix = "\(instanceId)/"
+        let memberVoiceIds = Set(group.memberEntryIds.compactMap { entryId -> String? in
+            entryId.hasPrefix(prefix) ? String(entryId.dropFirst(prefix.count)) : nil
+        })
+        installedVoiceIds = entryVoiceIds.intersection(memberVoiceIds)
+    }
+
+    private func preview(_ voice: ImportedVoice) {
+        // Imported voices have no sample URL: synthesize one through the
+        // vendor's normal path with an unsaved speech-only entry.
+        guard let instance else { return }
+        auditionEntry = makeVoiceAuditionEntry(
+            instance: instance, voiceId: voice.vid, displayName: voice.name)
+    }
+
+    private func use(_ voice: ImportedVoice) {
+        guard let instance else { return }
+        let added = VoiceVendorEntryInstaller.install(
+            store: store, instance: instance, voiceId: voice.vid, displayName: voice.name)
+        refreshInstalled()
+        MinisToast.show(added
+            ? AppLocalized("Added to Voice Output",
+                           comment: "Toast after adding an imported voice to the Voice Output group")
+            : AppLocalized("Already in Voice Output",
+                           comment: "Toast when an imported voice is already in the Voice Output group"))
+    }
+
+    private func deletePack() {
+        do {
+            try packStore.delete(packId: pack.id)
+            dismiss()
+        } catch let error as ImportedVoicePackImportError {
+            errorMessage = error.message
+        } catch {
+            errorMessage = voiceCatalogErrorMessage(error)
+        }
+    }
+}
+
+private struct ImportedVoiceRow: View {
+    let voice: ImportedVoice
+    let isInstalled: Bool
+    let onPreview: () -> Void
+    let onUse: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            cover
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(voice.name)
+                        .font(.body.weight(.medium))
+                        .lineLimit(2)
+                    Spacer()
+                    if isInstalled {
+                        Label(AppLocalized("Added", comment: "Imported voice row: already in Voice Output"),
+                              systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.green)
+                    }
+                }
+                if !voice.desc.isEmpty {
+                    Text(voice.desc)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
+                Text(voice.vid)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                HStack(spacing: 16) {
+                    Button(action: onPreview) {
+                        Label(AppLocalized("Preview", comment: "Imported voice preview button"),
+                              systemImage: "play.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    Button(action: onUse) {
+                        Label(AppLocalized("Use This Voice", comment: "Imported voice use button"),
+                              systemImage: "plus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(isInstalled)
+                    Spacer()
+                }
+                .font(.subheadline)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private var cover: some View {
+        if let coverURL {
+            AsyncImage(url: coverURL) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFill()
+                default:
+                    coverPlaceholder
+                }
+            }
+            .frame(width: 44, height: 44)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        } else {
+            coverPlaceholder
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private var coverPlaceholder: some View {
+        ZStack {
+            Color.secondary.opacity(0.15)
+            Image(systemName: "person.wave.2")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var coverURL: URL? {
+        guard let url = URL(string: voice.img),
+              url.scheme == "http" || url.scheme == "https",
+              url.host != nil else { return nil }
+        return url
+    }
+}
+
+struct VoiceVendorCloneSection: View {
+    let instanceId: String
+    let vendor: VoiceServiceVendorKind
+
+    var body: some View {
+        Section {
+            NavigationLink {
+                VoiceCloneView(instanceId: instanceId, vendor: vendor)
+            } label: {
+                Label(AppLocalized("Clone a Voice",
+                                   comment: "Link to the voice cloning form"),
+                      systemImage: "waveform.badge.plus")
+            }
+        } footer: {
+            Text(footerText)
+        }
+    }
+
+    private var footerText: String {
+        switch vendor {
+        case .fishAudio:
+            return AppLocalized("Clone a voice from a short local audio file.",
+                                comment: "Fish Audio clone link footer")
+        case .fineVoice:
+            return AppLocalized("Clone a voice from an audio file at a public URL.",
+                                comment: "FineVoice clone link footer")
+        }
+    }
+}
+
+// MARK: - Synthesis parameters
+
+struct VoiceVendorParametersSection: View {
+    let instanceId: String
+    let vendor: VoiceServiceVendorKind
+
+    /// Loaded once on appear, not in init: the parent list re-creates this
+    /// struct on every render, and load may read from disk.
+    @State private var settings: VoiceVendorSettings?
+
+    var body: some View {
+        Section {
+            if let settings {
+                VoiceVendorParametersForm(
+                    instanceId: instanceId, vendor: vendor,
+                    settings: Binding(get: { settings }, set: { self.settings = $0 }))
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        } header: {
+            Text(AppLocalized("Speech Parameters",
+                              comment: "Voice vendor parameters section header"))
+        } footer: {
+            Text(footerText)
+        }
+        .onAppear {
+            if settings == nil {
+                settings = VoiceVendorSettings.load(instanceId: instanceId)
+            }
+        }
+    }
+
+    private var footerText: String {
+        switch vendor {
+        case .fishAudio:
+            return AppLocalized("Applied to every Fish Audio voice on this provider. Speed here multiplies with the playback speed in the player.",
+                                comment: "Fish Audio parameters footer")
+        case .fineVoice:
+            return AppLocalized("Emotion tags can also be written into the text itself, for example [happy] or [whispering]. Speed is controlled by the playback speed in the player.",
+                                comment: "FineVoice parameters footer; keep [happy] and [whispering] as is")
+        }
+    }
+}
+
+private struct VoiceVendorParametersForm: View {
+    let instanceId: String
+    let vendor: VoiceServiceVendorKind
+    @Binding var settings: VoiceVendorSettings
+
+    var body: some View {
+        if vendor == .fishAudio {
+            fishRows
+        } else {
+            fineRows
+        }
+    }
+
+    // MARK: Fish rows
+
+    @ViewBuilder
+    private var fishRows: some View {
+        Picker(AppLocalized("Model", comment: "Fish Audio model picker label"),
+               selection: binding(\.fishModel)) {
+            Text("s2-pro").tag("s2-pro")
+            Text("s1").tag("s1")
+            // A value saved by another build stays selectable instead of
+            // rendering as a blank picker.
+            if settings.fishModel != "s2-pro" && settings.fishModel != "s1" {
+                Text(settings.fishModel).tag(settings.fishModel)
+            }
+        }
+        VoiceParameterSliderRow(
+            title: AppLocalized("Speed", comment: "Fish Audio speed slider label"),
+            value: binding(\.fishSpeed), range: 0.5...2.0, step: 0.05,
+            format: { String(format: "%.2f×", $0) })
+        VoiceParameterSliderRow(
+            title: AppLocalized("Volume", comment: "Fish Audio volume slider label"),
+            value: binding(\.fishVolume), range: -20...20, step: 1,
+            format: { String(format: "%+.0f dB", $0) })
+        VoiceParameterSliderRow(
+            title: AppLocalized("Temperature", comment: "Fish Audio temperature slider label"),
+            value: binding(\.fishTemperature), range: 0...1, step: 0.05,
+            format: { String(format: "%.2f", $0) })
+        VoiceParameterSliderRow(
+            title: AppLocalized("Top P", comment: "Fish Audio top_p slider label"),
+            value: binding(\.fishTopP), range: 0...1, step: 0.05,
+            format: { String(format: "%.2f", $0) })
+        Stepper(value: binding(\.fishChunkLength), in: 100...300, step: 10) {
+            MinisLabeledContent {
+                Text("\(settings.fishChunkLength)")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            } label: {
+                Text(AppLocalized("Chunk Length", comment: "Fish Audio chunk_length stepper label"))
+            }
+        }
+        Toggle(AppLocalized("Normalize Text", comment: "Fish Audio normalize toggle label"),
+               isOn: binding(\.fishNormalize))
+        Picker(AppLocalized("Latency", comment: "Fish Audio latency picker label"),
+               selection: binding(\.fishLatency)) {
+            Text(AppLocalized("Normal", comment: "Fish Audio latency option")).tag("normal")
+            Text(AppLocalized("Balanced", comment: "Fish Audio latency option")).tag("balanced")
+            Text(AppLocalized("Low", comment: "Fish Audio latency option")).tag("low")
+            if !["normal", "balanced", "low"].contains(settings.fishLatency) {
+                Text(settings.fishLatency).tag(settings.fishLatency)
+            }
+        }
+    }
+
+    // MARK: FineVoice rows
+
+    @ViewBuilder
+    private var fineRows: some View {
+        Picker(AppLocalized("Default Emotion", comment: "FineVoice default emotion picker label"),
+               selection: binding(\.fineVoiceEmotion)) {
+            Text(AppLocalized("None", comment: "FineVoice emotion option: no default emotion")).tag("")
+            Text("happy").tag("happy")
+            Text("sad").tag("sad")
+            Text("breathe").tag("breathe")
+            Text("whispering").tag("whispering")
+            Text("excited").tag("excited")
+            if !["", "happy", "sad", "breathe", "whispering", "excited"].contains(settings.fineVoiceEmotion) {
+                Text(settings.fineVoiceEmotion).tag(settings.fineVoiceEmotion)
+            }
+        }
+    }
+
+    /// Every change saves immediately.
+    private func binding<T>(_ keyPath: WritableKeyPath<VoiceVendorSettings, T>) -> Binding<T> {
+        Binding(
+            get: { settings[keyPath: keyPath] },
+            set: {
+                settings[keyPath: keyPath] = $0
+                settings.save(instanceId: instanceId)
+            })
+    }
+}
+
+private struct VoiceParameterSliderRow: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let format: (Double) -> String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            MinisLabeledContent {
+                Text(format(value))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            } label: {
+                Text(title)
+            }
+            Slider(value: $value, in: range, step: step)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+// MARK: - Official voice library
+
+struct VoiceCatalogListView: View {
+    let instanceId: String
+    let vendor: VoiceServiceVendorKind
+
+    @ObservedObject private var store = ProviderConfigStore.shared
+    @State private var hasKey = false
+    @State private var items: [VoiceCatalogItem] = []
+    @State private var searchText = ""
+    @State private var selfOnly = false
+    @State private var languageCode = ""
+    @State private var nextPage = 1
+    @State private var canLoadMore = false
+    @State private var isLoading = false
+    @State private var hasLoaded = false
+    @State private var searchTask: Task<Void, Never>?
+    @State private var errorMessage: String?
+    @State private var auditionEntry: ModelEntry?
+    @State private var previewLoadingId: String?
+    @State private var playingId: String?
+    @State private var audioPlayer: AVAudioPlayer?
+
+    private var instance: ProviderInstance? { store.instance(for: instanceId) }
+
+    /// Fish searches on the server; FineVoice has no query parameter, so its
+    /// search box filters the pages loaded so far.
+    private var visibleItems: [VoiceCatalogItem] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard vendor == .fineVoice, !query.isEmpty else { return items }
+        return items.filter {
+            $0.title.localizedCaseInsensitiveContains(query)
+                || $0.description.localizedCaseInsensitiveContains(query)
+                || $0.language.localizedCaseInsensitiveContains(query)
+                || $0.id.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    var body: some View {
+        List {
+            if !hasKey {
+                Section {
+                    VoiceVendorNoKeyRows(instanceId: instanceId)
+                }
+            } else {
+                filterSection
+                resultsSection
+            }
+        }
+        .navigationTitle(AppLocalized("Official Voice Library",
+                                      comment: "Voice catalog page title"))
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText,
+                    prompt: AppLocalized("Search voices",
+                                         comment: "Voice catalog search field placeholder"))
+        .onSubmit(of: .search) {
+            if vendor == .fishAudio { Task { await load(reset: true) } }
+        }
+        .onChange(of: searchText) { _ in
+            guard vendor == .fishAudio, hasKey, hasLoaded else { return }
+            searchTask?.cancel()
+            searchTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled else { return }
+                await load(reset: true)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .minisTopBarTrailing) {
+                Button {
+                    Task { await load(reset: true) }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .disabled(!hasKey || isLoading)
+                .accessibilityLabel(Text(AppLocalized("Refresh voices",
+                                                      comment: "Voice catalog refresh button")))
+            }
+        }
+        .onAppear {
+            hasKey = VoiceVendorCredentials.hasKey(instanceId: instanceId)
+            if hasKey, !hasLoaded {
+                Task { await load(reset: true) }
+            }
+        }
+        .onDisappear {
+            searchTask?.cancel()
+            audioPlayer?.stop()
+            playingId = nil
+        }
+        .sheet(item: $auditionEntry) { entry in
+            ModelQuickTestSheet(entry: entry)
+                .id(entry.id)
+                .minisPresentationDetents([.medium, .large])
+        }
+        .voiceCatalogErrorAlert($errorMessage)
+    }
+
+    @ViewBuilder
+    private var filterSection: some View {
+        if vendor == .fishAudio {
+            Section {
+                Toggle(AppLocalized("My Voices Only",
+                                    comment: "Fish Audio catalog filter: only voices cloned by this account"),
+                       isOn: $selfOnly)
+                    .onChange(of: selfOnly) { _ in
+                        Task { await load(reset: true) }
+                    }
+            }
+        } else {
+            Section {
+                MinisLabeledContent {
+                    TextField(AppLocalized("All languages",
+                                           comment: "FineVoice catalog language filter placeholder"),
+                              text: $languageCode)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit { Task { await load(reset: true) } }
+                } label: {
+                    Text(AppLocalized("Language Code",
+                                      comment: "FineVoice catalog language filter label"))
+                }
+            } footer: {
+                Text(AppLocalized("For example en or zh. Leave empty for every language, then press Return to reload.",
+                                  comment: "FineVoice catalog language filter footer"))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var resultsSection: some View {
+        Section {
+            if isLoading && items.isEmpty {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(AppLocalized("Loading voices…",
+                                      comment: "Voice catalog loading row"))
+                        .foregroundStyle(.secondary)
+                }
+            } else if hasLoaded && visibleItems.isEmpty {
+                Text(AppLocalized("No voices found.",
+                                  comment: "Voice catalog empty state"))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(visibleItems, id: \.id) { item in
+                VoiceCatalogRow(
+                    item: item,
+                    isInstalled: VoiceVendorEntryInstaller.isInstalled(
+                        store: store, instanceId: instanceId, voiceId: item.id),
+                    isPreviewLoading: previewLoadingId == item.id,
+                    isPlaying: playingId == item.id,
+                    onPreview: { preview(item) },
+                    onUse: { use(item) })
+            }
+            if canLoadMore {
+                Button {
+                    Task { await load(reset: false) }
+                } label: {
+                    HStack(spacing: 8) {
+                        if isLoading {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text(AppLocalized("Load More Voices",
+                                          comment: "Voice catalog pagination button"))
+                    }
+                }
+                .disabled(isLoading)
+            }
+        }
+    }
+
+    // MARK: Loading
+
+    @MainActor
+    private func load(reset: Bool) async {
+        guard !isLoading else { return }
+        guard let credentials = VoiceVendorCredentials.load(instance: instance) else {
+            hasKey = false
+            return
+        }
+        isLoading = true
+        defer { isLoading = false }
+        let page = reset ? 1 : nextPage
+        do {
+            let batch = try await fetchPage(credentials: credentials, page: page)
+            if reset {
+                items = batch
+            } else {
+                let known = Set(items.map(\.id))
+                items.append(contentsOf: batch.filter { !known.contains($0.id) })
+            }
+            nextPage = page + 1
+            canLoadMore = !batch.isEmpty
+            hasLoaded = true
+        } catch {
+            errorMessage = voiceCatalogErrorMessage(error)
+        }
+    }
+
+    private func fetchPage(credentials: VoiceVendorCredentials, page: Int) async throws -> [VoiceCatalogItem] {
+        switch vendor {
+        case .fishAudio:
+            return try await VoiceVendorCatalog.fishVoices(
+                key: credentials.key, baseURL: credentials.baseURL,
+                page: page,
+                query: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
+                selfOnly: selfOnly,
+                providerId: credentials.providerId)
+        case .fineVoice:
+            let language = languageCode.trimmingCharacters(in: .whitespacesAndNewlines)
+            return try await VoiceVendorCatalog.fineVoices(
+                key: credentials.key, baseURL: credentials.baseURL,
+                page: page,
+                language: language.isEmpty ? nil : language,
+                providerId: credentials.providerId)
+        }
+    }
+
+    // MARK: Preview / use
+
+    private func preview(_ item: VoiceCatalogItem) {
+        if playingId == item.id {
+            audioPlayer?.stop()
+            playingId = nil
+            return
+        }
+        guard let sampleURL = item.sampleURL else {
+            // No official sample: synthesize one through the vendor's normal
+            // path with an unsaved speech-only entry (as Add Custom Voice).
+            auditionEntry = makeAuditionEntry(item)
+            return
+        }
+        previewLoadingId = item.id
+        Task { @MainActor in
+            defer { previewLoadingId = nil }
+            do {
+                let (data, _) = try await URLSession.shared.data(from: sampleURL)
+                let duration = try playSample(data)
+                playingId = item.id
+                try? await Task.sleep(nanoseconds: UInt64(max(duration, 0) * 1_000_000_000))
+                if playingId == item.id { playingId = nil }
+            } catch {
+                errorMessage = voiceCatalogErrorMessage(error)
+            }
+        }
+    }
+
+    private func playSample(_ data: Data) throws -> TimeInterval {
+        #if os(iOS)
+        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+        try AVAudioSession.sharedInstance().setActive(true)
+        #endif
+        let player = try AVAudioPlayer(data: data)
+        player.prepareToPlay()
+        player.play()
+        audioPlayer = player  // retain — must outlive playback
+        return player.duration
+    }
+
+    private func makeAuditionEntry(_ item: VoiceCatalogItem) -> ModelEntry? {
+        guard let instance else { return nil }
+        return makeVoiceAuditionEntry(instance: instance, voiceId: item.id,
+                                      displayName: item.title)
+    }
+
+    private func use(_ item: VoiceCatalogItem) {
+        guard let instance else { return }
+        let added = VoiceVendorEntryInstaller.install(
+            store: store, instance: instance, voiceId: item.id, displayName: item.title)
+        MinisToast.show(added
+            ? AppLocalized("Added to Voice Output",
+                           comment: "Toast after adding a catalog voice to the Voice Output group")
+            : AppLocalized("Already in Voice Output",
+                           comment: "Toast when a catalog voice is already in the Voice Output group"))
+    }
+}
+
+private struct VoiceCatalogRow: View {
+    let item: VoiceCatalogItem
+    let isInstalled: Bool
+    let isPreviewLoading: Bool
+    let isPlaying: Bool
+    let onPreview: () -> Void
+    let onUse: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(item.title)
+                    .font(.body.weight(.medium))
+                if !item.language.isEmpty {
+                    Text(item.language)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if isInstalled {
+                    Label(AppLocalized("Added", comment: "Voice catalog row: already in Voice Output"),
+                          systemImage: "checkmark.circle.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.green)
+                }
+            }
+            if !item.description.isEmpty {
+                Text(item.description)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+            }
+            Text(item.id)
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            HStack(spacing: 16) {
+                Button(action: onPreview) {
+                    if isPreviewLoading {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label(isPlaying
+                                ? AppLocalized("Stop", comment: "Voice catalog preview stop button")
+                                : AppLocalized("Preview", comment: "Voice catalog preview button"),
+                              systemImage: isPlaying ? "stop.circle" : "play.circle")
+                    }
+                }
+                .buttonStyle(.borderless)
+                .disabled(isPreviewLoading)
+                Button(action: onUse) {
+                    Label(AppLocalized("Use This Voice", comment: "Voice catalog use button"),
+                          systemImage: "plus.circle")
+                }
+                .buttonStyle(.borderless)
+                .disabled(isInstalled)
+                Spacer()
+            }
+            .font(.subheadline)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+// MARK: - Clone a voice
+
+struct VoiceCloneView: View {
+    let instanceId: String
+    let vendor: VoiceServiceVendorKind
+
+    var body: some View {
+        Group {
+            if vendor == .fishAudio {
+                FishCloneForm(instanceId: instanceId)
+            } else {
+                FineCloneForm(instanceId: instanceId)
+            }
+        }
+        .navigationTitle(AppLocalized("Clone a Voice",
+                                      comment: "Voice cloning page title"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Shared status / check-status rows for both clone forms.
+private struct VoiceCloneStatusRows: View {
+    let statusText: String?
+    /// True once a clone was submitted, even if the vendor reported no state.
+    let isVisible: Bool
+    let isChecking: Bool
+    let onCheck: () -> Void
+
+    var body: some View {
+        if isVisible {
+            MinisLabeledContent {
+                Text(statusText ?? "—")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+            } label: {
+                Text(AppLocalized("Status", comment: "Voice clone status row label"))
+            }
+            Button(action: onCheck) {
+                HStack(spacing: 8) {
+                    if isChecking {
+                        ProgressView().controlSize(.small)
+                    }
+                    Text(AppLocalized("Check Status",
+                                      comment: "Voice clone status refresh button"))
+                }
+            }
+            .disabled(isChecking)
+        }
+    }
+}
+
+private struct FishCloneForm: View {
+    let instanceId: String
+
+    @ObservedObject private var store = ProviderConfigStore.shared
+    @State private var hasKey = false
+    @State private var title = ""
+    @State private var transcript = ""
+    @State private var pickedFileURL: URL?
+    @State private var pickedFileName: String?
+    @State private var showFilePicker = false
+    @State private var isUploading = false
+    @State private var isChecking = false
+    @State private var clonedVoiceId: String?
+    @State private var statusText: String?
+    @State private var errorMessage: String?
+
+    private var instance: ProviderInstance? { store.instance(for: instanceId) }
+    private var canUpload: Bool {
+        hasKey && !isUploading && pickedFileURL != nil
+            && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        List {
+            if !hasKey {
+                Section {
+                    VoiceVendorNoKeyRows(instanceId: instanceId)
+                }
+            }
+            Section {
+                TextField(AppLocalized("Voice name", comment: "Fish clone name field placeholder"),
+                          text: $title)
+                Button {
+                    showFilePicker = true
+                } label: {
+                    Label(pickedFileName
+                            ?? AppLocalized("Choose Audio File",
+                                            comment: "Fish clone file picker button"),
+                          systemImage: "doc.badge.plus")
+                }
+            } header: {
+                Text(AppLocalized("Local Audio", comment: "Fish clone local audio section header"))
+            } footer: {
+                Text(AppLocalized("Use 10–30 seconds of clear speech with little background noise. WAV, MP3 or FLAC.",
+                                  comment: "Fish clone audio requirements footer"))
+            }
+            Section {
+                TextEditor(text: $transcript)
+                    .frame(minHeight: 72)
+            } header: {
+                Text(AppLocalized("Transcript (Optional)",
+                                  comment: "Fish clone transcript section header"))
+            } footer: {
+                Text(AppLocalized("The exact words spoken in the audio. Leave empty to let Fish Audio transcribe it.",
+                                  comment: "Fish clone transcript footer"))
+            }
+            Section {
+                Button {
+                    Task { await upload() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if isUploading {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text(AppLocalized("Upload and Clone",
+                                          comment: "Fish clone submit button"))
+                    }
+                }
+                .disabled(!canUpload)
+                VoiceCloneStatusRows(statusText: statusText,
+                                     isVisible: clonedVoiceId != nil,
+                                     isChecking: isChecking) {
+                    Task { await checkStatus() }
+                }
+            } footer: {
+                Text(AppLocalized("A successful clone is added to Voice Output right away; it may still be training on Fish Audio's side.",
+                                  comment: "Fish clone submit footer"))
+            }
+        }
+        .onAppear {
+            hasKey = VoiceVendorCredentials.hasKey(instanceId: instanceId)
+        }
+        .fileImporter(isPresented: $showFilePicker,
+                      allowedContentTypes: Self.audioTypes) { result in
+            handleFilePick(result)
+        }
+        .voiceCatalogErrorAlert($errorMessage)
+    }
+
+    private static var audioTypes: [UTType] {
+        var types: [UTType] = [.wav, .mp3]
+        if let flac = UTType(filenameExtension: "flac") { types.append(flac) }
+        return types
+    }
+
+    private func handleFilePick(_ result: Result<URL, Error>) {
+        switch result {
+        case .failure(let error):
+            errorMessage = voiceCatalogErrorMessage(error)
+        case .success(let url):
+            let ext = url.pathExtension.lowercased()
+            guard ["wav", "mp3", "flac"].contains(ext) else {
+                errorMessage = AppLocalized("Choose a WAV, MP3 or FLAC file.",
+                                            comment: "Fish clone unsupported file type error")
+                return
+            }
+            // Copy out of the security-scoped location so the upload can
+            // read the file after the picker has gone away.
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let destination = FileManager.default.temporaryDirectory
+                .appendingPathComponent("minis-fish-clone-\(UUID().uuidString).\(ext)")
+            do {
+                try FileManager.default.copyItem(at: url, to: destination)
+            } catch {
+                errorMessage = voiceCatalogErrorMessage(error)
+                return
+            }
+            pickedFileURL = destination
+            pickedFileName = url.lastPathComponent
+            if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                title = url.deletingPathExtension().lastPathComponent
+            }
+        }
+    }
+
+    @MainActor
+    private func upload() async {
+        guard let credentials = VoiceVendorCredentials.load(instance: instance),
+              let fileURL = pickedFileURL, let instance else {
+            hasKey = false
+            return
+        }
+        isUploading = true
+        defer { isUploading = false }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let result = try await VoiceVendorCatalog.fishClone(
+                key: credentials.key, baseURL: credentials.baseURL,
+                title: name, fileURL: fileURL,
+                transcript: words.isEmpty ? nil : words,
+                providerId: credentials.providerId)
+            clonedVoiceId = result.id
+            statusText = result.state
+            VoiceVendorEntryInstaller.install(
+                store: store, instance: instance, voiceId: result.id, displayName: name)
+            MinisToast.show(AppLocalized("Added to Voice Output",
+                                         comment: "Toast after adding a cloned voice to the Voice Output group"))
+        } catch {
+            errorMessage = voiceCatalogErrorMessage(error)
+        }
+    }
+
+    @MainActor
+    private func checkStatus() async {
+        guard let credentials = VoiceVendorCredentials.load(instance: instance),
+              let clonedVoiceId else { return }
+        isChecking = true
+        defer { isChecking = false }
+        do {
+            statusText = try await VoiceVendorCatalog.fishModelState(
+                key: credentials.key, baseURL: credentials.baseURL, id: clonedVoiceId,
+                providerId: credentials.providerId)
+        } catch {
+            errorMessage = voiceCatalogErrorMessage(error)
+        }
+    }
+}
+
+private struct FineCloneForm: View {
+    let instanceId: String
+
+    @ObservedObject private var store = ProviderConfigStore.shared
+    @State private var hasKey = false
+    @State private var name = ""
+    @State private var languageCode = "en"
+    @State private var gender = "female"
+    @State private var audioURLText = ""
+    @State private var isSubmitting = false
+    @State private var isChecking = false
+    @State private var submittedName: String?
+    @State private var statusText: String?
+    @State private var errorMessage: String?
+
+    private var instance: ProviderInstance? { store.instance(for: instanceId) }
+    private var audioURL: URL? {
+        let text = audioURLText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text),
+              url.scheme == "http" || url.scheme == "https",
+              url.host != nil else { return nil }
+        return url
+    }
+    private var canSubmit: Bool {
+        hasKey && !isSubmitting && audioURL != nil
+            && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !languageCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        List {
+            if !hasKey {
+                Section {
+                    VoiceVendorNoKeyRows(instanceId: instanceId)
+                }
+            }
+            Section {
+                TextField(AppLocalized("Voice name", comment: "FineVoice clone name field placeholder"),
+                          text: $name)
+                MinisLabeledContent {
+                    TextField("en", text: $languageCode)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } label: {
+                    Text(AppLocalized("Language Code",
+                                      comment: "FineVoice clone language field label"))
+                }
+                Picker(AppLocalized("Gender", comment: "FineVoice clone gender picker label"),
+                       selection: $gender) {
+                    Text(AppLocalized("Female", comment: "FineVoice clone gender option")).tag("female")
+                    Text(AppLocalized("Male", comment: "FineVoice clone gender option")).tag("male")
+                }
+            } header: {
+                Text(AppLocalized("Voice", comment: "FineVoice clone voice section header"))
+            }
+            Section {
+                TextField("https://example.com/voice.wav", text: $audioURLText)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } header: {
+                Text(AppLocalized("Audio URL", comment: "FineVoice clone audio URL section header"))
+            } footer: {
+                Text(AppLocalized("FineVoice only accepts a remote audio URL. Upload a local file somewhere publicly reachable first, then paste its direct link here.",
+                                  comment: "FineVoice clone audio URL footer"))
+            }
+            Section {
+                Button {
+                    Task { await submit() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if isSubmitting {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text(AppLocalized("Clone Voice",
+                                          comment: "FineVoice clone submit button"))
+                    }
+                }
+                .disabled(!canSubmit)
+                VoiceCloneStatusRows(statusText: statusText,
+                                     isVisible: submittedName != nil,
+                                     isChecking: isChecking) {
+                    Task { await checkStatus() }
+                }
+            } footer: {
+                Text(AppLocalized("A successful clone is added to Voice Output under this name right away; it may still be training on FineVoice's side.",
+                                  comment: "FineVoice clone submit footer"))
+            }
+        }
+        .onAppear {
+            hasKey = VoiceVendorCredentials.hasKey(instanceId: instanceId)
+        }
+        .voiceCatalogErrorAlert($errorMessage)
+    }
+
+    @MainActor
+    private func submit() async {
+        guard let credentials = VoiceVendorCredentials.load(instance: instance),
+              let audioURL, let instance else {
+            hasKey = false
+            return
+        }
+        isSubmitting = true
+        defer { isSubmitting = false }
+        let voiceName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let result = try await VoiceVendorCatalog.fineClone(
+                key: credentials.key, baseURL: credentials.baseURL,
+                name: voiceName,
+                languageCode: languageCode.trimmingCharacters(in: .whitespacesAndNewlines),
+                gender: gender,
+                audioURL: audioURL,
+                providerId: credentials.providerId)
+            submittedName = voiceName
+            statusText = result
+            // FineVoice addresses the cloned voice by name.
+            VoiceVendorEntryInstaller.install(
+                store: store, instance: instance, voiceId: voiceName, displayName: voiceName)
+            MinisToast.show(AppLocalized("Added to Voice Output",
+                                         comment: "Toast after adding a cloned voice to the Voice Output group"))
+        } catch {
+            errorMessage = voiceCatalogErrorMessage(error)
+        }
+    }
+
+    @MainActor
+    private func checkStatus() async {
+        guard let credentials = VoiceVendorCredentials.load(instance: instance),
+              let submittedName else { return }
+        isChecking = true
+        defer { isChecking = false }
+        do {
+            statusText = try await VoiceVendorCatalog.fineModelState(
+                key: credentials.key, baseURL: credentials.baseURL, name: submittedName,
+                providerId: credentials.providerId)
+        } catch {
+            errorMessage = voiceCatalogErrorMessage(error)
+        }
+    }
+}

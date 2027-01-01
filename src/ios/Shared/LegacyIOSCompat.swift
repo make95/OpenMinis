@@ -28,9 +28,6 @@ import UniformTypeIdentifiers
 // MARK: - 版本常量
 
 enum MinisCompat {
-    /// 本分支支持的最低 iOS 版本。
-    static let minimumSupportedIOS = "15.4"
-
     /// 当前是否运行在 iOS 15 这条回退路径上。
     static var isLegacyRuntime: Bool {
         if #available(iOS 16.0, *) { return false }
@@ -554,17 +551,6 @@ extension View {
         }
     }
 
-    /// `toolbar(_:for:)`（iOS 16+）控制导航栏显隐的兼容版本。
-    /// iOS 15 回退为 `navigationBarHidden(_:)`。
-    @ViewBuilder
-    func minisToolbarVisibility(_ visibility: Visibility, for bar: MinisToolbarBar) -> some View {
-        if #available(iOS 16.0, *) {
-            self.toolbar(visibility, for: bar.sdkValue)
-        } else {
-            self.navigationBarHidden(visibility == .hidden)
-        }
-    }
-
     /// `draggable(_:)`（iOS 16+）的兼容版本。
     ///
     /// 刻意**不做成泛型**：`Transferable` 协议本身是 iOS 16+，把它当作泛型约束
@@ -578,25 +564,6 @@ extension View {
             self.draggable(payload)
         } else {
             self.onDrag { NSItemProvider(object: payload as NSString) }
-        }
-    }
-
-    /// `dropDestination(for:action:isTargeted:)`（iOS 16+）的兼容版本。
-    ///
-    /// 同样不做成泛型（理由见上）。iOS 15 上是 no-op：
-    /// 该版本只有 `.onDrop(of:isTargeted:perform:)`，其回调拿到的是异步的
-    /// `NSItemProvider`，无法在不引入异步加载与类型还原的前提下等价替代。
-    /// 影响面：会话行拖入文件夹这一个交互，其它功能不受影响。
-    @ViewBuilder
-    func minisDropDestination(
-        for type: String.Type,
-        action: @escaping ([String], CGPoint) -> Bool,
-        isTargeted: @escaping (Bool) -> Void = { _ in }
-    ) -> some View {
-        if #available(iOS 16.0, *) {
-            self.dropDestination(for: String.self, action: action, isTargeted: isTargeted)
-        } else {
-            self
         }
     }
 
@@ -625,22 +592,6 @@ extension View {
                     if let value { action(value) }
                 }
             )
-        }
-    }
-}
-
-/// `toolbar(_:for:)` 的 bar 参数（系统的 `ToolbarPlacement` 在 iOS 16+ 才有该重载）。
-enum MinisToolbarBar {
-    case navigationBar
-    case tabBar
-    case bottomBar
-
-    @available(iOS 16.0, *)
-    var sdkValue: ToolbarPlacement {
-        switch self {
-        case .navigationBar: return .navigationBar
-        case .tabBar: return .tabBar
-        case .bottomBar: return .bottomBar
         }
     }
 }
@@ -679,17 +630,6 @@ enum MinisBadge {
         }
     }
 
-    /// async 形式（对应 `try await setBadgeCount(_:)`）。
-    @available(iOSApplicationExtension, unavailable)
-    static func setAsync(_ count: Int) async {
-        if #available(iOS 16.0, *) {
-            try? await UNUserNotificationCenter.current().setBadgeCount(count)
-        } else {
-            await MainActor.run {
-                UIApplication.shared.applicationIconBadgeNumber = count
-            }
-        }
-    }
 }
 
 // MARK: - 15. 上下文菜单预览裁剪形状（iOS 16/17）

@@ -17,6 +17,17 @@
 
 构建成功且发布后，可把占位符标题改成实际构建号（可选，不影响匹配）。
 
+## ios15.4-b<待分配构建号>（提交 batch15-本次提交）— 2027-01-01 — 中断横幅/模型分组修复 + FineVoice 与 Fish Audio 语音输出（batch 15）
+
+- 修复：会话手动/自动中断时重试/继续红色（橙色）区域偶尔错位、按钮点不动。根因与 batch 14 同源但未被覆盖：横幅显隐由 bridge 原地翻转，形状变化只清高度缓存、不触发 collection view 重测（hug 不变时零失效），footer cell 帧高冻结在 typing/安静高度，横幅被裁剪、按钮下半截落在 cell 帧外无法命中。现在形状翻转（含错误文案行数变化）异步 reconfigure footer 强制实测，失效时同步清 precalc/估计回退，种子高按横幅真实高度分档（52/两行错误 56）。
+- 修复：重试/继续按钮点击区只有约 59×24pt。命中区扩大到至少 44pt 高，整条继续横幅可点，错误横幅右侧整片可点（左侧长按复制保留），typing 行重试小图标命中区扩到约 44pt。V3 与旧副本同步。
+- 修复（降级 bug，上游同写法在新系统正常）：设置 → 模型分组点＋新建分组弹窗没有输入框。SwiftUI alert 内嵌 TextField 在 iOS 15 不可靠且与同页删除确认 alert 冲突；改为 sheet 表单输入（自动聚焦、空名禁用创建）。同页分组列表「编辑」无反应：EditButton 依赖的 editMode 环境绑定在 iOS 15 导航栈回退后传不到 section header；改为显式状态 + 自定义编辑/完成按钮并注入 List，红减号删除确认与拖拽排序恢复。
+- 新增语音输出：FineVoice（官方 https://apis.finevoice.ai，base URL 可改、Key 自填存 Keychain）与 Fish Audio 增强（音色条目走官方原生 POST /v1/tts，模型条目保持原 compat 路径）。选中音色加入 Voice Output 组后，所有朗读入口（会话朗读/流式分段/试听）都经现有 VoiceOutputPlayer 队列实际合成播放，替代系统离线语音；无 Key/占位音色/接口失败明确报错。
+- 新增：官方音色库浏览/搜索/分页/试听/选用（Fish GET /model、FineVoice GET /v1/voice/pagevoices）；导入音色 JSON 文件（分组字典格式，按 type 分发 FineVoice/Fish，合并去重、可删除组，vid 即官方音色 ID）；本地音色克隆（Fish 本地音频文件上传 POST /model；FineVoice 官方只收远程 audioUrl，提供 URL 训练入口）；训练状态查询。
+- 新增参数：Fish 模型（s2-pro/s1）、合成语速（与播放倍速相乘）、音量、temperature、top_p、chunk_length、normalize、latency；FineVoice 默认情绪标签（也可写进文本），语速走播放端。
+- 额度/签到：Fish 额度走官方 GET /wallet/self/api-credit 进页自动刷新显示；FineVoice 官方无额度 API，诚实说明。两家签到/兑换均无官方 API，提供打开官方奖励/领取网页的入口（网页登录，消耗与到账以官网为准），不伪造积分。
+- 优化：删除 iOS 15 兼容层与语音/媒体里确证无引用的死代码与过期注释；媒体图片缓存加字节上限（与 batch 13 同类 jetsam 风险）；云端 mp3 时长估算不再误读 WAV 头。
+
 ## ios15.4-b<待分配构建号>（提交 batch14-本次提交）— 2027-01-01 — 会话排版遮挡根因修复（batch 14）
 
 - 修复（根因）：长/短会话、已完成/进行中都概率性出现正文多行互相重叠压叠。iOS 16 之前 `UIHostingController` 不会自动上报 `intrinsicContentSize`（`sizingOptions=.intrinsicContentSize` 与 `UIHostingConfiguration` 均为 iOS 16+），而 iOS 15 兼容层的 hosting 视图此前只靠四边 Auto Layout 约束 + 默认 `systemLayoutSizeFitting` 测高——SwiftUI 内容内部是 frame 式布局、没有约束可推导高度，测得高度取决于当时的 bounds/估计值，首次进入、cell 复用、流式时序不同就概率性偏小，偏小值再被同宽高度缓存与内容 memo 冻结复用。现在按 iOS 16 前的标准路径用 `host.sizeThatFits(in:)` 按提议宽度实测高度（纯测量，不 `layoutIfNeeded` 重入布局），并补 `intrinsicContentSize`、宽度/内容变化时失效、入窗后把 hosting controller 正确挂为 child VC（此前 init 时视图未入层级，父 VC 查找恒为 nil）。

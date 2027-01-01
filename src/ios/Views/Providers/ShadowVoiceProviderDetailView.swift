@@ -14,6 +14,10 @@ struct ShadowVoiceProviderDetailView: View {
     @State private var quickTestEntry: ModelEntry?
     /// [FEAT-261105-05] Add Custom Voice sheet.
     @State private var showAddCustomVoice = false
+    /// [T-tts-vendor-settings] Quota console / official rewards page, opened
+    /// in the in-app browser. Owned here, as in ProviderInstanceDetailView:
+    /// a .sheet on a Section inside a List has no stable host.
+    @State private var quotaConsoleURL: URL?
 
     private var instance: ProviderInstance? { store.instance(for: instanceId) }
     private var shadow: ProviderConfigStore.ShadowVoiceProvider? {
@@ -22,6 +26,24 @@ struct ShadowVoiceProviderDetailView: View {
     /// [FEAT-261105-05] Vendors that take a custom voice id get the entry.
     private var customVoiceVendor: OpenAICompatibleVoiceVendor? { instance?.customVoiceVendor }
     private var offersCustomVoice: Bool { CustomVoiceEntryPolicy.offersCustomVoice(customVoiceVendor) }
+    /// [T-tts-vendor-settings] Fish Audio / FineVoice get the vendor
+    /// sections (credits & rewards, voice library, parameters, cloning).
+    private var voiceServiceVendor: VoiceServiceVendorKind? {
+        instance.flatMap { VoiceServiceVendorKind(instance: $0) }
+    }
+
+    @ViewBuilder
+    private var vendorSections: some View {
+        if let instance, let vendor = voiceServiceVendor {
+            ProviderQuotaSection(instance: instance, consoleURL: $quotaConsoleURL)
+            VoiceVendorCreditsSection(instanceId: instanceId, vendor: vendor) { url in
+                quotaConsoleURL = url
+            }
+            VoiceVendorLibrarySection(instanceId: instanceId, vendor: vendor)
+            VoiceVendorParametersSection(instanceId: instanceId, vendor: vendor)
+            VoiceVendorCloneSection(instanceId: instanceId, vendor: vendor)
+        }
+    }
 
     var body: some View {
         List {
@@ -55,6 +77,9 @@ struct ShadowVoiceProviderDetailView: View {
                 Text("This voice service shares the API key and endpoint of its provider. To change them, edit that provider.",
                      comment: "Shadow voice provenance note")
             }
+
+            // [T-tts-vendor-settings] Fish Audio / FineVoice only.
+            vendorSections
 
             if let asr = shadow?.inputModels, !asr.isEmpty {
                 Section(AppLocalized("Speech to Text", comment: "ASR section")) {
@@ -108,6 +133,9 @@ struct ShadowVoiceProviderDetailView: View {
         }
         .navigationTitle(shadow?.displayName ?? instance?.label ?? AppLocalized("Voice Service"))
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $quotaConsoleURL) { url in
+            MinisLinkPreviewView(url: url, browserPool: nil)
+        }
         .sheet(isPresented: $showAddCustomVoice) {
             AddCustomModelSheet(instanceId: instanceId, voiceMode: true)
         }

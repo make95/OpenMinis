@@ -348,8 +348,16 @@ extension CollectionViewMessageListV3.Coordinator {
                     return CGFloat(20 + lineCount * 16)
                 default: return 36  // Tool capsules (execute, browser, etc.): no wrapper pad
                 }
-            case .assistantFooter:
-                return 4
+            case .assistantFooter(let msgId):
+                // [T-interrupt-banner-hit] An error banner is not the quiet
+                // 4pt meta footer: seed it at the banner tiers (52pt, 56pt
+                // for a two-line error) so an estimate-driven first layout
+                // does not crop it. Typing/resume state lives on the bridge,
+                // which this static estimate cannot see; those seeds are
+                // written by the snapshot loop / footer invalidation.
+                guard let error = messages.first(where: { $0.id == msgId })?.error
+                else { return 4 }
+                return FooterHeightShape.errorLineBucket(for: error) >= 2 ? 56 : 52
             case .toolGroup:
                 return ToolGroupRowView.rowHeight
             }

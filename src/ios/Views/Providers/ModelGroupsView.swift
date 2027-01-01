@@ -13,6 +13,18 @@ struct ModelGroupsView: View {
     /// until the confirmation alert is answered.
     @State private var editingGroupId: String?
     @State private var pendingDeleteGroup: ModelGroup?
+    /// [T-ios15-model-groups-edit-mode] Owned explicitly instead of relying
+    /// on `EditButton()`: EditButton only toggles the `\.editMode`
+    /// environment binding an ancestor provides, and inside the iOS 15
+    /// `MinisNavStack` (NavigationView) fallback no such binding reaches a
+    /// List section header — the button rendered but tapping it changed
+    /// nothing (no red-minus, no drag handles). Owning the `EditMode` here
+    /// and injecting it into the List (same pattern as
+    /// ModelGroupDetailView) makes the header button and the rows agree on
+    /// every OS version.
+    @State private var editMode: EditMode = .inactive
+    /// Focus for the new-group sheet's name field.
+    @FocusState private var newGroupNameFocused: Bool
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
 
     var body: some View {
@@ -68,7 +80,7 @@ struct ModelGroupsView: View {
                         }
                     }
                     .onMove(perform: moveGroups)
-                    // Retained so the EditButton's red-minus delete still
+                    // Retained so edit mode's red-minus delete still
                     // exists; it now routes through `pendingDeleteGroup` and
                     // therefore asks for confirmation like the swipe does.
                     .onDelete(perform: deleteGroups)
@@ -76,9 +88,17 @@ struct ModelGroupsView: View {
                     HStack {
                         Text("Groups")
                         Spacer()
-                        EditButton()
-                            .font(.caption)
-                            .textCase(nil)
+                        // [T-ios15-model-groups-edit-mode] Custom toggle
+                        // driving the owned `editMode` above — see its
+                        // declaration for why `EditButton()` was inert here
+                        // on iOS 15. Labels match the system's Edit/Done.
+                        Button(editMode.isEditing ? AppLocalized("Done") : AppLocalized("Edit")) {
+                            withAnimation {
+                                editMode = editMode.isEditing ? .inactive : .active
+                            }
+                        }
+                        .font(.caption)
+                        .textCase(nil)
                     }
                 }
             }
@@ -135,6 +155,13 @@ struct ModelGroupsView: View {
             AgentLoopModelsSection(showAddModels: $showAddAgentModels,
                                    showAddGroups: $showAddAgentGroups)
         }
+        // [T-ios15-model-groups-edit-mode] The List (not just the section)
+        // must see the binding: its rows' red-minus / drag-handle
+        // affordances read `\.editMode` from the List's environment. This
+        // also gives AgentLoopModelsSection's own EditButton a real binding
+        // to toggle, so both sections share one edit mode, as they did when
+        // the system provided it.
+        .environment(\.editMode, $editMode)
         .navigationTitle("Model Groups")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddAgentModels) {
@@ -212,16 +239,57 @@ struct ModelGroupsView: View {
         } message: { group in
             Text("Delete \"\(group.name)\"? Any default, voice, or vision selection pointing at this group will be cleared. The models themselves are not deleted.")
         }
-        .alert("New Group", isPresented: $showCreateGroup) {
-            TextField("Group name", text: $newGroupName)
-            Button("Create") { createGroup() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Enter a name for the new model group.")
+        // [T-ios15-model-group-create-sheet] A sheet form, not an alert with
+        // a TextField. The upstream alert version rendered on iOS 15.4 with
+        // NO text field (title, message, Cancel/Create only), so a group
+        // could never be named or created there: SwiftUI's alert TextField
+        // support is unreliable on iOS 15, and stacking this alert on the
+        // same view as the delete-confirmation alert above compounds it
+        // (multiple `.alert` modifiers on one view are a known iOS 15
+        // conflict — only one presentation slot really exists). A sheet
+        // with a plain TextField has neither problem and matches the app's
+        // other create/edit sheets (e.g. SessionEditSheet). All strings
+        // reuse the alert's existing localization keys.
+        .sheet(isPresented: $showCreateGroup) {
+            MinisNavStack {
+                List {
+                    Section {
+                        TextField("Group name", text: $newGroupName)
+                            .focused($newGroupNameFocused)
+                            .submitLabel(.done)
+                            .onSubmit { submitCreateGroup() }
+                    } footer: {
+                        Text("Enter a name for the new model group.")
+                    }
+                }
+                .navigationTitle("New Group")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { showCreateGroup = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Create") { submitCreateGroup() }
+                            .font(.body.weight(.semibold))
+                            .disabled(newGroupName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+                .onAppear { newGroupNameFocused = true }
+            }
+            .minisPresentationDetents([.medium])
         }
     }
 
     // MARK: - Actions
+
+    /// [T-ios15-model-group-create-sheet] Create-button / Return-key path
+    /// for the sheet: same empty-name guard as the button's disabled state,
+    /// then the unchanged `createGroup()` and dismiss.
+    private func submitCreateGroup() {
+        guard !newGroupName.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        createGroup()
+        showCreateGroup = false
+    }
 
     private func createGroup() {
         let trimmed = newGroupName.trimmingCharacters(in: .whitespaces)
@@ -236,7 +304,7 @@ struct ModelGroupsView: View {
 
     /// [T-provider-group-swipe-actions] Edit-mode (red minus) deletion.
     ///
-    /// Kept wired to `.onDelete` so the EditButton path kicks off the SAME
+    /// Kept wired to `.onDelete` so the edit-mode path kicks off the SAME
     /// confirmation the swipe does, instead of deleting outright as it used to.
     /// Only the first offset is honoured because the alert names one group;
     /// the list has no multi-select delete, so an IndexSet here is always a

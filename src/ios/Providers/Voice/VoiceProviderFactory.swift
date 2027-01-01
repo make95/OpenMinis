@@ -140,6 +140,10 @@ enum VoiceProviderFactory {
                 return FishAudioVoiceProvider(providerId: instance.id,
                                               baseURL: custom ?? "https://api.fish.audio/compat/v1",
                                               apiKey: apiKey)
+            case .fineVoice:
+                return FineVoiceVoiceProvider(providerId: instance.id,
+                                              baseURL: custom ?? "https://apis.finevoice.ai",
+                                              apiKey: apiKey)
             case .zhipu:
                 // [FEAT-261104-04] Speech synthesis under /api/paas/v4/audio/speech;
                 // recognition is exactly what the generic provider sent before.
@@ -212,7 +216,7 @@ enum VoiceProviderFactory {
 /// generic OpenAI-shaped provider. Pulled out of `make(for:)` so the routing can
 /// be tested without building a provider or reading the Keychain.
 enum OpenAICompatibleVoiceVendor: Equatable {
-    case groq, alibaba, minimax, doubao, xunfei, mimo, elevenLabs, azureTTS, deepgram, fishAudio, zhipu, generic
+    case groq, alibaba, minimax, doubao, xunfei, mimo, elevenLabs, azureTTS, deepgram, fishAudio, fineVoice, zhipu, generic
 }
 
 extension VoiceProviderFactory {
@@ -228,6 +232,7 @@ extension VoiceProviderFactory {
         if normalizedBase.contains("deepgram") { return .deepgram }
         // [FEAT-261105-02] api.fish.audio, with or without the /compat path.
         if normalizedBase.contains("fish.audio") { return .fishAudio }
+        if normalizedBase.contains("finevoice") { return .fineVoice }
         // [FEAT-261104-04] Same markers as Android's ZhipuVoiceProvider.matches.
         if normalizedBase.contains("open.bigmodel.cn") || normalizedBase.contains("api.z.ai")
             || normalizedBase.contains("zhipu") { return .zhipu }
@@ -282,6 +287,9 @@ enum CustomVoiceEntryPolicy {
             // [FEAT-261105-02]
             return AppLocalized("Custom voice: paste a Fish voice ID (copy it from the voice library on fish.audio, or from a voice you cloned) and turn on Audio output. Free model: fish-audio/s2.1-pro-free.",
                                 comment: "Add Custom Model hint for Fish Audio voices; keep fish-audio/s2.1-pro-free as is")
+        case .fineVoice:
+            return AppLocalized("Custom voice: enter a FineVoice voice name or ID (from the voice library on finevoice.ai, or a voice you cloned) and turn on Audio output.",
+                                comment: "Add Custom Model hint for FineVoice voices")
         default:
             return nil
         }
@@ -299,6 +307,7 @@ enum CustomVoiceEntryPolicy {
     static func placeholder(for vendor: OpenAICompatibleVoiceVendor?) -> String? {
         switch vendor {
         case .fishAudio:  return "9a9cf47702da476aa4629e2506d4a857"
+        case .fineVoice:  return "voice-name"
         case .elevenLabs: return "21m00Tcm4TlvDq8ikWAM"
         case .minimax:    return "my_voice_01"
         case .doubao:     return "S_xxxxxxxx"

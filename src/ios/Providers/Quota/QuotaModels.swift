@@ -37,6 +37,11 @@ enum QuotaVendor: String, Codable, Sendable, CaseIterable {
     /// [ISS-031] OpenCode Zen / Go (an instance on the OpenCode channel). No
     /// usage or balance API is documented: console link only.
     case openCode
+    /// Fish Audio (api.fish.audio): API credit is queryable with the key
+    /// (`GET /wallet/self/api-credit`).
+    case fishAudio
+    /// FineVoice (apis.finevoice.ai): no balance/quota API — console link only.
+    case fineVoice
     case customRelay, unknown
 }
 

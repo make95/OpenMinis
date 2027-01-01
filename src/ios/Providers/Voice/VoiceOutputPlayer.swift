@@ -226,15 +226,17 @@ enum ReadAloudBoost {
 
 // MARK: - VoiceOutputPlayer
 //
-// Ordered, streaming TTS queue for reading replies aloud with a CONFIGURED cloud
-// voice model (Groq/MiniMax/Doubao/…). Text units (sentences / titles / tool
+// Ordered, streaming TTS queue for reading replies aloud with a CONFIGURED
+// voice model (MiniMax/Doubao/Fish Audio/FineVoice/… or the offline System
+// voice, which synthesizes to WAV through the same protocol). Text units
+// (sentences / titles / tool
 // announcements) are enqueued in order; audio is generated ahead of time
 // (pipelined, up to `maxPrefetch` concurrent synthesize requests) but PLAYED
 // strictly in enqueue order, so playback stays gapless and correctly sequenced.
 //
-// The offline System provider is NOT handled here — the AIChatViewModel keeps its
-// existing AVSpeechSynthesizer path for System (it already carries voice/rate/
-// pitch/volume + background keep-alive). This player is the cloud-model path.
+// Every candidate — cloud or System — goes through VoiceOutputCapable
+// .synthesize and this one queue, so stop/rate/failover behave identically
+// whichever provider the user selected.
 
 @MainActor
 final class VoiceOutputPlayer: NSObject, ObservableObject {
@@ -396,12 +398,16 @@ final class VoiceOutputPlayer: NSObject, ObservableObject {
         player != nil || queue.contains { $0.audio != nil && !$0.failed }
     }
 
-    private static func wavDuration(_ wav: Data) -> Double {
-        guard wav.count > 44 else { return 0 }
-        let byteRate = wav.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 28, as: UInt32.self) }
-        let rate = UInt32(littleEndian: byteRate)
-        guard rate > 0 else { return 0 }
-        return Double(wav.count - 44) / Double(rate)
+    private static func wavDuration(_ data: Data) -> Double {
+        // Cloud providers return mp3 by default; reading a WAV byteRate out
+        // of mp3 bytes yields garbage that skews the batching metrics.
+        // Only parse the header for actual RIFF/WAVE data.
+        if data.count > 44, data.prefix(4) == Data("RIFF".utf8) {
+            let byteRate = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 28, as: UInt32.self) }
+            let rate = UInt32(littleEndian: byteRate)
+            if rate > 0 { return Double(data.count - 44) / Double(rate) }
+        }
+        return (try? AVAudioPlayer(data: data))?.duration ?? 0
     }
 
     // MARK: - Public API

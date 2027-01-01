@@ -91,6 +91,8 @@ enum QuotaVendorDetector {
         case "api.minimax.io", "api.minimaxi.com": return .miniMax
         case "api.x.ai": return .xAI
         case "api.xiaomimimo.com": return .xiaomiMiMo
+        case "api.fish.audio": return .fishAudio
+        case "apis.finevoice.ai": return .fineVoice
         default: return nil
         }
     }
@@ -309,8 +311,10 @@ enum QuotaAdapterRegistry {
             return UnsupportedQuotaAdapter(vendor: vendor, reason: .passiveNotImplemented)
         case .antigravity:
             return UnsupportedQuotaAdapter(vendor: vendor, reason: .passiveNotImplemented)
-        case .xAI, .xiaomiMiMo, .openCode:
+        case .xAI, .xiaomiMiMo, .openCode, .fineVoice:
             return UnsupportedQuotaAdapter(vendor: vendor, reason: .vendorHasNoQuotaAPI)
+        case .fishAudio:
+            return FishAudioQuotaAdapter()
         case .kimiCode:
             return KimiCodeQuotaAdapter()
         case .miniMax:
@@ -423,6 +427,71 @@ struct DeepSeekQuotaAdapter: ProviderQuotaAdapter {
             id: UUID(), subjectId: subjectId, provenance: prov, capturedAt: now,
             serverClockOffset: clockOffset, plan: nil, pools: pools,
             bindings: pools.map { accountWideBinding($0.id) }, accountAvailable: available)
+    }
+}
+
+// MARK: - Fish Audio
+
+/// `GET https://api.fish.audio/wallet/self/api-credit` (fixed host: the key
+/// is only ever sent to Fish's own API host, whatever path the instance's
+/// base URL carries). The exact envelope is not pinned by a captured reply,
+/// so the credit figure is read defensively from the first readable of
+/// `credit` / `balance` / `amount` / ... at the top level, under `data`, or
+/// one object deeper; no readable figure is an unsupported response, never a
+/// guessed zero.
+struct FishAudioQuotaAdapter: ProviderQuotaAdapter {
+    var adapterId: String { "fishaudio.api-credit" }
+    var vendor: QuotaVendor { .fishAudio }
+    static let endpoint = "api.fish.audio/wallet/self/api-credit"
+
+    func capability(for d: QuotaInstanceDescriptor) -> QuotaCapability { .activeQuery() }
+
+    func fetch(_ ctx: QuotaFetchContext) async throws -> QuotaFetchOutcome {
+        let r = try await ctx.transport.get(URL(string: "https://\(Self.endpoint)")!, bearer: ctx.credential)
+        if let e = QuotaHTTP.error(for: r, endpoint: Self.endpoint, now: ctx.now) { throw e }
+        let snap = try Self.parse(r.body, subjectId: ctx.subjectId, adapterId: adapterId, now: ctx.now,
+                                  clockOffset: QuotaHTTP.clockOffset(r, now: ctx.now))
+        return QuotaFetchOutcome(snapshot: snap, isComplete: true)
+    }
+
+    static func parse(_ data: Data, subjectId: QuotaSubjectID, adapterId: String = "fishaudio.api-credit",
+                      now: Date, clockOffset: TimeInterval? = nil) throws -> UpstreamQuotaSnapshot {
+        guard let credit = creditAmount(in: data) else {
+            throw QuotaFetchError(kind: .unsupportedResponse, detail: "no credit figure in \(endpoint)")
+        }
+        let prov = officialProvenance(adapterId: adapterId, endpoint: endpoint)
+        let key = QuotaPoolKey(subject: subjectId, family: "api-credit")
+        let pool = QuotaPool(
+            id: key, subjectId: subjectId, kind: .prepaidBalance, unit: .credits(name: nil),
+            vendorLabel: "API credit",
+            amounts: QuotaAmounts(remaining: credit),
+            windows: [],
+            verdict: credit > 0 ? .allowed : .rejected,
+            unlimited: false, provenance: prov, observedAt: now)
+        return UpstreamQuotaSnapshot(
+            id: UUID(), subjectId: subjectId, provenance: prov, capturedAt: now,
+            serverClockOffset: clockOffset, plan: nil, pools: [pool],
+            bindings: [accountWideBinding(pool.id)], accountAvailable: credit > 0)
+    }
+
+    private static func creditAmount(in data: Data) -> Decimal? {
+        let keys = ["credit", "credits", "apiCredit", "api_credit", "balance",
+                    "amount", "available", "availableCredit", "remaining"]
+        guard let value = try? JSONSerialization.jsonObject(with: data) else { return nil }
+        if let amount = QuotaDecimalParser.parse(value) { return amount }
+        guard let obj = value as? [String: Any] else { return nil }
+        func search(_ scope: [String: Any], depth: Int) -> Decimal? {
+            for key in keys {
+                if let amount = QuotaDecimalParser.parse(scope[key]) { return amount }
+            }
+            guard depth > 0 else { return nil }
+            for nested in scope.values {
+                if let inner = nested as? [String: Any],
+                   let amount = search(inner, depth: depth - 1) { return amount }
+            }
+            return nil
+        }
+        return search(obj, depth: 2)
     }
 }
 
@@ -954,6 +1023,8 @@ enum QuotaConsoleLink {
         // [ISS-031] The "console" link of opencode.ai/docs/go ("You can track
         // your current usage in the console").
         case .openCode: raw = "https://opencode.ai/auth"
+        case .fishAudio: raw = "https://fish.audio/app/developers"
+        case .fineVoice: raw = "https://finevoice.ai/rewards"
         case .siliconFlow, .geminiAPIKey, .geminiCodeAssist, .antigravity, .xAI, .githubCopilot,
              .customRelay, .unknown:
             raw = nil

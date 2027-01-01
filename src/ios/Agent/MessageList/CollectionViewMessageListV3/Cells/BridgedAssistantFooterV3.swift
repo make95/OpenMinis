@@ -212,27 +212,45 @@ struct BridgedAssistantFooterV3: View {
                     Label(AppLocalized("Copy Error"), systemImage: "doc.on.doc")
                 }
             }
-            Spacer()
+            // [T-interrupt-banner-hit] The Spacer + capsule region is one
+            // Retry button (its label's Spacer claims the middle of the
+            // banner), so the whole right side is tappable instead of only
+            // the ~59×24pt capsule. The error text on the left keeps its
+            // long-press Copy Error menu. The capsule itself stays visually
+            // the same; the 44pt minimum frame around it is the hit area.
             if bridge.autoRetryAttempt > 0 {
+                Spacer()
                 // [FIX-261106-07] The running ladder's length, not the static 5.
                 let total = bridge.autoRetryMax > 0 ? bridge.autoRetryMax : AIChatViewModel.retryDelays.count
                 Text("Retry in \(bridge.autoRetryCountdown)s (\(bridge.autoRetryAttempt)/\(total))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(Color.secondary.opacity(0.12)).clipShape(Capsule())
+                    .frame(minWidth: 64, minHeight: 44)
             } else if let onRetry = bridge.onRetry {
                 Button(action: onRetry) {
                     HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise").font(.caption.weight(.semibold))
-                        Text(AppLocalized("Retry")).font(.caption.weight(.semibold))
+                        Spacer()
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.clockwise").font(.caption.weight(.semibold))
+                            Text(AppLocalized("Retry")).font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(ChatColors.primaryText)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(ChatColors.primaryText.opacity(0.15)).clipShape(Capsule())
                     }
-                    .foregroundStyle(ChatColors.primaryText)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(ChatColors.primaryText.opacity(0.15)).clipShape(Capsule())
+                    .frame(minWidth: 64, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+            } else {
+                Spacer()
             }
         }
-        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        // Vertical padding 10 → 4: the 44pt hit area now sets the banner
+        // height (52pt seeded, 56pt for a two-line error — see
+        // `footerSeedHeight` in +FooterHeight).
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.red.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
@@ -252,11 +270,22 @@ struct BridgedAssistantFooterV3: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(Color.orange).clipShape(Capsule())
+                    .frame(minWidth: 64, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                // [T-interrupt-banner-hit] The whole banner is the tap
+                // target (below); the capsule is visual + VoiceOver only,
+                // so a tap can never fire Resume twice.
+                .allowsHitTesting(false)
             }
         }
-        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        // Vertical padding 10 → 4: the 44pt hit area now sets the banner
+        // height (52pt seeded — see `footerSeedHeight` in +FooterHeight).
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.orange.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+        .onTapGesture { bridge.onResume?() }
     }
 
 

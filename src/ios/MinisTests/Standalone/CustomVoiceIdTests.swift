@@ -37,7 +37,8 @@ func run(_ exe: String, _ args: [String]) -> (Int32, String) {
 }
 
 let sources = ["Providers/Voice/VoiceInputModels.swift", "Providers/Voice/VoiceProvider.swift",
-               "Providers/Voice/VoiceProvider+Vendors.swift", "Providers/Voice/CloudASRProtocols.swift"]
+               "Providers/Voice/VoiceProvider+Vendors.swift", "Providers/Voice/CloudASRProtocols.swift",
+               "Providers/Voice/VoiceVendorCatalog.swift"]
 let vendors = source("Providers/Voice/VoiceProvider+Vendors.swift")
 let factory = source("Providers/Voice/VoiceProviderFactory.swift")
 let template = source("Providers/Voice/VoiceProviderTemplate.swift")
@@ -89,6 +90,7 @@ enum NetworkSessionFactory {
         let c = make(); c.protocolClasses = [Recorder.self]; return URLSession(configuration: c)
     }
     static func tag(forProvider: String) -> String { "" }
+    static var ambientTag: String { "" }
     static func makeSession(tag: String, config: URLSessionConfiguration) -> URLSession { URLSession(configuration: config) }
     static func plain(tag: String) -> URLSession { .shared }
 }
@@ -534,7 +536,7 @@ func fishErr(_ status: Int) -> Data {
 }
 let fa402 = await sent(fa, VoiceOutputRequest(input: "x", model: "fish-audio/s2.1-pro"), [("audio/speech", 402, fishErr(402))])
 CHECK("402 → no credit, use s2.1-pro-free", fa402.1.contains("Fish Audio voice error 402") && fa402.1.contains("fish-audio/s2.1-pro-free"), fa402.1)
-let fa400 = await sent(fa, VoiceOutputRequest(input: "x", model: "nova"), [("audio/speech", 400, fishErr(400))])
+let fa400 = await sent(fa, VoiceOutputRequest(input: "x", model: "nova"), [("v1/tts", 400, fishErr(400))])
 CHECK("400 on speech → the voice id is invalid, presets cannot be used", fa400.1.contains("Fish Audio voice error 400") && fa400.1.contains("nova"), fa400.1)
 let fa401 = await sent(fa, VoiceOutputRequest(input: "x"), [("audio/speech", 401, fishErr(401))])
 CHECK("401 → the API key is invalid", fa401.1.contains("Fish Audio voice error 401") && fa401.1.contains("API key is invalid"), fa401.1)

@@ -1474,9 +1474,9 @@ final class ZhipuVoiceProvider: VoiceProvider {
 // MARK: - Fish Audio (OpenAI-compatible layer)  [FEAT-261105-02]
 //
 // https://api.fish.audio/compat/v1 speaks the OpenAI protocol: Bearer auth,
-// POST /audio/speech and /audio/transcriptions. Only the defaults, the
-// model/voice pick and the error text are Fish's own; the request shapes are
-// the base class's.
+// POST /audio/speech and /audio/transcriptions. Model entries and recognition
+// use that layer unchanged; a voice-id entry instead goes to Fish's native
+// POST /v1/tts (see synthesizeNative), which takes the per-instance settings.
 final class FishAudioVoiceProvider: VoiceProvider {
     override func defaultVoiceInputModel() -> String  { CustomVoiceProtocols.fishASRModel }
     override func defaultVoiceOutputModel() -> String { CustomVoiceProtocols.fishTTSModel }
@@ -1510,6 +1510,19 @@ final class FishAudioVoiceProvider: VoiceProvider {
     }
 
     override func synthesize(_ request: VoiceOutputRequest) async throws -> Data {
+        // A voice-id entry (anything that is not a `fish-audio/*` model or an
+        // OpenAI alias) goes to Fish's NATIVE TTS, which takes the per-instance
+        // model / prosody / sampling settings; model entries keep the compat
+        // request above, byte for byte. Read-aloud sends the entry id as both
+        // `model` and `voice`, so the entry id is `model` when present.
+        let entry = (request.model ?? "").trimmingCharacters(in: .whitespaces)
+        let voiceEntry = entry.isEmpty
+            ? (request.voice ?? "").trimmingCharacters(in: .whitespaces)
+            : entry
+        if !voiceEntry.isEmpty, !CustomVoiceProtocols.fishIsModelId(voiceEntry) {
+            return try await synthesizeNative(text: request.input, voiceId: voiceEntry,
+                                              speed: request.speed)
+        }
         do {
             return try await super.synthesize(request)
         } catch let VoiceProviderError.httpError(status, body) {
@@ -1518,6 +1531,68 @@ final class FishAudioVoiceProvider: VoiceProvider {
             }
             throw VoiceProviderError.httpError(status, body)
         }
+    }
+
+    /// POST {origin}/v1/tts — Fish's native synthesis. The model travels in a
+    /// `model` header (the instance's s2-pro / s1 setting), the voice as
+    /// `reference_id`; a 200 is the mp3 itself. The origin is derived from
+    /// the configured base by stripping `/compat...`, so a user-edited host
+    /// is honoured.
+    private func synthesizeNative(text: String, voiceId: String, speed: Float?) async throws -> Data {
+        let log = AppLogger(category: "FishTTS")
+        let settings = VoiceVendorSettings.load(instanceId: providerId)
+        let origin = VoiceVendorCatalog.fishOrigin(fromBaseURL: baseURL)
+        guard let url = URL(string: origin + "/v1/tts") else {
+            throw VoiceProviderError.parseError("Invalid URL: \(origin)/v1/tts")
+        }
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        urlRequest.setValue(settings.fishModel, forHTTPHeaderField: "model")
+        applyVoiceAuth(&urlRequest)
+        // The instance setting is the baseline; a per-request speed (the
+        // read-aloud speed control) scales it, still inside Fish's range.
+        let effectiveSpeed = min(max(settings.fishSpeed * Double(speed ?? 1), 0.5), 2.0)
+        let body: [String: Any] = [
+            "text": text,
+            "reference_id": voiceId,
+            "format": "mp3",
+            "prosody": ["speed": effectiveSpeed, "volume": settings.fishVolume],
+            "temperature": settings.fishTemperature,
+            "top_p": settings.fishTopP,
+            "chunk_length": settings.fishChunkLength,
+            "normalize": settings.fishNormalize,
+            "latency": settings.fishLatency,
+        ]
+        urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
+        log.info("native TTS: model=\(settings.fishModel) host=\(url.host ?? "-")")
+
+        let (data, response) = try await session.data(for: urlRequest)
+        guard let http = response as? HTTPURLResponse else {
+            throw VoiceProviderError.parseError("Non-HTTP response")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            log.error("native TTS failed: HTTP \(http.statusCode)")
+            if let message = CustomVoiceProtocols.fishFailure(status: http.statusCode, body: data,
+                                                              synthesis: true) {
+                throw VoiceProviderError.service(message)
+            }
+            if isAuthFailure(status: http.statusCode, body: data) {
+                throw VoiceProviderError.authError
+            }
+            throw VoiceProviderError.httpError(http.statusCode, data)
+        }
+        // A 200 carrying JSON instead of audio is an error envelope.
+        let contentType = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+        if contentType.contains("json") {
+            if let message = CustomVoiceProtocols.vendorErrorMessage(in: data) {
+                throw VoiceProviderError.service(
+                    CustomVoiceProtocols.failure("Fish Audio", "\(http.statusCode)", message))
+            }
+            throw VoiceProviderError.parseError("Fish Audio native TTS: JSON response without audio")
+        }
+        guard !data.isEmpty else { throw VoiceProviderError.noAudioData }
+        return data
     }
 
     override func transcribe(_ request: VoiceInputRequest) async throws -> VoiceInputResponse {
@@ -1529,6 +1604,217 @@ final class FishAudioVoiceProvider: VoiceProvider {
             }
             throw VoiceProviderError.httpError(status, body)
         }
+    }
+}
+
+// MARK: - FineVoice (TTS only, asynchronous task API)
+//
+// POST {base}/v1/audio/speech-synthesis {voice, text} with Bearer auth. The
+// answer is either finished (status success / 3, with an audio URL) or a
+// taskId to poll at GET {base}/v1/task/{id}; failures arrive as
+// `error: {code, message}` — sometimes inside an HTTP 200 — or as a failed
+// status (failed / >= 4). The seeded placeholder entry id is "finevoice":
+// synthesising with it means no voice was picked yet, which is reported as
+// such instead of sending a doomed request.
+final class FineVoiceVoiceProvider: VoiceProvider {
+    override var supportsVoiceInput: Bool { false }
+
+    override func buildVoiceInputRequest(_ request: VoiceInputRequest) throws -> URLRequest {
+        throw VoiceProviderError.unsupported("FineVoice does not support speech recognition")
+    }
+
+    /// The placeholder seed entry's id (see the FineVoice template).
+    static let placeholderVoiceId = "finevoice"
+
+    override func defaultVoiceOutputModel() -> String { Self.placeholderVoiceId }
+    override func defaultVoiceOutputVoice() -> String { "" }
+
+    override func synthesize(_ request: VoiceOutputRequest) async throws -> Data {
+        let log = AppLogger(category: "FineVoiceTTS")
+        // Read-aloud sends the entry id as both `model` and `voice`; a picked
+        // voice is whichever of them is not the placeholder.
+        let candidates = [request.voice, request.model]
+            .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard let voice = candidates.first(where: { $0 != Self.placeholderVoiceId }) else {
+            throw VoiceProviderError.service(AppLocalized(
+                "Pick a FineVoice voice first: choose one from the FineVoice voice library (or a voice you cloned) and select it for voice output.",
+                comment: "FineVoice TTS: the placeholder entry was selected, no voice picked yet"))
+        }
+        // The instance's default emotion tag, unless the text carries its own.
+        let emotion = VoiceVendorSettings.load(instanceId: providerId).fineVoiceEmotion
+        var text = request.input
+        if !emotion.isEmpty, !text.trimmingCharacters(in: .whitespaces).hasPrefix("[") {
+            text = "[\(emotion)] \(text)"
+        }
+        let base = VoiceVendorCatalog.fineVoiceBase(fromBaseURL: baseURL)
+        guard let url = URL(string: base + "/v1/audio/speech-synthesis") else {
+            throw VoiceProviderError.parseError("Invalid URL: \(base)/v1/audio/speech-synthesis")
+        }
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        applyVoiceAuth(&urlRequest)
+        urlRequest.httpBody = try JSONSerialization.data(
+            withJSONObject: ["voice": voice, "text": text])
+        log.info("synthesis: host=\(url.host ?? "-")")
+
+        let first = try await perform(urlRequest)
+        switch first {
+        case .audio(let audioURL):
+            return try await download(audioURL, base: base)
+        case .task(let taskId):
+            let audioURL = try await poll(taskId: taskId, base: base)
+            return try await download(audioURL, base: base)
+        case .pending:
+            // No task id and no audio URL: nothing to poll, nothing to play.
+            throw VoiceProviderError.parseError(
+                "FineVoice synthesis: response carried neither an audio URL nor a task id")
+        }
+    }
+
+    private enum TaskOutcome {
+        case audio(URL)
+        case task(String)
+        case pending
+    }
+
+    /// Poll `GET {base}/v1/task/{id}` every 2 s for at most 110 s.
+    private func poll(taskId: String, base: String) async throws -> URL {
+        let log = AppLogger(category: "FineVoiceTTS")
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        let escaped = taskId.addingPercentEncoding(withAllowedCharacters: allowed) ?? taskId
+        guard let url = URL(string: base + "/v1/task/" + escaped) else {
+            throw VoiceProviderError.parseError("Invalid URL: \(base)/v1/task/\(escaped)")
+        }
+        let deadline = Date().addingTimeInterval(110)
+        while true {
+            if Task.isCancelled { throw CancellationError() }
+            if Date() >= deadline {
+                log.error("synthesis task \(taskId) timed out")
+                throw VoiceProviderError.service(AppLocalized(
+                    "FineVoice synthesis timed out. Try again, or shorten the text.",
+                    comment: "FineVoice TTS: task did not finish in time"))
+            }
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            if Task.isCancelled { throw CancellationError() }
+            var urlRequest = URLRequest(url: url)
+            urlRequest.httpMethod = "GET"
+            applyVoiceAuth(&urlRequest)
+            switch try await perform(urlRequest) {
+            case .audio(let audioURL):
+                return audioURL
+            case .task, .pending:
+                continue
+            }
+        }
+    }
+
+    /// One synthesis/task request, interpreted. HTTP errors and in-body
+    /// `error` envelopes (including inside a 200) throw here.
+    private func perform(_ urlRequest: URLRequest) async throws -> TaskOutcome {
+        let (data, response) = try await session.data(for: urlRequest)
+        guard let http = response as? HTTPURLResponse else {
+            throw VoiceProviderError.parseError("Non-HTTP response")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            if let message = CustomVoiceProtocols.vendorErrorMessage(in: data) {
+                throw VoiceProviderError.service(
+                    CustomVoiceProtocols.failure("FineVoice", "\(http.statusCode)", message))
+            }
+            if isAuthFailure(status: http.statusCode, body: data) {
+                throw VoiceProviderError.authError
+            }
+            throw VoiceProviderError.httpError(http.statusCode, data)
+        }
+        return try Self.interpret(data)
+    }
+
+    /// Read a synthesis/task body: an `error` envelope fails even on a 200;
+    /// status success / 3 (or a bare audio URL) completes; failed / >= 4
+    /// fails with the vendor's message; anything else with a taskId polls.
+    private static func interpret(_ data: Data) throws -> TaskOutcome {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw VoiceProviderError.parseError("FineVoice synthesis: unreadable response")
+        }
+        // Fields may sit at the top level or under `data`.
+        let scopes: [[String: Any]] = [obj, obj["data"] as? [String: Any]].compactMap { $0 }
+        for scope in scopes where scope["error"] != nil && !(scope["error"] is NSNull) {
+            let message = CustomVoiceProtocols.vendorErrorMessage(in: data) ?? "unknown error"
+            throw VoiceProviderError.service(
+                CustomVoiceProtocols.failure("FineVoice", "error", message))
+        }
+        func string(_ keys: [String]) -> String? {
+            for scope in scopes {
+                for key in keys {
+                    if let value = scope[key] as? String, !value.isEmpty { return value }
+                    if let value = scope[key] as? NSNumber { return value.stringValue }
+                }
+            }
+            return nil
+        }
+        func audioURL() -> URL? {
+            for scope in scopes {
+                if let urls = scope["urls"] as? [Any] {
+                    for entry in urls {
+                        if let raw = entry as? String, let url = URL(string: raw) { return url }
+                        if let dict = entry as? [String: Any],
+                           let raw = (dict["url"] as? String) ?? (dict["audioUrl"] as? String),
+                           let url = URL(string: raw) { return url }
+                    }
+                }
+            }
+            if let raw = string(["url", "audioUrl", "audio_url", "resultUrl", "result_url",
+                                 "downloadUrl", "download_url"]) {
+                return URL(string: raw)
+            }
+            return nil
+        }
+        let statusRaw = string(["status", "state", "taskStatus", "task_status"])?.lowercased()
+        let statusCode = statusRaw.flatMap { Int($0) }
+        let succeeded = statusCode == 3
+            || ["success", "succeeded", "completed", "complete", "done", "finished"]
+                .contains(statusRaw ?? "")
+        let failed = (statusCode ?? 0) >= 4
+            || ["failed", "fail", "failure", "error", "cancelled", "canceled"]
+                .contains(statusRaw ?? "")
+        if failed {
+            let message = CustomVoiceProtocols.vendorErrorMessage(in: data)
+                ?? string(["message", "msg", "reason"])
+                ?? AppLocalized("The synthesis task failed.", comment: "FineVoice TTS task failed")
+            throw VoiceProviderError.service(
+                CustomVoiceProtocols.failure("FineVoice", statusRaw ?? "failed", message))
+        }
+        if succeeded {
+            guard let url = audioURL() else {
+                throw VoiceProviderError.parseError(
+                    "FineVoice synthesis: task succeeded without an audio URL")
+            }
+            return .audio(url)
+        }
+        if let url = audioURL() { return .audio(url) }
+        if let taskId = string(["taskId", "task_id", "taskID", "id"]) {
+            return .task(taskId)
+        }
+        return .pending
+    }
+
+    /// Fetch the finished audio. No key is sent to the (signed) result URL;
+    /// a relative URL is resolved against the API base.
+    private func download(_ audioURL: URL, base: String) async throws -> Data {
+        let resolved = audioURL.scheme == nil
+            ? URL(string: audioURL.absoluteString, relativeTo: URL(string: base + "/"))?.absoluteURL
+            : audioURL
+        guard let resolved else {
+            throw VoiceProviderError.parseError("FineVoice synthesis: invalid audio URL")
+        }
+        let (data, response) = try await session.data(from: resolved)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status), !data.isEmpty else {
+            throw VoiceProviderError.httpError(status, nil)
+        }
+        return data
     }
 }
 
@@ -1878,6 +2164,35 @@ enum CustomVoiceProtocols {
         if let speed { body["speed"] = speed }
         return body
     }
+
+    /// `{"error":{"code","message"}}` / `{"message":...}` / `{"detail":...}`,
+    /// as one displayable line; nil when the body carries none of them.
+    static func vendorErrorMessage(in data: Data) -> String? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        if let error = obj["error"] as? [String: Any] {
+            let message = (error["message"] as? String) ?? (error["msg"] as? String)
+            let code = (error["code"] as? String)
+                ?? (error["code"] as? NSNumber).map { $0.stringValue }
+            switch (code, message) {
+            case let (code?, message?) where !message.isEmpty: return "\(code): \(message)"
+            case let (nil, message?) where !message.isEmpty: return message
+            case let (code?, _): return code
+            default: break
+            }
+        }
+        if let error = obj["error"] as? String, !error.isEmpty { return error }
+        for key in ["message", "msg", "detail"] {
+            if let message = obj[key] as? String, !message.isEmpty { return message }
+        }
+        if let inner = obj["data"] as? [String: Any],
+           let nested = try? JSONSerialization.data(withJSONObject: inner) {
+            return vendorErrorMessage(in: nested)
+        }
+        return nil
+    }
+
 
     /// Errors are the OpenAI envelope `{"error":{"code":<int>,"message","type"}}`
     /// (25_compat_openai.txt "Error handling"); the status codes mean what

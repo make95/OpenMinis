@@ -74,7 +74,7 @@ struct VoiceProviderTemplate: Identifiable {
 
     /// The voice vendors, in the order of the old hand-written list. A template
     /// with a voice endpoint that is missing here fails the template test.
-    static let voiceOrder = ["elevenlabs", "deepgram", "azure-tts", "minimax", "alibaba", "doubao", "xunfei", "mimo", "fishaudio"]
+    static let voiceOrder = ["elevenlabs", "deepgram", "azure-tts", "minimax", "alibaba", "doubao", "xunfei", "mimo", "fishaudio", "finevoice"]
 }
 
 // MARK: - Provider templates
@@ -827,6 +827,32 @@ struct ProviderTemplate: Identifiable {
                         LLMModel(id: "fish-audio/s2.1-pro-free", displayName: "Fish S2.1 Pro (Free)", provider: "fishaudio", modalityOverride: .audioOutput),
                         LLMModel(id: "fish-audio/s2.1-pro", displayName: "Fish S2.1 Pro", provider: "fishaudio", modalityOverride: .audioOutput),
                         LLMModel(id: "fish-audio/transcribe-1", displayName: "Fish Transcribe-1 (ASR)", provider: "fishaudio", modalityOverride: .audioInput),
+                    ]),
+            ]
+        ),
+        // FineVoice: synthesis only, through its asynchronous task API
+        // (FineVoiceVoiceProvider). No voice is preset: the seeded entry is a
+        // placeholder that prompts the user to pick a voice, and a picked /
+        // cloned voice is an Add Custom Model entry carrying its name or id.
+        ProviderTemplate(
+            id: "finevoice", name: "FineVoice", nameZh: "FineVoice", group: .cloud,
+            symbol: "waveform", monogram: nil, tint: .purple,
+            keyApplyURL: nil, keyGuide: KeyGuide(
+                urls: ["": "https://finevoice.ai/usercenter"],
+                en: "Sign up at finevoice.ai, then create a token under User Center → API Tokens.",
+                zh: "在 finevoice.ai 注册，在用户中心的 API Tokens 里创建令牌。",
+                zhHant: "在 finevoice.ai 註冊，在用戶中心的 API Tokens 裡創建令牌。"),
+            noKey: false, defaultRegion: nil,
+            note: nil,
+            endpoints: [
+                .voice(.openAI, "https://apis.finevoice.ai", appendV1: false,
+                       markers: ["finevoice"], region: nil,
+                       capability: AppLocalized("Speech synthesis (TTS)", comment: "Voice provider capability"),
+                       note: AppLocalized("Pick a voice from the FineVoice voice library (or clone your own), then add it under Add Custom Model of this provider and select it for voice output.",
+                                          comment: "FineVoice template note"),
+                       keyApplyURL: nil,
+                       mockModels: [
+                        LLMModel(id: "finevoice", displayName: "FineVoice (pick a voice first)", provider: "finevoice", modalityOverride: .audioOutput),
                     ]),
             ]
         ),

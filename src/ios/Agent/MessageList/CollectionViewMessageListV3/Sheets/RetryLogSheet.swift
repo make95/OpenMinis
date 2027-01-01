@@ -16,7 +16,8 @@ import UniformTypeIdentifiers
 // MARK: - Retry marker + details [T-retry-log-sheet]
 
 /// The yellow marker in front of "<name> is thinking…" while a retry is under
-/// way. Sized to the indicator's line so it never changes the footer height.
+/// way. Sized to the indicator's line so it never changes the footer height;
+/// the hit area is expanded past the visual capsule (below) instead.
 struct RetryMarkerButton: View {
     let action: () -> Void
 
@@ -29,6 +30,10 @@ struct RetryMarkerButton: View {
                 .padding(.vertical, 2)
                 .background(Color.yellow)
                 .clipShape(Capsule())
+                // [T-interrupt-banner-hit] ~27×16pt visual capsule is far
+                // under the 44pt minimum target; expand the hit shape by
+                // 14pt on every side (≈55×44pt) without growing the row.
+                .contentShape(Rectangle().inset(by: -14))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Retry details"))

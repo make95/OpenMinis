@@ -824,9 +824,12 @@ struct ChatMessageRow: View {
                 }
             }
 
-            Spacer()
-
+            // [T-interrupt-banner-hit] Kept in step with the same banner in
+            // BridgedAssistantFooterV3: the Spacer + capsule region is one
+            // Retry button with a ≥44pt hit area; the error text on the
+            // left keeps its long-press Copy Error menu.
             if autoRetryAttempt > 0 {
+                Spacer()
                 Text("Retry in \(autoRetryCountdown)s (\(autoRetryAttempt)/\(AIChatViewModel.retryDelays.count))")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -834,23 +837,32 @@ struct ChatMessageRow: View {
                     .padding(.vertical, 6)
                     .background(Color.secondary.opacity(0.12))
                     .clipShape(Capsule())
+                    .frame(minWidth: 64, minHeight: 44)
             } else if let onRetry {
                 Button(action: onRetry) {
                     HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.caption.weight(.semibold))
-                        Text("Retry")
-                            .font(.caption.weight(.semibold))
+                        Spacer()
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.caption.weight(.semibold))
+                            Text("Retry")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(ChatColors.primaryText)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(ChatColors.primaryText.opacity(0.15))
+                        .clipShape(Capsule())
                     }
-                    .foregroundStyle(ChatColors.primaryText)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(ChatColors.primaryText.opacity(0.15))
-                    .clipShape(Capsule())
+                    .frame(minWidth: 64, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+            } else {
+                Spacer()
             }
         }
-        .padding(10)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.red.opacity(0.12))
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -882,13 +894,21 @@ struct ChatMessageRow: View {
                     .padding(.vertical, 6)
                     .background(Color.orange)
                     .clipShape(Capsule())
+                    .frame(minWidth: 64, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                // [T-interrupt-banner-hit] Whole banner is the tap target
+                // (below); capsule is visual + VoiceOver only, no double fire.
+                .allowsHitTesting(false)
             }
         }
-        .padding(10)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.orange.opacity(0.08))
         .clipShape(RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+        .onTapGesture { onResume?() }
     }
 
     // [T-ios-typing-indicator-scope] The local `hasVisibleContent` that used to

@@ -118,7 +118,86 @@ extension CollectionViewMessageListV3.Coordinator {
             for (i, item) in ds.snapshot().itemIdentifiers.enumerated() {
                 guard case .assistantFooter(let mid) = item, messageIds.contains(mid) else { continue }
                 (cv.cellForItem(at: IndexPath(item: i, section: 0)) as? SelfSizingCell)?.clearCachedHeight()
-                layout.invalidateHeight(at: i)
+                invalidateFooterLayoutHeight(at: i, messageId: mid, layout: layout)
+            }
+        }
+
+        /// [T-interrupt-banner-hit] Seed height for a footer that has not
+        /// measured yet (or whose measured height was just invalidated).
+        /// A prominent footer (typing / resume / error banner) is 52pt — the
+        /// banner's 44pt button hit area plus its vertical padding — and a
+        /// two-line error is 56pt; the quiet meta footer keeps the old 4pt.
+        /// The previous flat 48pt under-seeded every banner, so the first
+        /// frame cropped it until a correction landed.
+        func footerSeedHeight(message: ChatMessage?, prominent: Bool) -> CGFloat {
+            if let error = message?.error {
+                return FooterHeightShape.errorLineBucket(for: error) >= 2 ? 56 : 52
+            }
+            return prominent ? 52 : 4
+        }
+
+        /// The seed for one message's footer in its CURRENT state, for the
+        /// invalidation paths that run outside a snapshot apply (where the
+        /// seed loop never re-runs). Falls back to the prominent tier when
+        /// the message is no longer around: the row is about to leave the
+        /// snapshot anyway, and over-seeding beats the 200pt default.
+        func footerSeedHeight(messageId: UUID) -> CGFloat {
+            guard let vm,
+                  let message = vm.messages.first(where: { $0.id == messageId })
+            else { return 52 }
+            let prominent = isFooterProminent(messageId, footerMessage: message,
+                                              messages: vm.messages, vm: vm)
+            return footerSeedHeight(message: message, prominent: prominent)
+        }
+
+        /// [T-interrupt-banner-hit] Drop a footer's layout-side height AND
+        /// the fallbacks `prepare()` would otherwise resurrect: the precalc
+        /// (a real measured height of the OLD shape) and the estimate (the
+        /// old shape's seed, e.g. 4pt quiet under a fresh resume banner).
+        /// `invalidateHeight` alone removes only the measured cache, so the
+        /// frame stayed at the stale fallback until something re-measured —
+        /// which, with the hug unchanged, nothing did. The estimate is
+        /// rewritten synchronously to the new shape's seed (after
+        /// `invalidateHeight`, whose cache removal is what lets
+        /// `setEstimatedHeight` write), so the very next layout pass already
+        /// reserves banner-sized space.
+        func invalidateFooterLayoutHeight(at index: Int, messageId: UUID, layout: MessageListLayout) {
+            layout.invalidateHeight(at: index)
+            layout.clearPrecalcHeight(at: index)
+            layout.setEstimatedHeight(footerSeedHeight(messageId: messageId), at: index)
+        }
+
+        /// [T-interrupt-banner-hit] Force the footer cell to re-measure on
+        /// the next runloop turn, mirroring the typing-disappears path in
+        /// +Snapshot: clear the caches again (by then the cell is realised,
+        /// so the cell-side cache can go too), then `reconfigureItems` +
+        /// `apply` so UIKit asks SwiftUI for a new size instead of keeping
+        /// the frame it already has.
+        ///
+        /// Deferred because `updateBridge` can run inside a snapshot apply
+        /// or cell configuration, where a nested apply is a re-entrancy
+        /// hazard. De-duplicated per (coordinator, message): several shape
+        /// flips within one runloop turn need only the one reconfigure,
+        /// which reads the latest bridge state when it runs. The pending
+        /// mark is cleared before the apply, so a genuine flip caused by
+        /// the apply itself can schedule a fresh pass — while a same-shape
+        /// `updateBridge` from the apply schedules nothing, so this cannot
+        /// loop.
+        func scheduleFooterReconfigure(messageId: UUID) {
+            let key = FooterReconfigureKey(owner: ObjectIdentifier(self), messageId: messageId)
+            guard FooterReconfigurePending.keys.insert(key).inserted else { return }
+            DispatchQueue.main.async { [weak self] in
+                FooterReconfigurePending.keys.remove(key)
+                guard let self, let ds = self.dataSource else { return }
+                self.invalidateFooterHeightCaches(messageId: messageId)
+                var snap = ds.snapshot()
+                let footerItem = MessageListItem.assistantFooter(messageId)
+                guard snap.itemIdentifiers.contains(footerItem) else { return }
+                snap.reconfigureItems([footerItem])
+                ds.apply(snap, animatingDifferences: false)
+                AppLogger(category: "BottomGapDiag").info(
+                    "[BottomGapDiag][footer-reconfig] msg=\(messageId.uuidString.prefix(8)) "
+                    + "— shape flip, caches cleared + cell reconfigured, footer must re-measure now")
             }
         }
 
@@ -146,7 +225,25 @@ extension CollectionViewMessageListV3.Coordinator {
                 // cell, the layout invalidate no longer does. This closes the
                 // asymmetry without claiming it explains the reported gap.
                 cellForFooter?.clearCachedHeight()
-                layout.invalidateHeight(at: i)
+                // [T-interrupt-banner-hit] Also drop the precalc and rewrite
+                // the estimate to the new shape's seed — see
+                // `invalidateFooterLayoutHeight`.
+                invalidateFooterLayoutHeight(at: i, messageId: mid, layout: layout)
             }
         }
+}
+
+/// [T-interrupt-banner-hit] De-duplication for `scheduleFooterReconfigure`.
+/// File-scope because the coordinator's stored state lives in
+/// MessageListV3Coordinator.swift, which this change deliberately does not
+/// touch; keyed by coordinator identity so two lists showing the same
+/// message (main chat + a sheet) never suppress each other's reconfigure.
+/// Main-thread only: `updateBridge` and the deferred block both run there.
+private struct FooterReconfigureKey: Hashable {
+    let owner: ObjectIdentifier
+    let messageId: UUID
+}
+
+private enum FooterReconfigurePending {
+    static var keys: Set<FooterReconfigureKey> = []
 }
