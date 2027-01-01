@@ -4710,7 +4710,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@：今日签到尚未完成，点按打开官方奖励页手动签到。"
+            "value" : "%@：今日签到还没完成——点此打开官方奖励页手动签到。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：今日簽到還沒完成——點此開啟官方獎勵頁手動簽到。"
           }
         }
       }
@@ -4727,7 +4733,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@：今日签到时间到，点按打开官方奖励页。"
+            "value" : "%@：到今日签到时间了——点此打开官方奖励页。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：到今日簽到時間了——點此開啟官方獎勵頁。"
           }
         }
       }
@@ -26415,6 +26427,12 @@
             "state" : "translated",
             "value" : "定时"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定時"
+          }
         }
       }
     },
@@ -27031,6 +27049,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自动签到"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動簽到"
           }
         }
       }
@@ -27977,6 +28001,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自动签到"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動簽到"
           }
         }
       }
@@ -34810,6 +34840,12 @@
             "state" : "translated",
             "value" : "立即签到"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即簽到"
+          }
         }
       }
     },
@@ -35022,6 +35058,12 @@
             "state" : "translated",
             "value" : "今日已签到"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日已簽到"
+          }
         }
       }
     },
@@ -35037,7 +35079,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不支持签到：该厂商没有官方签到或奖励页"
+            "value" : "不支持签到——该服务商没有官方签到或奖励页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支援簽到——該服務商沒有官方簽到或獎勵頁"
           }
         }
       }
@@ -35054,7 +35102,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "签到失败，请手动签到"
+            "value" : "签到失败——请手动签到"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "簽到失敗——請手動簽到"
           }
         }
       }
@@ -35072,6 +35126,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不支持签到"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支援簽到"
           }
         }
       }
@@ -103008,7 +103068,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无官方签到 API：自动模式只会提醒你，按钮打开的是官方奖励页，需要你在网页登录后签到。Minis 不会显示无法核实的签到结果。"
+            "value" : "没有官方签到接口：自动模式只负责提醒，按钮会打开官方奖励页，你在那里登录签到。Minis 绝不报告无法核实的签到结果。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有官方簽到介面：自動模式只負責提醒，按鈕會開啟官方獎勵頁，你在那裡登入簽到。Minis 絕不報告無法核實的簽到結果。"
           }
         }
       }
@@ -104230,6 +104296,12 @@
             "state" : "translated",
             "value" : "还没有配置语音服务，请先在「语音服务」里添加。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有設定語音服務，請先在「語音服務」裡新增。"
+          }
         }
       }
     },
@@ -104968,6 +105040,12 @@
             "state" : "translated",
             "value" : "今日尚未签到"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日尚未簽到"
+          }
         }
       }
     },
@@ -104983,7 +105061,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "今日尚未签到，请手动签到；下次冷启动时会再提醒一次"
+            "value" : "今日尚未签到——请手动签到；Minis 会在下次冷启动时再提醒一次"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日尚未簽到——請手動簽到；Minis 會在下次冷啟動時再提醒一次"
           }
         }
       }
@@ -105786,7 +105870,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "今日尚未打开，签到在官方奖励页完成"
+            "value" : "今日尚未打开——签到在官方奖励页完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日尚未開啟——簽到在官方獎勵頁完成"
           }
         }
       }
@@ -108003,6 +108093,12 @@
             "state" : "translated",
             "value" : "今日已打开官方奖励页，结果以官网显示为准"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日已開啟官方獎勵頁，結果以官網顯示為準"
+          }
         }
       }
     },
@@ -108504,6 +108600,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "首次打开时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次開啟時"
           }
         }
       }
@@ -128699,6 +128801,12 @@
             "state" : "translated",
             "value" : "提醒时间：设定时间；若当时 app 未打开，则在之后首次打开时补提醒。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒時間：設定時間；若當時 app 未開啟，則在之後首次開啟時補提醒。"
+          }
         }
       }
     },
@@ -128716,6 +128824,12 @@
             "state" : "translated",
             "value" : "提醒时间：当天首次打开 app 时。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒時間：當天首次開啟 app 時。"
+          }
         }
       }
     },
@@ -128731,7 +128845,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已提醒，等待在官网手动签到"
+            "value" : "已提醒——等待在官网页面手动签到"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已提醒——等待在官網頁面手動簽到"
           }
         }
       }
@@ -179361,7 +179481,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "该厂商没有通过官方 API 或网页提供的每日签到、积分或奖励活动，这里没有可自动化的内容。"
+            "value" : "该服务商没有通过官方接口或页面提供的每日签到、积分或奖励活动，这里没有可自动化的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該服務商沒有透過官方介面或頁面提供的每日簽到、積分或獎勵活動，這裡沒有可自動化的內容。"
           }
         }
       }
@@ -196320,6 +196446,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "方式"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "方式"
@@ -504096,7 +504228,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打開官方簽到/獎励頁"
+            "value" : "開啟官方簽到/獎勵頁"
           }
         }
       }
@@ -505799,6 +505931,535 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "API Key 安全保存在钥匙串中。点选一个 Key 使其生效；只有选中的 Key 会被使用。"
+          }
+        }
+      }
+    },
+    "FineVoice checks in for real through the finevoice.ai site API with the same token as its voice service, and can query points/characters and redeem points for characters below. For vendors with only an official rewards page, automatic check-in means a reminder at the chosen time — tap it (or the button below) to open that page and check in there. Vendors without any check-in are marked as not supported." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineVoice checks in for real through the finevoice.ai site API with the same token as its voice service, and can query points/characters and redeem points for characters below. For vendors with only an official rewards page, automatic check-in means a reminder at the chosen time — tap it (or the button below) to open that page and check in there. Vendors without any check-in are marked as not supported."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineVoice 会通过 finevoice.ai 官网接口真签到（与语音服务共用同一个 Token），下方还能查询积分/字符、把积分兑换成字符。只有官方奖励页的服务商，自动签到是指到时提醒——点提醒（或下方按钮）打开官网页面在那里签到。没有签到功能的服务商会标注为不支持。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineVoice 會透過 finevoice.ai 官網介面真簽到（與語音服務共用同一個 Token），下方還能查詢積分/字元、把積分兌換成字元。只有官方獎勵頁的服務商，自動簽到是指到時提醒——點提醒（或下方按鈕）開啟官網頁面在那裡簽到。沒有簽到功能的服務商會標註為不支援。"
+          }
+        }
+      }
+    },
+    "Already checked in today" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already checked in today"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日已签到"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日已簽到"
+          }
+        }
+      }
+    },
+    "Checked in today, +%lld points" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checked in today, +%lld points"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日已签到，+%lld 积分"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日已簽到，+%lld 積分"
+          }
+        }
+      }
+    },
+    "Checked in, +%lld points" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checked in, +%lld points"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "签到成功，+%lld 积分"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "簽到成功，+%lld 積分"
+          }
+        }
+      }
+    },
+    "Checked in" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checked in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "签到成功"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "簽到成功"
+          }
+        }
+      }
+    },
+    "Checking In…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking In…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在签到…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在簽到…"
+          }
+        }
+      }
+    },
+    "Check-in failed — automatic check-in will not try again today; please check in manually" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check-in failed — automatic check-in will not try again today; please check in manually"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "签到失败——今日不会再自动重试，请手动签到"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "簽到失敗——今日不會再自動重試，請手動簽到"
+          }
+        }
+      }
+    },
+    "%@: check-in failed — %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: check-in failed — %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：签到失败——%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：簽到失敗——%@"
+          }
+        }
+      }
+    },
+    "Checks in through the vendor's own site API with the same token as the voice service (entered once) and reports the real result. Undocumented site endpoints may change; failures show the site's message." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checks in through the vendor's own site API with the same token as the voice service (entered once) and reports the real result. Undocumented site endpoints may change; failures show the site's message."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过服务商官网接口签到，与语音服务共用同一个 Token（只需填一次），并报告真实结果。官网接口未公开、可能变更；失败时会显示官网返回的信息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過服務商官網介面簽到，與語音服務共用同一個 Token（只需填一次），並報告真實結果。官網介面未公開、可能變更；失敗時會顯示官網返回的資訊。"
+          }
+        }
+      }
+    },
+    "Points" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Points"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "积分"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "積分"
+          }
+        }
+      }
+    },
+    "Characters" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Characters"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字符"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字元"
+          }
+        }
+      }
+    },
+    "%lld left of %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld left of %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剩余 %lld / 共 %lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剩餘 %lld / 共 %lld"
+          }
+        }
+      }
+    },
+    "Query Points & Characters" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Query Points & Characters"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查询积分与字符"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查詢積分與字元"
+          }
+        }
+      }
+    },
+    "Redeem %lld × 10,000 characters" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redeem %lld × 10,000 characters"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兑换 %lld × 10,000 字符"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兌換 %lld × 10,000 字元"
+          }
+        }
+      }
+    },
+    "Redeem Characters (%lld points → %lld characters)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redeem Characters (%lld points → %lld characters)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兑换字符（%lld 积分 → %lld 字符）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兌換字元（%lld 積分 → %lld 字元）"
+          }
+        }
+      }
+    },
+    "Add the FineVoice token in the voice service first — check-in, points and redemption share it with text-to-speech." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add the FineVoice token in the voice service first — check-in, points and redemption share it with text-to-speech."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先在语音服务里填写 FineVoice Token——签到、积分和兑换与朗读共用它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在語音服務裡填寫 FineVoice Token——簽到、積分和兌換與朗讀共用它。"
+          }
+        }
+      }
+    },
+    "Spend %lld points for %lld characters?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spend %lld points for %lld characters?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "花费 %lld 积分兑换 %lld 字符？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "花費 %lld 積分兌換 %lld 字元？"
+          }
+        }
+      }
+    },
+    "Redeem" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redeem"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兑换"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兌換"
+          }
+        }
+      }
+    },
+    "This deducts points from your FineVoice account immediately and cannot be undone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This deducts points from your FineVoice account immediately and cannot be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会立即从你的 FineVoice 账户扣除积分，且无法撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會立即從你的 FineVoice 帳戶扣除積分，且無法撤銷。"
+          }
+        }
+      }
+    },
+    "FineVoice: redeemed %lld characters." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineVoice: redeemed %lld characters."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineVoice：已兑换 %lld 字符。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineVoice：已兌換 %lld 字元。"
+          }
+        }
+      }
+    },
+    "character usage (feature 22) not in response" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "character usage (feature 22) not in response"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "响应中没有字符额度（feature 22）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回應中沒有字元額度（feature 22）"
+          }
+        }
+      }
+    },
+    "the FineVoice site rejected the request (the token may have expired — get a new one at finevoice.ai)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the FineVoice site rejected the request (the token may have expired — get a new one at finevoice.ai)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineVoice 官网拒绝了请求（Token 可能已过期——请到 finevoice.ai 重新获取）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineVoice 官網拒絕了請求（Token 可能已過期——請到 finevoice.ai 重新取得）"
+          }
+        }
+      }
+    },
+    "response was not JSON" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "response was not JSON"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "响应不是 JSON"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回應不是 JSON"
           }
         }
       }

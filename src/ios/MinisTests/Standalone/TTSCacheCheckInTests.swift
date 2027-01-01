@@ -151,39 +151,50 @@ let foreign = TTSAudioCache(root: foreignRoot)
 foreign.isEnabledProvider = { true }
 out("foreignRefused", foreign.clearAll() == nil && fm.fileExists(atPath: foreignFile.path))
 
-// Check-in scheduling.
+// Check-in scheduling [batch21-C state machine: max 2 auto attempts/day].
 typealias L = VoiceCheckInLogic
 func st(_ mutate: (inout L.State) -> Void) -> L.State {
     var s = L.State(); s.enabled = true; mutate(&s); return s
 }
-out("ciFirstOpenCold", L.action(support: .rewardsPage, state: st { _ in },
+out("ciFirstOpenCold", L.action(support: .api, state: st { _ in },
     nowMinutes: 480, trigger: .coldStart) == .attempt)
-out("ciFirstOpenForeground", L.action(support: .rewardsPage, state: st { _ in },
+out("ciFirstOpenForeground", L.action(support: .api, state: st { _ in },
     nowMinutes: 480, trigger: .foreground) == .none)
-out("ciScheduledBefore", L.action(support: .rewardsPage,
+out("ciScheduledBefore", L.action(support: .api,
     state: st { $0.mode = .scheduled; $0.scheduledMinutes = 540 },
     nowMinutes: 480, trigger: .coldStart) == .none)
-out("ciScheduledCatchUp", L.action(support: .rewardsPage,
+out("ciScheduledCatchUp", L.action(support: .api,
     state: st { $0.mode = .scheduled; $0.scheduledMinutes = 540 },
     nowMinutes: 600, trigger: .coldStart) == .attempt)
-out("ciScheduledTimer", L.action(support: .rewardsPage,
+out("ciScheduledForegroundFirstAttempt", L.action(support: .api,
+    state: st { $0.mode = .scheduled; $0.scheduledMinutes = 540 },
+    nowMinutes: 600, trigger: .foreground) == .attempt)
+out("ciScheduledTimer", L.action(support: .api,
     state: st { $0.mode = .scheduled; $0.scheduledMinutes = 540 },
     nowMinutes: 540, trigger: .timer) == .attempt)
-out("ciRetryOnce", L.action(support: .rewardsPage,
-    state: st { $0.remindedToday = true; $0.failedToday = true },
+// One retry, cold start only, after a failure with no manual try.
+out("ciRetryOnce", L.action(support: .api,
+    state: st { $0.attemptsToday = 1; $0.failedToday = true },
     nowMinutes: 600, trigger: .coldStart) == .retry
-    && L.action(support: .rewardsPage,
-        state: st { $0.remindedToday = true; $0.failedToday = true; $0.retriedToday = true },
+    && L.action(support: .api,
+        state: st { $0.attemptsToday = 2; $0.failedToday = true },
         nowMinutes: 700, trigger: .coldStart) == .none)
-out("ciNoRetryOnForeground", L.action(support: .rewardsPage,
-    state: st { $0.remindedToday = true; $0.failedToday = true },
-    nowMinutes: 600, trigger: .foreground) == .none)
-out("ciDoneSilent", L.action(support: .rewardsPage,
-    state: st { $0.pageOpenedToday = true; $0.failedToday = true },
+out("ciNoRetryOnForeground", L.action(support: .api,
+    state: st { $0.attemptsToday = 1; $0.failedToday = true },
+    nowMinutes: 600, trigger: .foreground) == .none
+    && L.action(support: .api,
+        state: st { $0.attemptsToday = 1; $0.failedToday = true },
+        nowMinutes: 600, trigger: .timer) == .none)
+out("ciNoRetryAfterManual", L.action(support: .api,
+    state: st { $0.attemptsToday = 1; $0.failedToday = true
+                $0.manualAttemptedToday = true },
+    nowMinutes: 600, trigger: .coldStart) == .none)
+out("ciDoneSilent", L.action(support: .api,
+    state: st { $0.attemptsToday = 1; $0.doneToday = true; $0.failedToday = true },
     nowMinutes: 600, trigger: .coldStart) == .none)
 out("ciUnsupportedSilent", L.action(support: .unsupported, state: st { _ in },
     nowMinutes: 600, trigger: .coldStart) == .none)
-out("ciDisabledSilent", L.action(support: .rewardsPage,
+out("ciDisabledSilent", L.action(support: .api,
     state: st { $0.enabled = false },
     nowMinutes: 600, trigger: .coldStart) == .none)
 """
@@ -214,8 +225,9 @@ for k in ["lruEvictsOldest", "clearGuarded", "foreignRefused"] {
 }
 print("3. Check-in scheduling")
 for k in ["ciFirstOpenCold", "ciFirstOpenForeground", "ciScheduledBefore",
-          "ciScheduledCatchUp", "ciScheduledTimer", "ciRetryOnce",
-          "ciNoRetryOnForeground", "ciDoneSilent", "ciUnsupportedSilent",
+          "ciScheduledCatchUp", "ciScheduledForegroundFirstAttempt",
+          "ciScheduledTimer", "ciRetryOnce", "ciNoRetryOnForeground",
+          "ciNoRetryAfterManual", "ciDoneSilent", "ciUnsupportedSilent",
           "ciDisabledSilent"] {
     check(k, r[k] == "true")
 }
@@ -224,8 +236,13 @@ check("player consults cache per candidate before synthesizing",
       player.contains("TTSAudioCache.shared.lookup(material)"))
 check("player stores the whole unit after synthesis",
       player.contains("TTSAudioCache.shared.store(data, for: material)"))
-check("no vendor registered as having a real check-in API",
-      checkInSource.contains("Intentionally nil for every vendor today"))
+check("only FineVoice registered as having a real check-in API",
+      checkInSource.contains("case .fineVoice: return FineVoiceCheckInProvider()")
+      && checkInSource.contains("default: return nil"))
+check("attempt budget persisted before the request",
+      checkInSource.contains("e.attemptCount = attempts + 1"))
+check("page entry never alerts for the account query",
+      !checkInSource.contains(".alert(AppLocalized(\"Error\""))
 check("manual button opens the official page, labelled as such",
       checkInSource.contains("Open Official Check-in / Rewards Page"))
 check("top notice defaults to 2 seconds",

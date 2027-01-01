@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Voice check-in  [batch19-B]
+// MARK: - Voice check-in  [batch19-B, batch20, batch21-C]
 //
 // One page controlling daily check-in for every configured voice service.
 //
@@ -13,7 +13,8 @@ import UIKit
 // static analysis, pkc-reverse report). Minis calls those official hosts
 // directly with the user's Keychain token — never a third-party proxy —
 // and records the real result. They are undocumented site endpoints and
-// may break when the site changes; failures surface the site's message.
+// may break when the site changes; failures surface the HTTP status and
+// the site's own message so the cause is visible, not a bare "failed".
 // Fish Audio only has the web claim/rewards page; the other vendors
 // (ElevenLabs, MiniMax, Doubao, MiMo, Alibaba, Azure, Deepgram,
 // iFlytek, OpenAI…) have no daily check-in at all.
@@ -25,22 +26,27 @@ import UIKit
 //   • Fish Audio — "manual check-in" opens the official rewards page
 //     (labelled as such), and the automatic modes only REMIND (top
 //     floating notice, tap to open the page). The recorded state is
-//     "page opened today", never "checked in successfully".
+//     "page opened today", never "checked in successfully", and a
+//     reminder is never worded as a failure.
 //   • Every other vendor — shown as "check-in not supported", switch and
 //     button disabled, with the reason. No reminder for a page that does
 //     not exist.
-//   • If a vendor ever ships a real check-in API, register it in
-//     `VoiceCheckInAPIProvider` below: the scheduler then performs a real
-//     check-in, records real success/failure, and the cold-start retry
-//     applies to that. Until then the registry is empty on purpose.
 //
-// Scheduling, per interface: off / on-first-open / at a set time. A set
-// time already past at first open (or on returning to the foreground)
-// triggers the reminder immediately (catch-up). Results appear as a small
-// translucent capsule near the top of the main page for 2 seconds. If a
-// reminder/check-in failed and the user still has not checked in manually
-// that day, the NEXT cold start that day retries/reminds exactly once
-// more, with a notice saying so.
+// Scheduling [batch21-C state machine]: at most TWO automatic attempts
+// per interface per day — the first (first cold start, or the set time /
+// first open after it) and, only if that failed (or a reminder went
+// unacted-on) and the user has not since tried manually, ONE retry at
+// the next cold start that same day. After that, no more automatic
+// attempts and no more notices that day. Entering this page and
+// foreground/background switches never retry; a foreground return can
+// only make the day's FIRST scheduled attempt if the set time passed
+// while the app was away. The attempt count is persisted BEFORE the
+// request runs, so killing the app mid-request cannot reset the budget,
+// and an in-flight guard plus same-account de-duplication stop parallel
+// duplicates. Success / already-checked-in / page-opened ends the day
+// silently. Results are stored as an outcome kind (+ credits / raw site
+// error), never as pre-localized text, so the page always renders in the
+// language currently selected in the app.
 
 // BEGIN VoiceCheckInLogic
 /// Pure scheduling decision, Foundation only so the standalone tests can
@@ -71,9 +77,9 @@ enum VoiceCheckInLogic {
         /// First automatic attempt today: perform the API check-in, or
         /// (rewards page) remind the user to open the official page.
         case attempt
-        /// A previous attempt today failed / was not acted on, the user
-        /// has not checked in manually, and this cold start has not yet
-        /// used its one retry.
+        /// The one allowed retry: a previous attempt today failed / was
+        /// not acted on, the user has not tried manually since, and this
+        /// is a cold start.
         case retry
     }
 
@@ -82,29 +88,37 @@ enum VoiceCheckInLogic {
         var mode: Mode = .firstOpen
         /// Minutes after local midnight.
         var scheduledMinutes = 9 * 60
-        var remindedToday = false
-        var pageOpenedToday = false
-        var succeededToday = false
+        /// Automatic attempts already made today (persisted before each
+        /// request, so it survives the process being killed mid-flight).
+        var attemptsToday = 0
+        /// Checked in / already checked in / rewards page opened today.
+        var doneToday = false
+        /// An attempt today did not finish the check-in (API failure, or
+        /// a reminder the user has not acted on).
         var failedToday = false
-        var retriedToday = false
+        /// The user already tried manually today (button tap or opening
+        /// the rewards page), which cancels the automatic retry.
+        var manualAttemptedToday = false
     }
+
+    /// Hard cap on automatic attempts per interface per day.
+    static let maxAttemptsPerDay = 2
 
     static func action(support: Support, state: State,
                        nowMinutes: Int, trigger: Trigger) -> Action {
-        guard support != .unsupported, state.enabled else { return .none }
-        // Done for today, one way or the other.
-        guard !state.succeededToday, !state.pageOpenedToday else { return .none }
-
-        // Cold-start retry: an earlier attempt today failed (API) or was
-        // reminded but never acted on (rewards page), the user has not
-        // since checked in manually, and the one retry is still unused.
-        // This takes precedence over a fresh attempt so a day never gets
-        // two first attempts plus a retry.
-        if trigger == .coldStart, state.failedToday, !state.retriedToday {
-            return .retry
+        guard support != .unsupported, state.enabled, !state.doneToday else {
+            return .none
         }
-        guard !state.remindedToday else { return .none }
+        guard state.attemptsToday < maxAttemptsPerDay else { return .none }
 
+        if state.attemptsToday == 1 {
+            // The single retry, and only on a cold start: foreground
+            // returns, timers and page entries never retry.
+            return trigger == .coldStart && state.failedToday
+                && !state.manualAttemptedToday ? .retry : .none
+        }
+
+        // No automatic attempt yet today.
         switch state.mode {
         case .firstOpen:
             // "First open" means the day's first cold start. Foreground
@@ -113,7 +127,8 @@ enum VoiceCheckInLogic {
         case .scheduled:
             // Due at/after the set time. A first open (or foreground
             // return) after the set time catches up immediately; before
-            // it, the timer is responsible.
+            // it, the timer is responsible. This is the FIRST attempt,
+            // not a retry, so a foreground catch-up is allowed once.
             return nowMinutes >= state.scheduledMinutes ? .attempt : .none
         }
     }
@@ -125,9 +140,9 @@ enum VoiceCheckInLogic {
 /// FineVoice registers its first-party site API [batch20]; every other
 /// vendor stays nil.
 protocol VoiceCheckInAPIProvider {
-    /// Perform the check-in. Throw on failure; return a short
-    /// already-localized result summary on success.
-    func performCheckIn(instance: ProviderInstance) async throws -> String
+    /// Perform the check-in. Throw on failure (the error text is shown
+    /// verbatim, so it must carry the HTTP status / site message).
+    func performCheckIn(instance: ProviderInstance) async throws -> FineVoiceSiteAPI.CheckInResult
 }
 
 enum VoiceCheckInAPIRegistry {
@@ -140,24 +155,17 @@ enum VoiceCheckInAPIRegistry {
 }
 
 /// FineVoice daily check-in through the finevoice.ai site API, using the
-/// same Keychain token as FineVoice TTS (entered once).
+/// same Keychain token as FineVoice TTS (entered once). The site hosts
+/// are fixed official domains — a user-edited TTS base URL never
+/// redirects check-in traffic.
 struct FineVoiceCheckInProvider: VoiceCheckInAPIProvider {
-    func performCheckIn(instance: ProviderInstance) async throws -> String {
-        guard let token = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id),
-              !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+    func performCheckIn(instance: ProviderInstance) async throws -> FineVoiceSiteAPI.CheckInResult {
+        guard let raw = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id),
+              !FineVoiceSiteAPI.normalizedToken(raw).isEmpty else {
             throw VoiceCatalogError.missingAPIKey(vendor: "FineVoice")
         }
-        let result = try await FineVoiceSiteAPI.checkIn(token: token,
-                                                        providerId: instance.id)
-        if result.alreadyCheckedIn {
-            return AppLocalized("Already checked in today",
-                                comment: "FineVoice check-in: already done today")
-        }
-        if let credits = result.acquiredCredits {
-            return AppLocalized("Checked in, +\(credits) points",
-                                comment: "FineVoice check-in success with points granted")
-        }
-        return AppLocalized("Checked in", comment: "FineVoice check-in success")
+        return try await FineVoiceSiteAPI.checkIn(token: raw,
+                                                  providerId: instance.id)
     }
 }
 
@@ -172,18 +180,41 @@ final class VoiceCheckInManager: ObservableObject {
         var mode: VoiceCheckInLogic.Mode = .firstOpen
         var hour = 9
         var minute = 0
+        // Legacy day markers (batch19/20). Still written so a downgrade
+        // keeps working, and read as a fallback when migrating an entry
+        // that predates the attempt counter below.
         var lastRemindedDay: String?
         var lastPageOpenedDay: String?
         var lastSucceededDay: String?
         var lastFailedDay: String?
         var lastRetriedDay: String?
-        /// Last result line shown on the page (already localized when set;
-        /// kept for the day it describes).
         var lastResultText: String?
         var lastResultDay: String?
+        // [batch21-C] Explicit state machine. All optional: entries
+        // persisted by older builds must still decode (a decode failure
+        // would silently reset every setting and attempt budget).
+        /// Day the automatic attempt counter belongs to.
+        var attemptDay: String?
+        /// Automatic attempts made on `attemptDay` (max 2, incremented
+        /// and persisted before the request runs).
+        var attemptCount: Int?
+        /// Day `outcome` describes.
+        var outcomeDay: String?
+        /// "succeeded" / "already" / "failed" / "reminded" / "pageOpened".
+        /// Stored as a kind, not localized text, so the page re-renders
+        /// in whatever language is selected when it is viewed.
+        var outcome: String?
+        var outcomeCredits: Int?
+        /// Raw failure detail (HTTP status + the site's own message).
+        var outcomeError: String?
+        /// Day the user last tried manually; cancels the auto retry.
+        var manualDay: String?
     }
 
     @Published private(set) var entries: [String: Entry] = [:]
+    /// Instances with a check-in request currently running; the manual
+    /// button disables and the scheduler skips these.
+    @Published private(set) var inFlight: Set<String> = []
 
     private static let storageKey = "voice.checkIn.entries.v1"
     private var hasBecomeActive = false
@@ -201,7 +232,7 @@ final class VoiceCheckInManager: ObservableObject {
     func update(_ entry: Entry, for instanceId: String) {
         entries[instanceId] = entry
         persist()
-        // Settings changes only re-arm the timer; a catch-up reminder
+        // Settings changes only re-arm the timer; a catch-up attempt
         // waits for the next foreground / cold start / timer fire, so
         // editing the time never pops a notice over the settings page.
         scheduleTimer()
@@ -211,6 +242,29 @@ final class VoiceCheckInManager: ObservableObject {
         if let data = try? JSONEncoder().encode(entries) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)
         }
+    }
+
+    private func save(_ entry: Entry, for instanceId: String) {
+        entries[instanceId] = entry
+        persist()
+    }
+
+    // MARK: Derived day state
+
+    func attemptsToday(_ e: Entry, today: String) -> Int {
+        if e.attemptDay == today { return e.attemptCount ?? 0 }
+        // Migration from batch19/20 markers.
+        if e.lastRetriedDay == today { return 2 }
+        if e.lastRemindedDay == today { return 1 }
+        return 0
+    }
+
+    func isDoneToday(_ e: Entry, today: String) -> Bool {
+        if e.lastSucceededDay == today || e.lastPageOpenedDay == today {
+            return true
+        }
+        return e.outcomeDay == today
+            && ["succeeded", "already", "pageOpened"].contains(e.outcome ?? "")
     }
 
     // MARK: Support classification
@@ -233,7 +287,8 @@ final class VoiceCheckInManager: ObservableObject {
     // MARK: Lifecycle
 
     /// Called on every scenePhase → .active. The first call in a process
-    /// is the cold start; later calls are foreground returns.
+    /// is the cold start; later calls are foreground returns. Entering
+    /// the check-in page never calls this.
     func onAppBecameActive() {
         let trigger: VoiceCheckInLogic.Trigger = hasBecomeActive ? .foreground : .coldStart
         hasBecomeActive = true
@@ -246,45 +301,61 @@ final class VoiceCheckInManager: ObservableObject {
         let today = Self.dayString(now)
         let nowMinutes = Self.minutesAfterMidnight(now)
         var noticeIndex = 0
+        // Two configured entries for the same account (same vendor +
+        // same token, or the same rewards page) must not each spend an
+        // attempt and pop a notice for one check-in.
+        var seenAccounts = Set<String>()
         for instance in voiceInstances() {
+            guard !inFlight.contains(instance.id) else { continue }
+            let vendor = VoiceServiceVendorKind(instance: instance)
             let support = support(for: instance)
             var e = entry(for: instance.id)
+            let attempts = attemptsToday(e, today: today)
+            let done = isDoneToday(e, today: today)
             let state = VoiceCheckInLogic.State(
                 enabled: e.enabled,
                 mode: e.mode,
                 scheduledMinutes: e.hour * 60 + e.minute,
-                remindedToday: e.lastRemindedDay == today,
-                pageOpenedToday: e.lastPageOpenedDay == today,
-                succeededToday: e.lastSucceededDay == today,
-                failedToday: e.lastFailedDay == today,
-                retriedToday: e.lastRetriedDay == today)
+                attemptsToday: attempts,
+                doneToday: done,
+                failedToday: attempts > 0 && !done,
+                manualAttemptedToday: e.manualDay == today)
             let action = VoiceCheckInLogic.action(
                 support: support, state: state,
                 nowMinutes: nowMinutes, trigger: trigger)
             guard action != .none else { continue }
 
-            let name = displayName(for: instance)
-            if action == .retry { e.lastRetriedDay = today }
+            let accountKey: String
+            if support == .api {
+                let token = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id)
+                    .map(FineVoiceSiteAPI.normalizedToken) ?? ""
+                accountKey = "api:\(vendor?.displayName ?? instance.id):\(token)"
+            } else {
+                accountKey = "page:\(vendor?.rewardsURL?.absoluteString ?? instance.id)"
+            }
+            guard seenAccounts.insert(accountKey).inserted else { continue }
+
+            // Spend the attempt and persist BEFORE any request/notice,
+            // so a kill mid-flight cannot grant a fresh budget.
+            e.attemptDay = today
+            e.attemptCount = attempts + 1
             e.lastRemindedDay = today
-            // Until the user acts (opens the page / a real API succeeds),
-            // today counts as not-yet-checked-in: this is what arms the
-            // one cold-start retry and the "please check in manually"
-            // wording. It is cleared by markPageOpened / API success.
+            if action == .retry { e.lastRetriedDay = today }
             e.lastFailedDay = today
-            entries[instance.id] = e
-            persist()
+            save(e, for: instance.id)
 
             // Let the main page finish appearing on cold start, and
             // stagger multiple interfaces so each notice gets its full
             // 2 seconds instead of stacking.
             let delay = 0.8 + Double(noticeIndex) * 2.4
             noticeIndex += 1
-            if let provider = VoiceCheckInAPIRegistry.provider(
-                for: VoiceServiceVendorKind(instance: instance)) {
+            let name = displayName(for: instance)
+            if let provider = VoiceCheckInAPIRegistry.provider(for: vendor) {
                 Task { await performAPICheckIn(provider, instance: instance,
                                                name: name, isRetry: action == .retry,
-                                               delay: delay) }
-            } else if let url = VoiceServiceVendorKind(instance: instance)?.rewardsURL {
+                                               isManual: false, delay: delay) }
+            } else if let url = vendor?.rewardsURL {
+                recordOutcome(instanceId: instance.id, outcome: "reminded")
                 let message = action == .retry
                     ? AppLocalized("\(name): today's check-in is still not done — tap to open the official rewards page and check in manually.",
                                    comment: "Check-in cold-start retry reminder")
@@ -296,60 +367,98 @@ final class VoiceCheckInManager: ObservableObject {
                         UIApplication.shared.open(url)
                     }
                 }
-                setResult(instanceId: instance.id,
-                          text: AppLocalized("Reminder sent — waiting for manual check-in on the official page",
-                                             comment: "Check-in status after reminder"))
             }
         }
     }
 
+    /// Run one real API check-in (automatic attempt/retry, or the manual
+    /// button). Automatic callers have already spent and persisted the
+    /// attempt; a manual tap records `manualDay` (cancelling today's
+    /// automatic retry) but does not consume the automatic budget.
     func performAPICheckIn(_ provider: VoiceCheckInAPIProvider,
-                                   instance: ProviderInstance, name: String,
-                                   isRetry: Bool, delay: Double) async {
+                           instance: ProviderInstance, name: String,
+                           isRetry: Bool, isManual: Bool, delay: Double) async {
+        guard !inFlight.contains(instance.id) else { return }
+        inFlight.insert(instance.id)
+        defer { inFlight.remove(instance.id) }
+        if isManual {
+            var e = entry(for: instance.id)
+            e.manualDay = Self.dayString(Date())
+            save(e, for: instance.id)
+        }
         if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1e9)) }
         do {
-            let summary = try await provider.performCheckIn(instance: instance)
+            let result = try await provider.performCheckIn(instance: instance)
+            let today = Self.dayString(Date())
             var e = entry(for: instance.id)
-            e.lastSucceededDay = Self.dayString(Date())
+            e.lastSucceededDay = today
             e.lastFailedDay = nil
-            entries[instance.id] = e
-            persist()
-            setResult(instanceId: instance.id, text: summary)
-            MinisToast.showTop(
-                AppLocalized("\(name): checked in. \(summary)",
-                             comment: "Real API check-in success notice"),
-                duration: 2, systemImage: "checkmark.circle.fill")
+            e.outcomeDay = today
+            e.outcome = result.alreadyCheckedIn ? "already" : "succeeded"
+            e.outcomeCredits = result.acquiredCredits
+            e.outcomeError = nil
+            save(e, for: instance.id)
+            // Already checked in needs no action: only the manual tap
+            // that discovered it gets feedback, an automatic attempt
+            // stays silent. A fresh success is announced once.
+            if isManual || !result.alreadyCheckedIn {
+                let summary = result.alreadyCheckedIn
+                    ? AppLocalized("Already checked in today",
+                                   comment: "FineVoice check-in: already done today")
+                    : result.acquiredCredits.map {
+                        AppLocalized("Checked in, +\($0) points",
+                                     comment: "FineVoice check-in success with points granted")
+                      } ?? AppLocalized("Checked in",
+                                        comment: "FineVoice check-in success")
+                MinisToast.showTop(
+                    AppLocalized("\(name): \(summary)",
+                                 comment: "Real API check-in success notice"),
+                    duration: 2, systemImage: "checkmark.circle.fill")
+            }
         } catch {
-            setResult(instanceId: instance.id,
-                      text: AppLocalized("Check-in failed — please check in manually",
-                                         comment: "Check-in status after API failure"))
+            let detail = voiceCatalogErrorMessage(error)
+            let today = Self.dayString(Date())
+            var e = entry(for: instance.id)
+            e.lastFailedDay = today
+            e.outcomeDay = today
+            e.outcome = "failed"
+            e.outcomeCredits = nil
+            e.outcomeError = detail
+            save(e, for: instance.id)
+            // One notice per attempt, carrying the HTTP status and the
+            // site's own message so the failure is diagnosable. The
+            // state machine guarantees this cannot repeat all day.
             MinisToast.showTop(
-                AppLocalized("\(name): check-in failed — please check in manually.",
-                             comment: "Real API check-in failure notice"),
+                AppLocalized("\(name): check-in failed — \(detail)",
+                             comment: "Real API check-in failure notice with detail"),
                 duration: 2, systemImage: "exclamationmark.triangle.fill")
             _ = isRetry
         }
     }
 
     /// The user opened the official rewards page (manual button or notice
-    /// tap). Recorded as exactly that — never as a successful check-in.
+    /// tap). Recorded as exactly that — never as a successful check-in —
+    /// and it ends today's automatic attempts.
     func markPageOpened(instanceId: String) {
+        let today = Self.dayString(Date())
         var e = entry(for: instanceId)
-        e.lastPageOpenedDay = Self.dayString(Date())
+        e.lastPageOpenedDay = today
         e.lastFailedDay = nil
-        entries[instanceId] = e
-        persist()
-        setResult(instanceId: instanceId,
-                  text: AppLocalized("Official rewards page opened today — the result is whatever the official site shows",
-                                     comment: "Check-in status after opening rewards page"))
+        e.manualDay = today
+        e.outcomeDay = today
+        e.outcome = "pageOpened"
+        e.outcomeCredits = nil
+        e.outcomeError = nil
+        save(e, for: instanceId)
     }
 
-    private func setResult(instanceId: String, text: String) {
+    private func recordOutcome(instanceId: String, outcome: String) {
         var e = entry(for: instanceId)
-        e.lastResultText = text
-        e.lastResultDay = Self.dayString(Date())
-        entries[instanceId] = e
-        persist()
+        e.outcomeDay = Self.dayString(Date())
+        e.outcome = outcome
+        e.outcomeCredits = nil
+        e.outcomeError = nil
+        save(e, for: instanceId)
     }
 
     func displayName(for instance: ProviderInstance) -> String {
@@ -359,13 +468,14 @@ final class VoiceCheckInManager: ObservableObject {
     // MARK: Timer
 
     /// Arm one timer for the next scheduled time among enabled entries
-    /// (today if still ahead, otherwise tomorrow). Firing re-evaluates;
-    /// the logic decides who is actually due.
+    /// (today if still ahead and no attempt was made, otherwise
+    /// tomorrow). Firing re-evaluates; the logic decides who is due.
     private func scheduleTimer() {
         timer?.invalidate()
         timer = nil
         let calendar = Calendar.current
         let now = Date()
+        let today = Self.dayString(now)
         var next: Date?
         for instance in voiceInstances() {
             let e = entry(for: instance.id)
@@ -376,7 +486,12 @@ final class VoiceCheckInManager: ObservableObject {
             comps.minute = e.minute
             comps.second = 0
             guard var fire = calendar.date(from: comps) else { continue }
-            if fire <= now { fire = calendar.date(byAdding: .day, value: 1, to: fire) ?? fire }
+            // A retry is a cold-start event, never a timer event: once
+            // today's attempt is spent, the next timer is tomorrow's.
+            if fire <= now || attemptsToday(e, today: today) > 0
+                || isDoneToday(e, today: today) {
+                fire = calendar.date(byAdding: .day, value: 1, to: fire) ?? fire
+            }
             if next == nil || fire < next! { next = fire }
         }
         guard let next else { return }
@@ -482,6 +597,9 @@ struct VoiceCheckInView: View {
         }
     }
 
+    /// Rendered from the stored outcome kind at view time, so the line
+    /// always follows the app's currently selected language. The only
+    /// non-localized part is the site's own raw error message.
     private func statusRow(instance: ProviderInstance,
                            vendor: VoiceServiceVendorKind?,
                            support: VoiceCheckInLogic.Support,
@@ -495,21 +613,43 @@ struct VoiceCheckInView: View {
                                 comment: "Check-in unsupported status")
             icon = "nosign"
         case .api, .rewardsPage:
-            if entry.lastSucceededDay == today {
-                text = entry.lastResultText
-                    ?? AppLocalized("Checked in today", comment: "Check-in done status")
+            let attempts = manager.attemptsToday(entry, today: today)
+            if entry.outcomeDay == today, entry.outcome == "already" {
+                text = AppLocalized("Already checked in today",
+                                    comment: "FineVoice check-in: already done today")
                 icon = "checkmark.circle.fill"
-            } else if entry.lastPageOpenedDay == today {
+            } else if manager.isDoneToday(entry, today: today),
+                      entry.lastPageOpenedDay == today {
                 text = AppLocalized("Official rewards page opened today — result is whatever the official site shows",
                                     comment: "Check-in page-opened status")
                 icon = "arrow.up.right.circle"
-            } else if entry.lastFailedDay == today {
+            } else if manager.isDoneToday(entry, today: today) {
+                if let credits = entry.outcomeDay == today ? entry.outcomeCredits : nil {
+                    text = AppLocalized("Checked in today, +\(credits) points",
+                                        comment: "Check-in done status with points")
+                } else {
+                    text = AppLocalized("Checked in today", comment: "Check-in done status")
+                }
+                icon = "checkmark.circle.fill"
+            } else if entry.outcomeDay == today, entry.outcome == "failed" {
+                var line = attempts >= VoiceCheckInLogic.maxAttemptsPerDay
+                    ? AppLocalized("Check-in failed — automatic check-in will not try again today; please check in manually",
+                                   comment: "Check-in failed, automatic budget spent")
+                    : AppLocalized("Check-in failed — please check in manually",
+                                   comment: "Check-in status after API failure")
+                if let detail = entry.outcomeError, !detail.isEmpty {
+                    line += "\n" + detail
+                }
+                text = line
+                icon = "exclamationmark.circle"
+            } else if entry.outcomeDay == today, entry.outcome == "reminded" {
+                text = AppLocalized("Reminder sent — waiting for manual check-in on the official page",
+                                    comment: "Check-in status after reminder")
+                icon = "bell.circle"
+            } else if attempts > 0 {
                 text = AppLocalized("Not checked in yet today — please check in manually; Minis will remind once more at the next cold start",
                                     comment: "Check-in pending manual status")
                 icon = "exclamationmark.circle"
-            } else if entry.lastResultDay == today, let result = entry.lastResultText {
-                text = result
-                icon = "info.circle"
             } else {
                 text = support == .api
                     ? AppLocalized("Not checked in yet today", comment: "Check-in pending status")
@@ -542,21 +682,23 @@ struct VoiceCheckInView: View {
                       systemImage: "gift.fill")
             }
         case .api:
+            let busy = manager.inFlight.contains(instance.id)
             Button {
-                // A registered real API provider performs the check-in;
-                // see VoiceCheckInAPIRegistry. (Unreachable today.)
                 if let provider = VoiceCheckInAPIRegistry.provider(for: vendor) {
                     let name = manager.displayName(for: instance)
                     Task {
                         await manager.performAPICheckIn(
                             provider, instance: instance, name: name,
-                            isRetry: false, delay: 0)
+                            isRetry: false, isManual: true, delay: 0)
                     }
                 }
             } label: {
-                Label(AppLocalized("Check In Now", comment: "Manual API check-in button"),
+                Label(busy
+                      ? AppLocalized("Checking In…", comment: "Manual check-in in progress")
+                      : AppLocalized("Check In Now", comment: "Manual API check-in button"),
                       systemImage: "gift.fill")
             }
+            .disabled(busy)
         case .unsupported:
             Button {} label: {
                 Label(AppLocalized("Check-in Not Supported",
@@ -619,13 +761,19 @@ struct VoiceCheckInView: View {
     }
 }
 
-// MARK: - FineVoice points / characters / redemption  [batch20]
+// MARK: - FineVoice points / characters / redemption  [batch20, batch21-C]
 
 /// Query points, query character balance, and redeem points for
 /// characters (250 points → 10,000 characters per unit, the one
 /// confirmed tier) through the finevoice.ai site API, with the same
 /// Keychain token as FineVoice TTS. Redemption always confirms first,
 /// spelling out the spend and the credit.
+///
+/// [batch21-C] Entering this page must not pop an error alert or look
+/// like a check-in retry: the automatic query on appear is throttled
+/// (once per 10 minutes per instance, cached across page visits) and
+/// its failure is an inline line, never an alert. Only the explicit
+/// buttons query on demand, and their failures are inline too.
 private struct FineVoiceAccountRows: View {
     let instance: ProviderInstance
     @State private var points: Int?
@@ -635,12 +783,18 @@ private struct FineVoiceAccountRows: View {
     @State private var redeemCount = 1
     @State private var confirmingRedeem = false
 
+    /// Process-wide throttle + cache for the on-appear query, so
+    /// navigating in and out (or background/foreground) does not
+    /// re-query — and cannot re-alert — every time.
+    @MainActor private static var autoQueryCache: [String: (at: Date, points: Int?,
+                                                 usage: FineVoiceSiteAPI.CharacterUsage?)] = [:]
+
     private var token: String? {
         guard let raw = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id) else {
             return nil
         }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        let normalized = FineVoiceSiteAPI.normalizedToken(raw)
+        return normalized.isEmpty ? nil : normalized
     }
 
     var body: some View {
@@ -662,7 +816,7 @@ private struct FineVoiceAccountRows: View {
                 }
             }
             Button {
-                Task { await refresh() }
+                Task { await refresh(automatic: false) }
             } label: {
                 Label(AppLocalized("Query Points & Characters",
                                    comment: "FineVoice query points and characters button"),
@@ -689,6 +843,11 @@ private struct FineVoiceAccountRows: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
         }
         .confirmationDialog(
             AppLocalized("Spend \(redeemCount * FineVoiceSiteAPI.redemptionPointsPerUnit) points for \(redeemCount * FineVoiceSiteAPI.redemptionCharsPerUnit) characters?",
@@ -703,20 +862,21 @@ private struct FineVoiceAccountRows: View {
             Text(AppLocalized("This deducts points from your FineVoice account immediately and cannot be undone.",
                               comment: "FineVoice redemption confirmation message"))
         }
-        .alert(AppLocalized("Error", comment: "FineVoice account error title"),
-               isPresented: Binding(get: { errorMessage != nil },
-                                    set: { if !$0 { errorMessage = nil } })) {
-            Button(AppLocalized("OK", comment: "Dismiss FineVoice account error")) {
-                errorMessage = nil
-            }
-        } message: {
-            Text(errorMessage ?? "")
-        }
-        .task { await refresh() }
+        .task { await refresh(automatic: true) }
     }
 
-    private func refresh() async {
+    @MainActor private func refresh(automatic: Bool) async {
         guard let token, !busy else { return }
+        if automatic {
+            if let cached = Self.autoQueryCache[instance.id] {
+                if points == nil { points = cached.points }
+                if usage == nil { usage = cached.usage }
+                if Date().timeIntervalSince(cached.at) < 600 { return }
+            }
+            // Stamp before querying: a failure also throttles, so
+            // re-entering the page cannot loop the error.
+            Self.autoQueryCache[instance.id] = (at: Date(), points: points, usage: usage)
+        }
         busy = true
         defer { busy = false }
         do {
@@ -726,12 +886,14 @@ private struct FineVoiceAccountRows: View {
                                                                   providerId: instance.id)
             points = try await pointsTask
             usage = try await usageTask
+            errorMessage = nil
+            Self.autoQueryCache[instance.id] = (at: Date(), points: points, usage: usage)
         } catch {
             errorMessage = voiceCatalogErrorMessage(error)
         }
     }
 
-    private func redeem() async {
+    @MainActor private func redeem() async {
         guard let token, !busy else { return }
         busy = true
         defer { busy = false }
@@ -739,6 +901,7 @@ private struct FineVoiceAccountRows: View {
             let result = try await FineVoiceSiteAPI.redeemCharacters(
                 token: token, count: redeemCount, providerId: instance.id)
             if let available = result.availableCredits { points = available }
+            errorMessage = nil
             MinisToast.showTop(
                 AppLocalized("FineVoice: redeemed \(redeemCount * FineVoiceSiteAPI.redemptionCharsPerUnit) characters.",
                              comment: "FineVoice redemption success notice"),
@@ -749,7 +912,7 @@ private struct FineVoiceAccountRows: View {
         }
     }
 
-    private func refreshAfterRedeem(token: String) async {
+    @MainActor private func refreshAfterRedeem(token: String) async {
         // busy is held by redeem(); refresh directly without the guard.
         if let p = try? await FineVoiceSiteAPI.credits(token: token,
                                                        providerId: instance.id) {
@@ -759,5 +922,6 @@ private struct FineVoiceAccountRows: View {
                                                               providerId: instance.id) {
             usage = u
         }
+        Self.autoQueryCache[instance.id] = (at: Date(), points: points, usage: usage)
     }
 }
