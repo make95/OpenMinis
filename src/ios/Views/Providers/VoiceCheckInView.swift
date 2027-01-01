@@ -5,20 +5,27 @@ import UIKit
 //
 // One page controlling daily check-in for every configured voice service.
 //
-// Reality check (verified in batch 15/18, re-checked against the code):
-// NO voice vendor integrated here exposes an official daily check-in API.
-// FineVoice's API reference / MCP tools / SDK list no check-in, coins,
-// balance or redemption endpoint; Fish Audio likewise only has the web
-// claim/rewards page; the other vendors (ElevenLabs, MiniMax, Doubao,
-// MiMo, Alibaba, Azure, Deepgram, iFlytek, OpenAI…) have no daily
-// check-in concept in their official APIs at all.
+// Reality check: no vendor's DOCUMENTED API exposes daily check-in.
+// FineVoice is the exception in practice [batch20]: the finevoice.ai
+// website's own first-party hosts (aivoiceover/usage.fineshare.net) serve
+// check-in, points, character balance and points→characters redemption,
+// authenticated with the same Bearer token as its TTS API (verified by
+// static analysis, pkc-reverse report). Minis calls those official hosts
+// directly with the user's Keychain token — never a third-party proxy —
+// and records the real result. They are undocumented site endpoints and
+// may break when the site changes; failures surface the site's message.
+// Fish Audio only has the web claim/rewards page; the other vendors
+// (ElevenLabs, MiniMax, Doubao, MiMo, Alibaba, Azure, Deepgram,
+// iFlytek, OpenAI…) have no daily check-in at all.
 //
 // So this page NEVER fabricates a check-in:
-//   • Fish Audio / FineVoice — "manual check-in" opens the official
-//     rewards page (labelled as such), and the automatic modes only
-//     REMIND (top floating notice, tap to open the page). The recorded
-//     state is "page opened today", never "checked in successfully" —
-//     the result is whatever the official site shows.
+//   • FineVoice — real in-app/automatic check-in via the site API above,
+//     plus points / character queries and redemption (250 points →
+//     10,000 characters per unit, confirmed before spending).
+//   • Fish Audio — "manual check-in" opens the official rewards page
+//     (labelled as such), and the automatic modes only REMIND (top
+//     floating notice, tap to open the page). The recorded state is
+//     "page opened today", never "checked in successfully".
 //   • Every other vendor — shown as "check-in not supported", switch and
 //     button disabled, with the reason. No reminder for a page that does
 //     not exist.
@@ -113,11 +120,10 @@ enum VoiceCheckInLogic {
 }
 // END VoiceCheckInLogic
 
-/// Extension point for a vendor that one day ships a REAL official
-/// check-in API. Returning a provider here is the only way an automatic
-/// or manual action may record "checked in". Currently empty: no
-/// integrated vendor has such an API, and undocumented website endpoints
-/// are not called with the user's API token.
+/// A vendor with a REAL check-in endpoint. Returning a provider here is
+/// the only way an automatic or manual action may record "checked in".
+/// FineVoice registers its first-party site API [batch20]; every other
+/// vendor stays nil.
 protocol VoiceCheckInAPIProvider {
     /// Perform the check-in. Throw on failure; return a short
     /// already-localized result summary on success.
@@ -126,8 +132,32 @@ protocol VoiceCheckInAPIProvider {
 
 enum VoiceCheckInAPIRegistry {
     static func provider(for vendor: VoiceServiceVendorKind?) -> VoiceCheckInAPIProvider? {
-        // Intentionally nil for every vendor today (see header).
-        return nil
+        switch vendor {
+        case .fineVoice: return FineVoiceCheckInProvider()
+        default: return nil
+        }
+    }
+}
+
+/// FineVoice daily check-in through the finevoice.ai site API, using the
+/// same Keychain token as FineVoice TTS (entered once).
+struct FineVoiceCheckInProvider: VoiceCheckInAPIProvider {
+    func performCheckIn(instance: ProviderInstance) async throws -> String {
+        guard let token = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id),
+              !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw VoiceCatalogError.missingAPIKey(vendor: "FineVoice")
+        }
+        let result = try await FineVoiceSiteAPI.checkIn(token: token,
+                                                        providerId: instance.id)
+        if result.alreadyCheckedIn {
+            return AppLocalized("Already checked in today",
+                                comment: "FineVoice check-in: already done today")
+        }
+        if let credits = result.acquiredCredits {
+            return AppLocalized("Checked in, +\(credits) points",
+                                comment: "FineVoice check-in success with points granted")
+        }
+        return AppLocalized("Checked in", comment: "FineVoice check-in success")
     }
 }
 
@@ -383,7 +413,7 @@ struct VoiceCheckInView: View {
     var body: some View {
         List {
             Section {
-                Text(AppLocalized("No voice vendor integrated here offers an official daily check-in API, so Minis cannot check in for you or show a check-in result. For vendors with an official rewards page, automatic check-in means a reminder at the chosen time — tap it (or the button below) to open that page and check in there. Vendors without any check-in are marked as not supported.",
+                Text(AppLocalized("FineVoice checks in for real through the finevoice.ai site API with the same token as its voice service, and can query points/characters and redeem points for characters below. For vendors with only an official rewards page, automatic check-in means a reminder at the chosen time — tap it (or the button below) to open that page and check in there. Vendors without any check-in are marked as not supported.",
                                   comment: "Check-in page honesty note"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -442,6 +472,9 @@ struct VoiceCheckInView: View {
             }
 
             manualButton(instance: instance, vendor: vendor, support: support)
+            if vendor == .fineVoice {
+                FineVoiceAccountRows(instance: instance)
+            }
         } header: {
             Text(manager.displayName(for: instance))
         } footer: {
@@ -551,7 +584,7 @@ struct VoiceCheckInView: View {
                 : AppLocalized("Reminder: at the set time, or at the first open after it if the app was closed.",
                                comment: "Check-in scheduled footer"))
         case .api:
-            return AppLocalized("Checks in through the vendor's official API and reports the real result.",
+            return AppLocalized("Checks in through the vendor's own site API with the same token as the voice service (entered once) and reports the real result. Undocumented site endpoints may change; failures show the site's message.",
                                 comment: "Check-in API footer")
         }
     }
@@ -583,5 +616,148 @@ struct VoiceCheckInView: View {
                 e.minute = c.minute ?? 0
                 manager.update(e, for: instanceId)
             })
+    }
+}
+
+// MARK: - FineVoice points / characters / redemption  [batch20]
+
+/// Query points, query character balance, and redeem points for
+/// characters (250 points → 10,000 characters per unit, the one
+/// confirmed tier) through the finevoice.ai site API, with the same
+/// Keychain token as FineVoice TTS. Redemption always confirms first,
+/// spelling out the spend and the credit.
+private struct FineVoiceAccountRows: View {
+    let instance: ProviderInstance
+    @State private var points: Int?
+    @State private var usage: FineVoiceSiteAPI.CharacterUsage?
+    @State private var busy = false
+    @State private var errorMessage: String?
+    @State private var redeemCount = 1
+    @State private var confirmingRedeem = false
+
+    private var token: String? {
+        guard let raw = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id) else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    var body: some View {
+        Group {
+            if let points {
+                HStack {
+                    Text(AppLocalized("Points", comment: "FineVoice points row"))
+                    Spacer()
+                    Text("\(points)").foregroundStyle(.secondary)
+                }
+            }
+            if let usage {
+                HStack {
+                    Text(AppLocalized("Characters", comment: "FineVoice character balance row"))
+                    Spacer()
+                    Text(AppLocalized("\(usage.available) left of \(usage.total)",
+                                      comment: "FineVoice character balance value"))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Button {
+                Task { await refresh() }
+            } label: {
+                Label(AppLocalized("Query Points & Characters",
+                                   comment: "FineVoice query points and characters button"),
+                      systemImage: "arrow.clockwise")
+            }
+            .disabled(busy || token == nil)
+
+            Stepper(value: $redeemCount, in: 1...20) {
+                Text(AppLocalized("Redeem \(redeemCount) × 10,000 characters",
+                                  comment: "FineVoice redemption count stepper"))
+            }
+            .disabled(busy || token == nil)
+            Button {
+                confirmingRedeem = true
+            } label: {
+                Label(AppLocalized("Redeem Characters (\(redeemCount * FineVoiceSiteAPI.redemptionPointsPerUnit) points → \(redeemCount * FineVoiceSiteAPI.redemptionCharsPerUnit) characters)",
+                                   comment: "FineVoice redeem button with cost and credit"),
+                      systemImage: "arrow.left.arrow.right")
+            }
+            .disabled(busy || token == nil)
+            if token == nil {
+                Text(AppLocalized("Add the FineVoice token in the voice service first — check-in, points and redemption share it with text-to-speech.",
+                                  comment: "FineVoice account rows need token note"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .confirmationDialog(
+            AppLocalized("Spend \(redeemCount * FineVoiceSiteAPI.redemptionPointsPerUnit) points for \(redeemCount * FineVoiceSiteAPI.redemptionCharsPerUnit) characters?",
+                         comment: "FineVoice redemption confirmation title"),
+            isPresented: $confirmingRedeem, titleVisibility: .visible) {
+            Button(AppLocalized("Redeem", comment: "Confirm FineVoice redemption")) {
+                Task { await redeem() }
+            }
+            Button(AppLocalized("Cancel", comment: "Cancel FineVoice redemption"),
+                   role: .cancel) {}
+        } message: {
+            Text(AppLocalized("This deducts points from your FineVoice account immediately and cannot be undone.",
+                              comment: "FineVoice redemption confirmation message"))
+        }
+        .alert(AppLocalized("Error", comment: "FineVoice account error title"),
+               isPresented: Binding(get: { errorMessage != nil },
+                                    set: { if !$0 { errorMessage = nil } })) {
+            Button(AppLocalized("OK", comment: "Dismiss FineVoice account error")) {
+                errorMessage = nil
+            }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+        .task { await refresh() }
+    }
+
+    private func refresh() async {
+        guard let token, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            async let pointsTask = FineVoiceSiteAPI.credits(token: token,
+                                                            providerId: instance.id)
+            async let usageTask = FineVoiceSiteAPI.characterUsage(token: token,
+                                                                  providerId: instance.id)
+            points = try await pointsTask
+            usage = try await usageTask
+        } catch {
+            errorMessage = voiceCatalogErrorMessage(error)
+        }
+    }
+
+    private func redeem() async {
+        guard let token, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await FineVoiceSiteAPI.redeemCharacters(
+                token: token, count: redeemCount, providerId: instance.id)
+            if let available = result.availableCredits { points = available }
+            MinisToast.showTop(
+                AppLocalized("FineVoice: redeemed \(redeemCount * FineVoiceSiteAPI.redemptionCharsPerUnit) characters.",
+                             comment: "FineVoice redemption success notice"),
+                duration: 2, systemImage: "checkmark.circle.fill")
+            await refreshAfterRedeem(token: token)
+        } catch {
+            errorMessage = voiceCatalogErrorMessage(error)
+        }
+    }
+
+    private func refreshAfterRedeem(token: String) async {
+        // busy is held by redeem(); refresh directly without the guard.
+        if let p = try? await FineVoiceSiteAPI.credits(token: token,
+                                                       providerId: instance.id) {
+            points = p
+        }
+        if let u = try? await FineVoiceSiteAPI.characterUsage(token: token,
+                                                              providerId: instance.id) {
+            usage = u
+        }
     }
 }
