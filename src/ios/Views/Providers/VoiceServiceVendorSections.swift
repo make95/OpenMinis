@@ -13,11 +13,12 @@ import UniformTypeIdentifiers
 // synthesis parameters for Fish Audio, FineVoice, ElevenLabs, Azure,
 // MiniMax, OpenAI (and OpenAI-shaped relays), Xiaomi MiMo, Alibaba
 // Bailian, Doubao, Deepgram and iFlytek.
-// Credits: Fish (wallet API) and Deepgram (project balances) in-app;
-// FineVoice points / characters / check-in / redemption are in-page too
-// (ProviderQuotaSection, via FineVoiceSiteAPI) [batch21-B]; iFlytek links
-// to the official console (no key-readable balance API); the other
-// vendors' quota is the Shadow page's ProviderQuotaSection. Voice
+// Credits & rewards are NOT here [batch22-C]: the Shadow page's single
+// ProviderQuotaSection carries every vendor's quota (Fish wallet,
+// Deepgram balances, FineVoice points / characters / check-in /
+// redemption in-page via FineVoiceSiteAPI [batch21-B], iFlytek's
+// console link, Fish's official rewards page link), so no balance is
+// shown twice and every voice page has it in the same position. Voice
 // cloning stays Fish / FineVoice only.
 //
 // The network / persistence layer is VoiceVendorCatalog.swift (backend):
@@ -140,15 +141,8 @@ enum VoiceServiceVendorKind: Equatable {
         }
     }
 
-    /// Official console for usage / quota, for vendors whose balance the
-    /// app cannot (or can only partly) read itself.
-    var consoleURL: URL? {
-        switch self {
-        case .deepgram: return URL(string: "https://console.deepgram.com/")!
-        case .xunfei: return URL(string: "https://console.xfyun.cn/")!
-        default: return nil
-        }
-    }
+    // [batch22-C] No consoleURL here: the quota section's own console
+    // link (QuotaConsoleLink) already covers Deepgram / iFlytek / Fish.
 
     /// The built-in voice table, for vendors with no list endpoint; nil when
     /// the library comes from the vendor's API.
@@ -313,7 +307,10 @@ struct VoiceVendorNoKeyRows: View {
                 .foregroundStyle(.orange)
         }
         NavigationLink {
-            ProviderInstanceDetailView(instanceId: instanceId)
+            // [batch22-C] Opened from a voice page, so that page does
+            // not link back to a fresh voice page (endless nesting).
+            ProviderInstanceDetailView(instanceId: instanceId,
+                                       openedFromVoiceService: true)
         } label: {
             Label(AppLocalized("Open Provider Settings",
                                comment: "Voice vendor sections: link to the provider detail page to add a key"),
@@ -371,35 +368,45 @@ func makeVoiceAuditionEntry(instance: ProviderInstance, voiceId: String,
 /// [batch21-B] The voices the user themselves added to an instance —
 /// picked from the official library, imported, cloned or typed in by
 /// hand — as opposed to the seeded official model/voice entries every
-/// template ships with. The Text to Speech area shows only these (plus
+/// template ships with. The Added Voices area shows only these (plus
 /// preview); official models live in the model picker / availability
 /// test instead. A library pick of a seeded voice installs it into the
 /// Voice Output group without making the entry custom, so group
 /// membership counts as user-added too.
 @MainActor
 enum VoiceUserVoices {
-    static func entries(store: ProviderConfigStore, instanceId: String) -> [ModelEntry] {
+    /// - Parameter includeHidden: the Added Voices list passes true so
+    ///   a hidden voice stays listed (dimmed) and can be shown again
+    ///   [batch22-C]; the model test keeps the default, so a hidden
+    ///   voice is never its test voice or a listed test model.
+    static func entries(store: ProviderConfigStore, instanceId: String,
+                        includeHidden: Bool = false) -> [ModelEntry] {
         let memberIds = store.voiceOutputGroupId
             .flatMap { store.group(for: $0)?.memberEntryIds } ?? []
         let members = Set(memberIds)
         let candidates = store.entries(for: instanceId).filter { entry in
-            entry.baseModel.isVoiceOutputCandidate && !entry.isHidden
+            entry.baseModel.isVoiceOutputCandidate
+                && (includeHidden || !entry.isHidden)
                 // [batch21-F] The FineVoice placeholder seed is not a
-                // user voice; it must not sit in Text to Speech.
+                // user voice; it must not sit in Added Voices.
                 && entry.baseModel.id != "finevoice"
                 && (entry.isCustom || members.contains(entry.id))
         }
         // [batch21-F] One row per voice id: the same voice can exist as
         // both a custom entry and a seeded group member (or twice as
-        // custom after a re-add), which showed it duplicated in Text
-        // to Speech. Prefer the custom entry (its delete removes it
-        // outright); otherwise keep the first.
+        // custom after a re-add), which showed it duplicated in Added
+        // Voices. Prefer a visible entry over a hidden duplicate, then
+        // the custom entry (its delete removes it outright); otherwise
+        // keep the first. [batch22-C]
         var byVoiceId: [String: ModelEntry] = [:]
         var order: [String] = []
         for entry in candidates {
             let voiceId = entry.baseModel.id
             if let existing = byVoiceId[voiceId] {
-                if entry.isCustom && !existing.isCustom {
+                if existing.isHidden && !entry.isHidden {
+                    byVoiceId[voiceId] = entry
+                } else if entry.isHidden == existing.isHidden,
+                          entry.isCustom && !existing.isCustom {
                     byVoiceId[voiceId] = entry
                 }
             } else {
@@ -410,19 +417,42 @@ enum VoiceUserVoices {
         return order.compactMap { byVoiceId[$0] }
     }
 
-    /// Swipe-delete one added voice. A custom entry is removed outright
-    /// (which also clears its group membership); a seeded entry the user
-    /// had added to Voice Output only leaves the group, so it can be
-    /// picked again from the library.
-    static func delete(store: ProviderConfigStore, entry: ModelEntry) {
-        if entry.isCustom {
-            store.removeEntry(entry.id)
-            return
+    /// [batch22-C] Hide/show one added voice in the voice picker —
+    /// the eye toggle that used to sit on the provider page's model
+    /// list, now on the Added Voices row of every voice interface.
+    /// Applies to every entry carrying this voice id on the instance,
+    /// so a seeded duplicate cannot keep the voice visible (or keep
+    /// it hidden) behind the row's back.
+    static func setHidden(store: ProviderConfigStore, entry: ModelEntry,
+                          hidden: Bool) {
+        for other in store.entries(for: entry.providerInstanceId)
+        where other.baseModel.id == entry.baseModel.id
+            && other.isHidden != hidden {
+            var updated = other
+            updated.isHidden = hidden
+            store.updateEntry(updated)
         }
-        guard let groupId = store.voiceOutputGroupId,
+    }
+
+    /// Swipe-delete one added voice. Custom entries are removed
+    /// outright (which also clears their group membership); a seeded
+    /// entry the user had added to Voice Output only leaves the group,
+    /// so it can be picked again from the library. [batch22-C] Every
+    /// entry with this voice id goes, so a duplicate cannot resurrect
+    /// the row the user just deleted.
+    static func delete(store: ProviderConfigStore, entry: ModelEntry) {
+        let sameVoice = store.entries(for: entry.providerInstanceId)
+            .filter { $0.baseModel.id == entry.baseModel.id }
+        for custom in sameVoice where custom.isCustom {
+            store.removeEntry(custom.id)
+        }
+        let seededIds = Set(sameVoice.filter { !$0.isCustom }.map(\.id))
+        guard !seededIds.isEmpty,
+              let groupId = store.voiceOutputGroupId,
               var group = store.group(for: groupId),
-              group.memberEntryIds.contains(entry.id) else { return }
-        group.memberEntryIds.removeAll { $0 == entry.id }
+              group.memberEntryIds.contains(where: seededIds.contains)
+        else { return }
+        group.memberEntryIds.removeAll { seededIds.contains($0) }
         store.updateGroup(group, orderReason: "user-remove")
     }
 }
@@ -437,213 +467,6 @@ func voiceAppLanguageCode() -> String {
         ? (Bundle.main.preferredLocalizations.first ?? Locale.current.identifier)
         : selected
     return Locale(identifier: tag).languageCode?.lowercased() ?? "en"
-}
-
-// MARK: - Credits & official rewards page
-
-struct VoiceVendorCreditsSection: View {
-    let instanceId: String
-    let vendor: VoiceServiceVendorKind
-    /// Owned by the detail view, which presents the in-app browser (same
-    /// host as the quota console sheet).
-    let onOpenURL: (URL) -> Void
-
-    @ObservedObject private var store = ProviderConfigStore.shared
-    @State private var hasKey = false
-    @State private var credit: String?
-    @State private var isLoadingCredit = false
-    @State private var didLoadCredit = false
-    @State private var errorMessage: String?
-
-    private var instance: ProviderInstance? { store.instance(for: instanceId) }
-
-    var body: some View {
-        // Fish / Deepgram / iFlytek: the other vendors' quota is the
-        // Shadow page's ProviderQuotaSection, shown above this section
-        // (Deepgram and iFlytek have no quota adapter there). FineVoice
-        // is absent [batch21-B]: ProviderQuotaSection shows its points /
-        // characters / check-in / redemption in-page.
-        if vendor == .fishAudio || vendor == .deepgram || vendor == .xunfei {
-            creditsSection
-        }
-    }
-
-    private var creditsSection: some View {
-        Section {
-            switch vendor {
-            case .fishAudio:
-                fishCreditRow
-            case .deepgram:
-                deepgramBalanceRow
-            case .xunfei:
-                xunfeiCreditNote
-            default:
-                EmptyView()
-            }
-            if !hasKey {
-                VoiceVendorNoKeyRows(instanceId: instanceId)
-            }
-            if let rewardsURL = vendor.rewardsURL {
-                VoiceRewardsLinkRow(vendor: vendor, url: rewardsURL) { onOpenURL(rewardsURL) }
-            }
-            if let consoleURL = vendor.consoleURL {
-                VoiceRewardsLinkRow(vendor: vendor, url: consoleURL,
-                                    title: AppLocalized("Open Official Console",
-                                                        comment: "Voice vendor console link row title")) {
-                    onOpenURL(consoleURL)
-                }
-            }
-        } header: {
-            Text(AppLocalized("Credits & Rewards",
-                              comment: "Voice vendor credits section header"))
-        } footer: {
-            Text(footerText)
-        }
-        .onAppear {
-            hasKey = VoiceVendorCredentials.hasKey(instanceId: instanceId)
-            if vendor == .fishAudio || vendor == .deepgram, hasKey, !didLoadCredit {
-                // Set before the attempt: a failure alerts once, then the
-                // refresh button is the way to retry.
-                didLoadCredit = true
-                Task { await loadCredit() }
-            }
-        }
-        .voiceCatalogErrorAlert($errorMessage)
-    }
-
-    private var footerText: String {
-        switch vendor {
-        case .fishAudio:
-            return AppLocalized("Opens the official claim / rewards page. Sign in on the website; credits earned or spent are whatever the official site shows.",
-                                comment: "Fish Audio rewards link footer; no in-app check-in")
-        case .deepgram:
-            return AppLocalized("Project credit balances from the official Deepgram API. A key without billing access cannot read them; the console shows the same figures.",
-                                comment: "Deepgram balance footer")
-        case .xunfei:
-            return AppLocalized("Usage and remaining quota live in the official iFlytek console; there is no balance API the app credentials can read.",
-                                comment: "iFlytek credits footer; console only")
-        default:
-            return ""
-        }
-    }
-
-    private var fishCreditRow: some View {
-        MinisLabeledContent {
-            HStack(spacing: 8) {
-                if isLoadingCredit {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Text(credit ?? "—")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing)
-                }
-                Button {
-                    Task { await loadCredit() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(.borderless)
-                .disabled(!hasKey || isLoadingCredit)
-                .accessibilityLabel(Text(AppLocalized("Refresh credit",
-                                                      comment: "Fish Audio credit refresh button")))
-            }
-        } label: {
-            Label(AppLocalized("API Credit", comment: "Fish Audio credit row label"),
-                  systemImage: "creditcard")
-        }
-    }
-
-    private var deepgramBalanceRow: some View {
-        MinisLabeledContent {
-            HStack(spacing: 8) {
-                if isLoadingCredit {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Text(credit ?? "—")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing)
-                }
-                Button {
-                    Task { await loadCredit() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(.borderless)
-                .disabled(!hasKey || isLoadingCredit)
-                .accessibilityLabel(Text(AppLocalized("Refresh balance",
-                                                      comment: "Deepgram balance refresh button")))
-            }
-        } label: {
-            Label(AppLocalized("Project Balance", comment: "Deepgram balance row label"),
-                  systemImage: "creditcard")
-        }
-    }
-
-    private var xunfeiCreditNote: some View {
-        Text(AppLocalized("iFlytek offers no balance or quota API for the app credentials, so Minis cannot show your remaining quota here. Open the official console below to check usage and enable speakers.",
-                          comment: "iFlytek has no balance API note"))
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-    }
-
-    @MainActor
-    private func loadCredit() async {
-        guard let credentials = VoiceVendorCredentials.load(instance: instance) else {
-            hasKey = false
-            return
-        }
-        isLoadingCredit = true
-        defer { isLoadingCredit = false }
-        do {
-            credit = vendor == .deepgram
-                ? try await VoiceVendorCatalog.deepgramBalance(
-                    key: credentials.key, baseURL: credentials.baseURL,
-                    providerId: credentials.providerId)
-                : try await VoiceVendorCatalog.fishCredit(
-                    key: credentials.key, baseURL: credentials.baseURL,
-                    providerId: credentials.providerId)
-            didLoadCredit = true
-        } catch {
-            errorMessage = voiceCatalogErrorMessage(error)
-        }
-    }
-}
-
-/// "Open the official check-in / rewards page" row, in the quota console
-/// link style. The wording never implies an in-app check-in.
-private struct VoiceRewardsLinkRow: View {
-    let vendor: VoiceServiceVendorKind
-    let url: URL
-    var title: String? = nil
-    let onOpen: () -> Void
-
-    var body: some View {
-        Button(action: onOpen) {
-            HStack(spacing: 12) {
-                Image(systemName: "gift.fill")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.white)
-                    .frame(width: 21, height: 21)
-                    .background(Color.pink, in: Circle())
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title ?? AppLocalized("Open Official Check-in / Rewards Page",
-                                      comment: "Voice vendor rewards link row title"))
-                        .foregroundStyle(Color(UIColor.label))
-                    Text(url.host ?? url.absoluteString)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .buttonStyle(.plain)
-        .contentShape(Rectangle())
-        .accessibilityHint(Text(AppLocalized("Opens in the in-app browser",
-                                             comment: "Voice vendor rewards link accessibility hint")))
-    }
 }
 
 // MARK: - Voice file picker [batch21-A]
@@ -1833,6 +1656,107 @@ private struct VoiceParameterTextRow: View {
     }
 }
 
+/// [batch22-C] The display name of a speech model / voice-model id,
+/// for the model picker and the availability test: the name leads,
+/// the id follows in small type beside it. Sources, in order: the
+/// instance's own entries (a user voice's name, a seeded model's
+/// name — Fish entries carry a "fish-audio/" prefix the settings
+/// model id does not), the vendor's built-in voice table, then the
+/// known official model names below. An id with no known name (a
+/// manually entered one) is its own name and is not repeated.
+enum VoiceModelDisplayName {
+    static func name(for id: String, vendor: VoiceServiceVendorKind?,
+                     entries: [ModelEntry]) -> String {
+        if id.isEmpty { return id }
+        if let entry = entries.first(where: {
+            $0.baseModel.id == id || $0.baseModel.id.hasSuffix("/\(id)")
+        }), entry.model.displayName != entry.baseModel.id,
+           entry.model.displayName != id {
+            return entry.model.displayName
+        }
+        if let title = vendor?.staticVoices?.first(where: { $0.id == id })?.title,
+           title != id {
+            return title
+        }
+        return knownNames[id] ?? id
+    }
+
+    /// Official speech-model names for the built-in default lists
+    /// (the vendors publish ids, not names, for these).
+    private static let knownNames: [String: String] = [
+        // Fish Audio engine models
+        "s2.1-pro-free": "Fish S2.1 Pro (Free)",
+        "s3-pro-free": "Fish S3 Pro (Free)",
+        "s3-pro": "Fish S3 Pro",
+        "s2.1-pro": "Fish S2.1 Pro",
+        "s2-pro": "Fish S2 Pro",
+        "drama-3": "Fish Audio: Drama 3",
+        "s1": "Fish S1",
+        // OpenAI
+        "gpt-4o-mini-tts": "GPT-4o Mini TTS",
+        "tts-1": "TTS-1",
+        "tts-1-hd": "TTS-1 HD",
+        // ElevenLabs
+        "eleven_multilingual_v2": "Eleven Multilingual v2",
+        "eleven_flash_v2_5": "Eleven Flash v2.5",
+        "eleven_turbo_v2_5": "Eleven Turbo v2.5",
+        "eleven_v3": "Eleven v3",
+        "eleven_flash_v2": "Eleven Flash v2",
+        "eleven_turbo_v2": "Eleven Turbo v2",
+        // MiniMax
+        "speech-2.8-hd": "Speech 2.8 HD",
+        "speech-2.8-turbo": "Speech 2.8 Turbo",
+        "speech-2.6-hd": "Speech 2.6 HD",
+        "speech-2.6-turbo": "Speech 2.6 Turbo",
+        "speech-02-hd": "Speech 02 HD",
+        "speech-02-turbo": "Speech 02 Turbo",
+        "speech-01-hd": "Speech 01 HD",
+        "speech-01-turbo": "Speech 01 Turbo",
+        // Doubao resource ids
+        "seed-tts-2.0": "Seed TTS 2.0",
+        "seed-tts-1.0": "Seed TTS 1.0",
+        "seed-icl-2.0": "Seed ICL 2.0",
+        "seed-icl-1.0": "Seed ICL 1.0",
+        // MiMo
+        "mimo-v2.5-tts": "MiMo v2.5 TTS",
+        "mimo-v2.5-tts-voicedesign": "MiMo v2.5 TTS VoiceDesign",
+        "mimo-v2.5-tts-voiceclone": "MiMo v2.5 TTS VoiceClone",
+        // Alibaba Bailian
+        "cosyvoice-v2": "CosyVoice v2",
+        "cosyvoice-v3-flash": "CosyVoice v3 Flash",
+        "cosyvoice-v3-plus": "CosyVoice v3 Plus",
+        "cosyvoice-v3.5-flash": "CosyVoice v3.5 Flash",
+        "cosyvoice-v3.5-plus": "CosyVoice v3.5 Plus",
+        // Deepgram voice-models (seeded entries normally name these)
+        "aura-asteria-en": "Aura Asteria (TTS, EN F)",
+        "aura-luna-en": "Aura Luna (TTS, EN F)",
+        "aura-orion-en": "Aura Orion (TTS, EN M)",
+    ]
+}
+
+/// [batch22-C] Name first, model id in small type beside it — one
+/// label shape for the model picker and the availability test.
+private struct VoiceModelNameLabel: View {
+    let name: String
+    let id: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .layoutPriority(1)
+            if name != id && !id.isEmpty {
+                Text(id)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+    }
+}
+
 /// Speech-model picker row [batch21-B]: a link into the model list,
 /// where models are selectable and swipe-deletable (a manually added
 /// model is removed; a built-in / online one is hidden, restorable
@@ -1851,6 +1775,7 @@ private struct VoiceModelPickerRow: View {
     let autoLabel: String?
     /// Whether the vendor publishes an online model list.
     let online: Bool
+    @ObservedObject private var store = ProviderConfigStore.shared
 
     var body: some View {
         NavigationLink {
@@ -1859,10 +1784,15 @@ private struct VoiceModelPickerRow: View {
                                fixed: fixed, autoLabel: autoLabel, online: online)
         } label: {
             MinisLabeledContent {
-                Text(model.isEmpty ? (autoLabel ?? model) : model)
+                // [batch22-C] Name first, id small beside it.
+                VoiceModelNameLabel(
+                    name: model.isEmpty
+                        ? (autoLabel ?? model)
+                        : VoiceModelDisplayName.name(
+                            for: model, vendor: vendor,
+                            entries: store.entries(for: instanceId)),
+                    id: model)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
             } label: {
                 Text(AppLocalized("Model", comment: "Voice vendor speech model picker label"))
             }
@@ -1904,12 +1834,15 @@ private struct VoiceModelListView: View {
         return out
     }
 
+    /// [batch22-C] The model's name; the id rides beside it in small
+    /// type (VoiceModelNameLabel), not in parentheses at full size.
     private func title(for id: String) -> String {
         if id.isEmpty { return autoLabel ?? id }
         if let item = fetched.first(where: { $0.id == id }), item.title != id {
-            return "\(item.title) (\(id))"
+            return item.title
         }
-        return id
+        return VoiceModelDisplayName.name(
+            for: id, vendor: vendor, entries: store.entries(for: instanceId))
     }
 
     private func isManual(_ id: String) -> Bool {
@@ -1925,10 +1858,8 @@ private struct VoiceModelListView: View {
                         dismiss()
                     } label: {
                         HStack(spacing: 8) {
-                            Text(title(for: id))
+                            VoiceModelNameLabel(name: title(for: id), id: id)
                                 .foregroundStyle(Color(UIColor.label))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
                             if isManual(id) {
                                 Text(AppLocalized("Manual",
                                                   comment: "Voice model list: manually added model badge"))
@@ -2239,7 +2170,12 @@ struct VoiceModelTestView: View {
                                 comment: "Model availability test footer for voice-is-model vendors; the interpolated name is the vendor")
         }
         if let testVoiceId {
-            return AppLocalized("Tap a model to test it with the voice “\(testVoiceId)”. Testing does not change the model selected for read-aloud.",
+            // [batch22-C] Name the test voice by its display name when
+            // it has one, not by a bare voice id.
+            let voiceName = VoiceModelDisplayName.name(
+                for: testVoiceId, vendor: vendor,
+                entries: store.entries(for: instanceId))
+            return AppLocalized("Tap a model to test it with the voice “\(voiceName)”. Testing does not change the model selected for read-aloud.",
                                 comment: "Model availability test footer naming the test voice")
         }
         return AppLocalized("Tap a model to test it. Testing does not change the model selected for read-aloud.",
@@ -2252,10 +2188,15 @@ struct VoiceModelTestView: View {
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text(id)
+                    // [batch22-C] Name first (a user voice's name where
+                    // the voice is the model, the official model name
+                    // otherwise), model id in small type beside it.
+                    VoiceModelNameLabel(
+                        name: VoiceModelDisplayName.name(
+                            for: id, vendor: vendor,
+                            entries: store.entries(for: instanceId)),
+                        id: id)
                         .foregroundStyle(Color(UIColor.label))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
                     if isManual(id) {
                         Text(AppLocalized("Manual",
                                           comment: "Voice model list: manually added model badge"))
