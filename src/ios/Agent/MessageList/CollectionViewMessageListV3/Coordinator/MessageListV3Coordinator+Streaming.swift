@@ -198,6 +198,29 @@ extension CollectionViewMessageListV3.Coordinator {
         private func doFlushStreamingLayout() {
             lastStreamingLayoutTime = Date()
             guard let layout = viewController?.messageListLayout else { return }
+            // [batch22-B] Drop the frozen height of any visible streaming
+            // cell whose hosted text has already measured itself taller
+            // than the cell frame. `invalidateLayout()` alone re-asks
+            // such a cell to self-size, but SelfSizingCell's unbounded
+            // same-width cache answered with the pre-chunk height, so a
+            // correction refused anywhere upstream (defer window,
+            // re-entry guard, fingerprint) survived flush after flush
+            // while the text drew over the following rows — the
+            // "suddenly a big chunk, overlapping until it fills the
+            // screen" report. The text view's own measurement is the
+            // ground truth; only cells it provably outgrew are cleared,
+            // so the normal flush pays no extra measure.
+            if let cv = viewController?.collectionView {
+                for ip in cv.indexPathsForVisibleItems where layout.isStreamingCell(ip.item) {
+                    guard let cell = cv.cellForItem(at: ip) as? SelfSizingCell,
+                          cell.bounds.height > 0 else { continue }
+                    let textHeight = Self.hostedMarkdownHeight(in: cell)
+                    guard textHeight > cell.bounds.height + 8 else { continue }
+                    AppLogger(category: "CellSizing").warning("[StreamFlush] clearing frozen height idx=\(ip.item) cellH=\(String(format: "%.1f", cell.bounds.height)) textMeasured=\(String(format: "%.1f", textHeight))")
+                    layout.invalidateHeight(at: ip.item)
+                    cell.clearCachedHeight()
+                }
+            }
             // Always invalidate layout — even during scrolling. The layout's
             // invalidationContext already skips contentOffsetAdjustment when
             // isTracking/isDecelerating, so this won't cause scroll jitter.
@@ -208,6 +231,25 @@ extension CollectionViewMessageListV3.Coordinator {
             if scrollMode == .autoScrolling {
                 scheduleCoalescedScroll()
             }
+        }
+
+        /// [batch22-B] Tallest height a markdown text view inside `view`
+        /// has measured for its CURRENT storage at its current width, or
+        /// 0 when none has. The fingerprint checks keep a recycled
+        /// view's stale measurement from condemning its new occupant.
+        private static func hostedMarkdownHeight(in view: UIView) -> CGFloat {
+            var tallest: CGFloat = 0
+            if let tv = view as? SelectableMarkdownTextView,
+               tv.window != nil,
+               tv.lastSizedStorageLen == tv.textStorage.length,
+               tv.bounds.width > 1,
+               abs(tv.lastSizedWidth - tv.bounds.width) < 1 {
+                tallest = tv.lastComputedHeight
+            }
+            for sub in view.subviews {
+                tallest = max(tallest, hostedMarkdownHeight(in: sub))
+            }
+            return tallest
         }
 
         /// Coalesce rapid scroll signals into a single scroll action.

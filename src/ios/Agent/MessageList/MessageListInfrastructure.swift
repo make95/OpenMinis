@@ -146,11 +146,65 @@ class SelfSizingCell: UICollectionViewCell {
         lastComputedHeight = nil
         lastComputedWidth = nil
         lastMeasureMediaTime = nil
+        // [batch22-B] The content key belongs to the previous occupant
+        // until configureCell writes the new one after this call. Leaving
+        // it set meant a configure that early-returned (message/block
+        // miss) measured the new content and memoized it under the old
+        // occupant's key.
+        contentKey = nil
         // [T-ios-scroll-decel-height-drift] Drop any prior seed — content just
         // changed, so a seed from the old content would be wrong. configureCell
         // re-seeds (from the memo, keyed by the NEW content) right after this.
         seededHeight = nil
         seededWidth = nil
+    }
+
+    /// [batch22-B] True when a hosted markdown text view has already
+    /// MEASURED itself taller than `height` for its current storage at
+    /// its current width — i.e. the cached/seeded cell height provably
+    /// cannot contain the content it hosts.
+    ///
+    /// The same-width cache below is unbounded and its only invalidation
+    /// is explicit (`applyContentConfiguration` / `clearCachedHeight`).
+    /// Streaming content grows IN PLACE through the bridge, so neither
+    /// fires per chunk; correction depends on the text view's
+    /// `invalidateCellSizeIfNeeded` clearing this cache, and every
+    /// refusal in that path (defer window, re-entry guard, fingerprint
+    /// consumed against a stale frame) left this cache answering with
+    /// the pre-chunk height while the text drew over the following
+    /// rows. Validating the cache against the content's own measured
+    /// height makes the next self-size self-correcting regardless of
+    /// which refusal dropped the correction.
+    ///
+    /// Only consulted for a cell in an active streaming range (the
+    /// in-place-growth case), so the settled-scroll cache hit keeps its
+    /// no-subtree-walk fast path and the FB13213926 discipline. The
+    /// fingerprint checks (storage length + width) keep a recycled
+    /// view's stale measurement from bypassing the cache for its new
+    /// occupant.
+    private func hostedMarkdownExceedsCachedHeight(_ height: CGFloat) -> Bool {
+        guard let cv = superview as? UICollectionView,
+              let layout = cv.collectionViewLayout as? MessageListLayout,
+              layout.hasActiveStreaming,
+              let indexPath = cv.indexPath(for: self),
+              layout.isStreamingCell(indexPath.item) else { return false }
+        func exceeds(_ view: UIView) -> SelectableMarkdownTextView? {
+            if let tv = view as? SelectableMarkdownTextView,
+               tv.window != nil,
+               tv.lastComputedHeight > height + 8,
+               tv.lastSizedStorageLen == tv.textStorage.length,
+               tv.bounds.width > 1,
+               abs(tv.lastSizedWidth - tv.bounds.width) < 1 {
+                return tv
+            }
+            for sub in view.subviews {
+                if let found = exceeds(sub) { return found }
+            }
+            return nil
+        }
+        guard let tv = exceeds(contentView) else { return false }
+        Self.sizingLogger.warning("[CellSizing] CACHE-STALE idx=\(indexPath.item) cached=\(String(format: "%.1f", height)) textMeasured=\(String(format: "%.1f", tv.lastComputedHeight)) storageLen=\(tv.textStorage.length) — bypassing cached height, re-measuring")
+        return true
     }
 
     private static let sizingLogger = AppLogger(category: "CellSizing")
@@ -200,7 +254,12 @@ class SelfSizingCell: UICollectionViewCell {
         // if a height-staleness case this reasoning missed ever shows up.
         if let cached = lastComputedHeight,
            let cachedW = lastComputedWidth,
-           abs(layoutAttributes.size.width - cachedW) < 1 {
+           abs(layoutAttributes.size.width - cachedW) < 1,
+           // [batch22-B] A streaming cell's content grows in place; if
+           // the hosted text has already measured itself taller than
+           // this cache, the cache is the pre-chunk height and returning
+           // it is the overlap. Fall through to a real measure.
+           !hostedMarkdownExceedsCachedHeight(cached) {
             let copy = layoutAttributes.copy() as! UICollectionViewLayoutAttributes
             copy.size.width = cachedW
             copy.size.height = cached
@@ -319,7 +378,11 @@ class SelfSizingCell: UICollectionViewCell {
         // override the height.
         if let sh = seededHeight, let sw = seededWidth,
            let cv = superview as? UICollectionView,
-           abs(cv.bounds.width - sw) < 1 {
+           abs(cv.bounds.width - sw) < 1,
+           // [batch22-B] Same validation as the cache above: a seed the
+           // hosted text already outgrew must not short-circuit the
+           // measure and freeze the row short.
+           !hostedMarkdownExceedsCachedHeight(sh) {
             seededHeight = nil
             seededWidth = nil
             lastComputedHeight = sh
@@ -381,8 +444,18 @@ class SelfSizingCell: UICollectionViewCell {
         // Same-width cache hit (no time bound). Same rationale as the
         // dedup-window above but covers the broader "width never changed"
         // case across longer scroll runs.
+        // [batch22-B] "Same width" must include the width the cache was
+        // MEASURED at: comparing only the proposed width against super's
+        // answer let a height measured at the old width (rotation,
+        // sidebar resize, recycled cell first laid out narrow) be
+        // returned for the new width, freezing the row at the old
+        // width's height. The top dedup cache already checks this; this
+        // branch is reached precisely when that check failed.
         if let cached = lastComputedHeight,
-           abs(layoutAttributes.size.width - attrs.size.width) < 1 {
+           let cachedW = lastComputedWidth,
+           abs(layoutAttributes.size.width - cachedW) < 1,
+           abs(layoutAttributes.size.width - attrs.size.width) < 1,
+           !hostedMarkdownExceedsCachedHeight(cached) {
             attrs.size.height = cached
             // [ScrollStall] Count broad cache hits; flush summary 1Hz.
             Self.broadHits &+= 1
@@ -676,6 +749,16 @@ class SelfSizingCell: UICollectionViewCell {
         lastComputedHeight = nil
         lastComputedWidth = nil
         lastMeasureMediaTime = nil
+        // [batch22-B] The seed and content key are per-occupant state
+        // too. They survived reuse, so a cell whose next configure
+        // early-returned (or had not run yet when UIKit asked it to
+        // self-size) answered with the PREVIOUS occupant's seeded
+        // height and memoized under its key. configureCell re-seeds and
+        // re-keys after applyContentConfiguration, so clearing here
+        // costs nothing on the normal path.
+        seededHeight = nil
+        seededWidth = nil
+        contentKey = nil
         // [T-ios-contextmenu-liquidmorph-reuse] Cancel any context-menu
         // presentation still in flight for THIS cell before UIKit hands it to a
         // different message.

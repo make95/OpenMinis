@@ -77,25 +77,60 @@ extension SelectableMarkdownTextView {
         while let view = ancestor, !(view is UICollectionViewCell) { ancestor = view.superview }
         guard let cell = ancestor as? UICollectionViewCell, cell.bounds.height > 0 else { return }
         let used = layoutManager.usedRect(for: textContainer)
-        guard used.height > 0 else { return }
-        let contentBottom = textContainerInset.top + used.maxY + textContainerInset.bottom
+        // [batch22-B] `usedRect` only covers glyphs TextKit has actually
+        // laid out, and layout is bounded by the (too short) frame: after
+        // a big chunk lands via the append fast path, the tail beyond the
+        // cell may not be laid out yet, so usedRect reports no overflow
+        // and the heal never fired — the overlap persisted until enough
+        // further text filled the screen and forced the layout through.
+        // The text view's own measured height is not frame-bounded, so
+        // take whichever signal reaches lower. Only trust it when it was
+        // measured for the CURRENT storage at the current width.
+        var contentBottom = textContainerInset.top + used.maxY + textContainerInset.bottom
+        if lastComputedHeight > 0,
+           lastSizedStorageLen == length,
+           bounds.width > 1, abs(lastSizedWidth - bounds.width) < 1 {
+            contentBottom = max(contentBottom, lastComputedHeight)
+        }
+        guard contentBottom > 0 else { return }
         let bottomInCell = convert(CGPoint(x: 0, y: contentBottom), to: cell).y
         let overflow = bottomInCell - cell.bounds.height
         guard overflow > 8 else {
             lastCellOverflowHealSignature = nil
+            cellOverflowHealAttempts = 0
             return
         }
         let signature = "\(length):\(Int(cell.bounds.height)):\(Int(overflow))"
-        guard signature != lastCellOverflowHealSignature else { return }
-        lastCellOverflowHealSignature = signature
+        // [batch22-B] Bounded timed retries instead of one-shot
+        // suppression: the first correction can be refused (defer
+        // window still open, PLAF answering from its cache), and the
+        // old signature then blocked every later heal for the same
+        // content — exactly the "stays overlapped" report. Five attempts
+        // at most, at least 0.6s apart, so a genuinely stuck cell still
+        // cannot loop layout.
+        let now = CACurrentMediaTime()
+        if signature == lastCellOverflowHealSignature {
+            guard cellOverflowHealAttempts < 5,
+                  now - lastCellOverflowHealAttemptTime > 0.6 else { return }
+            cellOverflowHealAttempts += 1
+        } else {
+            lastCellOverflowHealSignature = signature
+            cellOverflowHealAttempts = 1
+        }
+        lastCellOverflowHealAttemptTime = now
         AppLogger(category: "CellSizing").warning(
             "[CellOverflowHeal] cellH=\(String(format: "%.1f", cell.bounds.height)) "
-            + "contentBottom=\(String(format: "%.1f", bottomInCell)) overflow=\(String(format: "%.1f", overflow)) storageLen=\(length)")
+            + "contentBottom=\(String(format: "%.1f", bottomInCell)) overflow=\(String(format: "%.1f", overflow)) storageLen=\(length) attempt=\(cellOverflowHealAttempts)")
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.lastSizedStorageLen = -1
             self.lastSizedWidth = -1
-            self.lastComputedHeight = 0
+            // [batch22-B] Keep `lastComputedHeight`: it is the measured
+            // truth the mismatch check and this heal compare the cell
+            // frame against, and zeroing it destroyed that signal (the
+            // next heal then depended on usedRect alone). The debt flag
+            // is what bypasses the fingerprint dedupe now.
+            self.deferredCorrectionPending = true
             self.invalidateCellSizeIfNeeded()
         }
     }
