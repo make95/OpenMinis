@@ -20107,6 +20107,29 @@
         }
       }
     },
+    "Added Voices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added Voices"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已添加音色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已加入音色"
+          }
+        }
+      }
+    },
     "Added %lld, overwritten %lld." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -110706,25 +110729,25 @@
         }
       }
     },
-    "Only voices you added are listed. Tap one to preview it; swipe left to delete it." : {
+    "Only voices you added are listed. Tap one to preview it; swipe left to hide, show or delete it. Hidden voices stay listed here but leave the voice picker." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only voices you added are listed. Tap one to preview it; swipe left to delete it."
+            "value" : "Only voices you added are listed. Tap one to preview it; swipe left to hide, show or delete it. Hidden voices stay listed here but leave the voice picker."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只显示你添加的音色。点按试听，左滑删除。"
+            "value" : "只显示你添加的音色。点按试听；左滑可隐藏、显示或删除。隐藏的音色仍显示在这里，但不会出现在语音选择器中。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只顯示你添加的音色。點按試聽，左滑刪除。"
+            "value" : "只顯示你添加的音色。點按試聽；左滑可隱藏、顯示或刪除。隱藏的音色仍顯示在這裡，但不會出現在語音選擇器中。"
           }
         }
       }

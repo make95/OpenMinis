@@ -10,6 +10,12 @@ import SwiftUI
 
 struct ShadowVoiceProviderDetailView: View {
     let instanceId: String
+    /// [batch22-C] True when pushed from the provider settings page.
+    /// That page is already on the navigation stack below this one, so
+    /// the "Open Provider Settings" link is hidden here — otherwise the
+    /// two pages link to each other forever (provider settings → voice
+    /// service → provider settings → …), each push a fresh copy.
+    var openedFromProviderSettings = false
     @ObservedObject private var store = ProviderConfigStore.shared
     @State private var quickTestEntry: ModelEntry?
     /// [FEAT-261105-05] Add Custom Voice sheet.
@@ -33,16 +39,21 @@ struct ShadowVoiceProviderDetailView: View {
     }
 
     /// [batch21-B] Only the voices the user added (see VoiceUserVoices).
+    /// [batch22-C] Hidden ones stay listed (dimmed, badged) so they can
+    /// be shown again from the same row — hiding used to live on the
+    /// provider page's model list, which no longer duplicates voices.
     private var userVoices: [ModelEntry] {
-        VoiceUserVoices.entries(store: store, instanceId: instanceId)
+        VoiceUserVoices.entries(store: store, instanceId: instanceId,
+                                includeHidden: true)
     }
 
     @ViewBuilder
     private var vendorSections: some View {
         if let vendor = voiceServiceVendor {
-            VoiceVendorCreditsSection(instanceId: instanceId, vendor: vendor) { url in
-                quotaConsoleURL = url
-            }
+            // [batch22-C] No credits section here: quota / rewards live
+            // in the single quota section above (it carries the Fish
+            // rewards link too), instead of a second section repeating
+            // the same balance figures.
             VoiceVendorLibrarySection(instanceId: instanceId, vendor: vendor)
             VoiceVendorParametersSection(instanceId: instanceId, vendor: vendor)
             VoiceVendorCloneSection(instanceId: instanceId, vendor: vendor)
@@ -82,16 +93,22 @@ struct ShadowVoiceProviderDetailView: View {
                      comment: "Shadow voice provenance note")
             }
 
-            // [batch17-B] Same-vendor key sharing: reuse / switch to the key
-            // of the vendor's other instance (chat side, or a duplicate).
-            SharedVendorKeySection(instanceId: instanceId)
+            // [batch22-C] Same-vendor key sharing (SharedVendorKeySection)
+            // lives only on the provider settings page, next to the key
+            // it copies — it used to be duplicated here verbatim.
 
-            // Quota for every voice instance, not just Fish/Fine: the
-            // section itself decides what the vendor can report (a real
-            // figure, an unsupported note, a console link). Rendered once,
-            // here — vendorSections no longer carries its own copy.
+            // [batch22-C] The one quota & rewards section for every
+            // voice instance, in the same position on every voice page:
+            // the section itself decides what the vendor can report (a
+            // real figure, FineVoice points/check-in, an unsupported
+            // note, console / rewards links). The provider settings
+            // page no longer repeats it for an instance with voice
+            // models, and vendorSections carries no second copy.
             if let instance {
-                ProviderQuotaSection(instance: instance, consoleURL: $quotaConsoleURL)
+                ProviderQuotaSection(instance: instance, consoleURL: $quotaConsoleURL,
+                                     headerTitle: AppLocalized("Credits & Rewards",
+                                                               comment: "Voice vendor credits section header"),
+                                     rewardsURL: voiceServiceVendor?.rewardsURL)
             }
 
             // [T-tts-vendor-settings] Vendor sections (library, model
@@ -132,11 +149,16 @@ struct ShadowVoiceProviderDetailView: View {
                     }
                 }
             } header: {
-                Text(AppLocalized("Text to Speech", comment: "TTS section"))
+                // [batch22-C] Named for what it lists — the voices the
+                // user added — on every voice interface, instead of the
+                // provider page's old "Models" list (which mixed user
+                // voices in with official models).
+                Text(AppLocalized("Added Voices",
+                                  comment: "TTS section header: voices the user added"))
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(AppLocalized("Only voices you added are listed. Tap one to preview it; swipe left to delete it.",
-                                      comment: "TTS section footer: user voices only, preview and swipe-delete"))
+                    Text(AppLocalized("Only voices you added are listed. Tap one to preview it; swipe left to hide, show or delete it. Hidden voices stay listed here but leave the voice picker.",
+                                      comment: "Added voices footer: preview, hide/show and delete by swiping"))
                     if offersCustomVoice,
                        let hint = CustomVoiceEntryPolicy.hint(for: customVoiceVendor) {
                         Text(hint)
@@ -152,12 +174,18 @@ struct ShadowVoiceProviderDetailView: View {
             // [batch17-B] The full provider editor (label, key, endpoint,
             // delete). A voice-only instance no longer appears in the AI
             // provider list, so this is its way back to those settings —
-            // hiding it there must not orphan it.
-            Section {
-                NavigationLink {
-                    ProviderInstanceDetailView(instanceId: instanceId)
-                } label: {
-                    Label(AppLocalized("Open Provider Settings"), systemImage: "gearshape")
+            // hiding it there must not orphan it. [batch22-C] Hidden
+            // when this page was itself pushed from provider settings:
+            // that page is one back-tap away, and linking to a fresh
+            // copy of it is what made the two pages nest endlessly.
+            if !openedFromProviderSettings {
+                Section {
+                    NavigationLink {
+                        ProviderInstanceDetailView(instanceId: instanceId,
+                                                   openedFromVoiceService: true)
+                    } label: {
+                        Label(AppLocalized("Open Provider Settings"), systemImage: "gearshape")
+                    }
                 }
             }
 
@@ -199,18 +227,33 @@ struct ShadowVoiceProviderDetailView: View {
             .background(color, in: Circle())
     }
 
-    /// One user-added voice: tap previews it (Quick Test synthesis),
-    /// swipe left deletes it from the added voices. [batch21-B]
+    /// One user-added voice: tap previews it (Quick Test synthesis);
+    /// swipe left hides/shows it in the voice picker or deletes it
+    /// from the added voices. [batch21-B] [batch22-C] The hide/show
+    /// toggle moved here from the provider page's model list, so every
+    /// voice interface manages its added voices in this one place.
     private func userVoiceRow(_ entry: ModelEntry) -> some View {
         Button {
             quickTestEntry = entry
         } label: {
             HStack(spacing: 10) {
-                styledIcon("speaker.wave.2.fill", color: .green)
+                styledIcon(entry.isHidden ? "eye.slash.fill" : "speaker.wave.2.fill",
+                           color: entry.isHidden ? .gray : .green)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.model.displayName)
-                        .foregroundStyle(Color(UIColor.label))
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(entry.model.displayName)
+                            .foregroundStyle(entry.isHidden
+                                             ? Color.secondary : Color(UIColor.label))
+                            .lineLimit(1)
+                        if entry.isHidden {
+                            Text("Hidden", comment: "Voice shadow disabled badge")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.secondary.opacity(0.15), in: Capsule())
+                        }
+                    }
                     if entry.model.displayName != entry.baseModel.id {
                         Text(entry.baseModel.id)
                             .font(.caption2)
@@ -235,6 +278,16 @@ struct ShadowVoiceProviderDetailView: View {
                 Label(AppLocalized("Delete", comment: "Delete an added voice (swipe action)"),
                       systemImage: "trash")
             }
+            Button {
+                VoiceUserVoices.setHidden(store: store, entry: entry,
+                                          hidden: !entry.isHidden)
+            } label: {
+                Label(entry.isHidden
+                      ? AppLocalized("Show", comment: "Show a hidden added voice (swipe action)")
+                      : AppLocalized("Hide", comment: "Hide an added voice (swipe action)"),
+                      systemImage: entry.isHidden ? "eye" : "eye.slash")
+            }
+            .tint(.orange)
         }
     }
 
@@ -258,8 +311,10 @@ struct ShadowVoiceProviderDetailView: View {
 // MARK: - Shared vendor API key [batch17-B]
 
 /// One vendor, two sides (chat in the AI list, voice in Voice Services),
-/// usually one API key. Shown on both detail pages — the AI provider's and
-/// the voice service's — this section states that, and when another
+/// usually one API key. Shown on the provider settings page only
+/// [batch22-C] (the voice page used to duplicate it verbatim; the voice
+/// page reaches it through "Open Provider Settings") — this section
+/// states that, and when another
 /// instance of the same vendor already holds a key it offers it:
 ///
 ///   - this side has no key: "Use the key from …" copies it here;

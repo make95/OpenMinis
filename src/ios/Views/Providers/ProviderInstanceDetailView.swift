@@ -4,6 +4,12 @@ import SwiftUI
 /// Allows editing label, managing credential, viewing/hiding models, and deleting.
 struct ProviderInstanceDetailView: View {
     let instanceId: String
+    /// [batch22-C] True when pushed from the voice service page (its
+    /// "Open Provider Settings" link, or a no-key row there). That page
+    /// is already on the navigation stack below this one, so the
+    /// "Voice Service" link is hidden here — otherwise the two pages
+    /// link to each other forever, each push a fresh copy.
+    var openedFromVoiceService = false
     @ObservedObject private var store = ProviderConfigStore.shared
     @Environment(\.dismiss) private var dismiss
 
@@ -242,6 +248,34 @@ struct ProviderInstanceDetailView: View {
         ProviderVendorIdentity.isVoiceOnly(baseURL: instance.effectiveCustomBaseURL)
     }
 
+    /// [batch22-C] Whether this instance's voice side has its own page
+    /// (the Voice Service page linked below). When it does, everything
+    /// voice-shaped lives there exactly once — quota & rewards, added
+    /// voices with hide/show, Add Custom Voice, model test — and this
+    /// page keeps only provider settings (label, key, endpoint,
+    /// status, chat models, delete) instead of duplicating them.
+    private func hasVoiceServicePage(_ instance: ProviderInstance) -> Bool {
+        store.hasVoiceModels(for: instance.id)
+    }
+
+    /// [batch22-C] The entries this page's Models list manages: chat
+    /// models only, once a voice page exists. Voice entries (official
+    /// speech models and the user's added voices alike) are managed on
+    /// the voice page — a user voice such as a cloned Fish voice is
+    /// not a "model" here. The OpenRouter chat-audio models stay: they
+    /// are chat models that also speak, managed with the other chat
+    /// models. Without a voice page (no voice entries at all) the list
+    /// is unchanged, so a voice-only instance whose voices were all
+    /// deleted can still be recovered from here.
+    private func listedModelEntries(_ instance: ProviderInstance) -> [ModelEntry] {
+        let entries = store.entries(for: instance.id)
+        guard hasVoiceServicePage(instance) else { return entries }
+        return entries.filter {
+            !$0.baseModel.isVoiceCandidate
+                || VoiceRole.openRouterChatAudioModels.contains($0.baseModel.id)
+        }
+    }
+
     @ViewBuilder
     private func instanceContent(_ instance: ProviderInstance) -> some View {
         SettingsList {
@@ -415,7 +449,13 @@ struct ProviderInstanceDetailView: View {
             // [T-provider-quota] The account's upstream balance / quota, between
             // Status and Thinking Rules (design §9.2). Hidden for a disabled
             // instance or one without a credential.
-            ProviderQuotaSection(instance: instance, consoleURL: $quotaConsoleURL)
+            // [batch22-C] Not shown when the instance has a voice page:
+            // quota & rewards live there, once, in the same position
+            // for every voice interface (this page used to repeat the
+            // identical section, check-in and redemption included).
+            if !hasVoiceServicePage(instance) {
+                ProviderQuotaSection(instance: instance, consoleURL: $quotaConsoleURL)
+            }
 
             // MARK: Thinking Rules (Phase 2 §3)
             // Placed directly above Models because a rule's scope is written against
@@ -430,90 +470,110 @@ struct ProviderInstanceDetailView: View {
             }
 
             // MARK: Models
-            Section {
-                modelListSection(instance)
-            } header: {
-                HStack {
-                    Text("Models")
-                    Spacer()
-                    // [T-mimo-shadow-voice] Refresh pulls text models and
-                    // never wipes voice seed entries. [batch21-B] Hidden
-                    // for voice-only vendors: they have no text model list
-                    // to refresh.
-                    if !isVoiceOnlyInstance(instance) {
-                        Button {
-                            refreshModels(instance)
-                        } label: {
-                            if isFetchingModels {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "arrow.clockwise")
-                                    Text("Refresh")
+            // [batch22-C] Chat models only (listedModelEntries); a
+            // voice-only instance with a voice page has none, so the
+            // whole section goes — its voices, official speech models
+            // and ASR models are on the voice page (Added Voices /
+            // Speech to Text / speech parameters / model test), not
+            // duplicated here under "Models".
+            if !listedModelEntries(instance).isEmpty || !hasVoiceServicePage(instance) {
+                Section {
+                    modelListSection(instance)
+                } header: {
+                    HStack {
+                        Text("Models")
+                        Spacer()
+                        // [T-mimo-shadow-voice] Refresh pulls text models and
+                        // never wipes voice seed entries. [batch21-B] Hidden
+                        // for voice-only vendors: they have no text model list
+                        // to refresh.
+                        if !isVoiceOnlyInstance(instance) {
+                            Button {
+                                refreshModels(instance)
+                            } label: {
+                                if isFetchingModels {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "arrow.clockwise")
+                                        Text("Refresh")
+                                    }
+                                    .font(.caption)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.secondary.opacity(0.15), in: Capsule())
                                 }
+                            }
+                            .disabled(isFetchingModels)
+                        }
+                    }
+                } footer: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        // [T-ios-model-refresh-visible] The result of the last
+                        // Refresh: what was found, or why the list did not change.
+                        if let outcome = refreshOutcome {
+                            let summary = ModelRefreshSummary(outcome)
+                            Label(summary.text, systemImage: summary.systemImage)
                                 .font(.caption)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.secondary.opacity(0.15), in: Capsule())
+                                .foregroundStyle(summary.isProblem ? .orange : .green)
+                                .textSelection(.enabled)
+                            if outcome.source == .kept {
+                                Text(AppLocalized("You may need to add the model ID manually."))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
                         }
-                        .disabled(isFetchingModels)
-                    }
-                }
-            } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    // [T-ios-model-refresh-visible] The result of the last
-                    // Refresh: what was found, or why the list did not change.
-                    if let outcome = refreshOutcome {
-                        let summary = ModelRefreshSummary(outcome)
-                        Label(summary.text, systemImage: summary.systemImage)
-                            .font(.caption)
-                            .foregroundStyle(summary.isProblem ? .orange : .green)
-                            .textSelection(.enabled)
-                        if outcome.source == .kept {
+                        // Error (red)
+                        if let error = fetchError {
+                            let lines = error.components(separatedBy: .newlines)
+                            let truncated = lines.prefix(4).joined(separator: "\n")
+                                + (lines.count > 4 ? "\n…" : "")
+                            Text(truncated)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .textSelection(.enabled)
                             Text(AppLocalized("You may need to add the model ID manually."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    // Error (red)
-                    if let error = fetchError {
-                        let lines = error.components(separatedBy: .newlines)
-                        let truncated = lines.prefix(4).joined(separator: "\n")
-                            + (lines.count > 4 ? "\n…" : "")
-                        Text(truncated)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                            .textSelection(.enabled)
-                        Text(AppLocalized("You may need to add the model ID manually."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
 
             // MARK: Custom Model / Voice
-            Section {
-                if isVoiceOnlyInstance(instance) {
-                    Button {
-                        showAddCustomModel = true
-                    } label: {
-                        Label(AppLocalized("Add Custom Voice", comment: "Title of the form that adds a custom voice id"),
-                              systemImage: "plus.circle")
-                    }
-                } else {
-                    Button("Add Custom Model") {
-                        showAddCustomModel = true
+            // [batch22-C] Add Custom Voice lives only on the voice page
+            // (Added Voices) once that page exists; this page keeps Add
+            // Custom Model for chat. A voice-only instance with no
+            // voice entries left keeps its Add Custom Voice here, as
+            // the way back in.
+            if !isVoiceOnlyInstance(instance) || !hasVoiceServicePage(instance) {
+                Section {
+                    if isVoiceOnlyInstance(instance) {
+                        Button {
+                            showAddCustomModel = true
+                        } label: {
+                            Label(AppLocalized("Add Custom Voice", comment: "Title of the form that adds a custom voice id"),
+                                  systemImage: "plus.circle")
+                        }
+                    } else {
+                        Button("Add Custom Model") {
+                            showAddCustomModel = true
+                        }
                     }
                 }
             }
 
             // MARK: Voice Service (shadow)
-            if store.hasVoiceModels(for: instance.id) {
+            // [batch22-C] Hidden when this page was itself pushed from
+            // the voice page: that page is one back-tap away, and
+            // linking to a fresh copy of it is what made the two pages
+            // nest endlessly.
+            if store.hasVoiceModels(for: instance.id) && !openedFromVoiceService {
                 Section {
                     NavigationLink {
-                        ShadowVoiceProviderDetailView(instanceId: instance.id)
+                        ShadowVoiceProviderDetailView(instanceId: instance.id,
+                                                      openedFromProviderSettings: true)
                     } label: {
                         HStack {
                             Label("Voice Service", systemImage: "waveform")
@@ -1167,7 +1227,9 @@ struct ProviderInstanceDetailView: View {
 
     @ViewBuilder
     private func modelListSection(_ instance: ProviderInstance) -> some View {
-        let entries = store.entries(for: instance.id)
+        // [batch22-C] Chat models only once a voice page exists (see
+        // listedModelEntries) — voice entries are managed there.
+        let entries = listedModelEntries(instance)
 
         if entries.isEmpty {
             VStack(spacing: 8) {

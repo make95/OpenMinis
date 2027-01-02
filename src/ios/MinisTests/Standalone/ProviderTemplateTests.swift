@@ -725,10 +725,15 @@ check("a voice-only instance is hidden from the AI list only when Voice Services
       && instances.contains("moveInstances(in: type, shadowIds: shadowIds, from: source, to: destination)"))
 let shadow = source("Views/Providers/ShadowVoiceProviderDetailView.swift")
 let detail = source("Views/Providers/ProviderInstanceDetailView.swift")
-check("both detail pages carry the shared-key section; the voice page links back to provider settings",
-      shadow.contains("SharedVendorKeySection(instanceId: instanceId)")
+// [batch22-C] The shared-key section lives on the provider page only
+// (the voice page duplicated it verbatim); the voice page links back
+// to provider settings, marked as opened-from-voice so that page does
+// not link back to a fresh voice page (endless nesting).
+check("shared-key section on the provider page only; voice page links back without nesting",
+      !shadow.contains("SharedVendorKeySection(instanceId: instanceId)")
       && detail.contains("SharedVendorKeySection(instanceId: instance.id)")
-      && shadow.contains("ProviderInstanceDetailView(instanceId: instanceId)"))
+      && shadow.contains("openedFromVoiceService: true")
+      && detail.contains("openedFromProviderSettings: true"))
 check("key reuse/switch is a plain load+save copy, labelled by source instance",
       shadow.contains("ProviderKeychainHelper.saveAPIKey(candidate.key, instanceId: instanceId)")
       && shadow.contains("Use the key from") && shadow.contains("Switch to the key from"))

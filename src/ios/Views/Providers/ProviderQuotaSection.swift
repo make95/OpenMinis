@@ -22,6 +22,16 @@ struct ProviderQuotaSection: View {
     /// in-app browser: a .sheet on a Section inside a Form has no stable host
     /// ([T-thinking-rules-ui-fix]).
     @Binding var consoleURL: URL?
+    /// [batch22-C] Section title. The voice service page passes
+    /// "Credits & Rewards" — this is its one quota/rewards section,
+    /// in the same position for every voice interface — while the
+    /// provider page keeps the plain "Quota".
+    var headerTitle: String? = nil
+    /// [batch22-C] Official check-in / rewards page (Fish Audio, which
+    /// has no in-app check-in), shown as a row of this same section
+    /// instead of a second "Credits & Rewards" section repeating the
+    /// balance figures above it.
+    var rewardsURL: URL? = nil
 
     @ObservedObject private var quota = QuotaStore.shared
     @State private var blockedMessage: String?
@@ -54,11 +64,19 @@ struct ProviderQuotaSection: View {
     @ViewBuilder
     private var quotaSection: some View {
         let display = quota.display(for: instance)
-        if display != .hidden {
+        // [batch22-C] A hidden quota (disabled instance) still shows
+        // the rewards link on the voice page — it is the only place
+        // that link lives now.
+        if display != .hidden || rewardsURL != nil {
             Section {
-                content(display)
-                if let url = QuotaConsoleLink.url(for: QuotaStore.descriptor(for: instance)) {
-                    QuotaConsoleLinkRow(url: url) { consoleURL = url }
+                if display != .hidden {
+                    content(display)
+                    if let url = QuotaConsoleLink.url(for: QuotaStore.descriptor(for: instance)) {
+                        QuotaConsoleLinkRow(url: url) { consoleURL = url }
+                    }
+                }
+                if let rewardsURL {
+                    VoiceRewardsLinkRow(url: rewardsURL) { consoleURL = rewardsURL }
                 }
             } header: {
                 header(display)
@@ -76,7 +94,11 @@ struct ProviderQuotaSection: View {
     @ViewBuilder
     private func header(_ display: QuotaInstanceDisplay) -> some View {
         HStack {
-            Text("Quota")
+            if let headerTitle {
+                Text(headerTitle)
+            } else {
+                Text("Quota")
+            }
             Spacer()
             if canRefresh(display) {
                 if quota.isRefreshing(instance.id) {
@@ -120,7 +142,23 @@ struct ProviderQuotaSection: View {
             if let detection = quota.relayDetection(for: instance) {
                 Text(Self.relayDetectionText(detection))
             }
+            // [batch22-C] Notes that used to sit under the voice page's
+            // second credits section, kept with the figures they explain.
+            if rewardsURL != nil {
+                Text(AppLocalized("Opens the official claim / rewards page. Sign in on the website; credits earned or spent are whatever the official site shows.",
+                                  comment: "Fish Audio rewards link footer; no in-app check-in"))
+            }
+            if isXunfei {
+                Text(AppLocalized("iFlytek offers no balance or quota API for the app credentials, so Minis cannot show your remaining quota here. Open the official console below to check usage and enable speakers.",
+                                  comment: "iFlytek has no balance API note"))
+            }
         }
+    }
+
+    /// iFlytek speech hosts, whose quota is console-only (above).
+    private var isXunfei: Bool {
+        instance.customVoiceVendor == .xunfei
+            || (instance.effectiveCustomBaseURL ?? "").lowercased().contains("xfyun")
     }
 
     /// [T-quota-relay-probe] "Relay type: Sub2API · /v1/usage (detected 2 h ago)"
@@ -516,6 +554,42 @@ struct QuotaConsoleLinkRow: View {
     }
 }
 
+
+/// [batch22-C] "Open the official check-in / rewards page" row, in the
+/// quota console link style, inside the one quota & rewards section.
+/// The wording never implies an in-app check-in.
+private struct VoiceRewardsLinkRow: View {
+    let url: URL
+    let onOpen: () -> Void
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: 12) {
+                Image(systemName: "gift.fill")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.white)
+                    .frame(width: 21, height: 21)
+                    .background(Color.pink, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(AppLocalized("Open Official Check-in / Rewards Page",
+                                      comment: "Voice vendor rewards link row title"))
+                        .foregroundStyle(Color(UIColor.label))
+                    Text(url.host ?? url.absoluteString)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .accessibilityHint(Text(AppLocalized("Opens in the in-app browser",
+                                             comment: "Voice vendor rewards link accessibility hint")))
+    }
+}
 
 // MARK: - FineVoice in-page account [batch21-B]
 
