@@ -20,6 +20,9 @@ struct BridgedWholeMessageV3: View {
     @ObservedObject var message: ChatMessage
     @ObservedObject var bridge: CellStateBridgeV2
     var maxWidth: CGFloat
+    /// [batch23-B] Effective row width (cap ∩ collection width) for the
+    /// attachment grid; 0 = unknown.
+    var rowWidth: CGFloat = 0
 
     var body: some View {
         ChatMessageRow(
@@ -39,7 +42,10 @@ struct BridgedWholeMessageV3: View {
             onShareMessages: bridge.onShareMessages,
             onShowCompactSummary: bridge.onShowCompactSummary,
             browserPool: nil,
-            toolSnapshots: []
+            toolSnapshots: [],
+            // [batch23-B] The attachment grid chunks rows from the same
+            // effective width the height estimator measures with.
+            rowWidth: rowWidth > 0 ? rowWidth : maxWidth
         )
         // [T-ios-wholemessage-leading] `alignment: .leading`, like every other
         // bridged wrapper (header :291, block :344, footer :517). Without it the

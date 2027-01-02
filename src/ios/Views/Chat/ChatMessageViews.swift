@@ -240,6 +240,12 @@ struct ChatMessageRow: View {
     var onRevertCompact: (() -> Void)?
     var browserPool: BrowserTabPool?
     var toolSnapshots: [ToolSnapshotItem] = []
+    /// [batch23-B] The message list's content-width cap for this row
+    /// (0 = unknown, e.g. export rendering). The sent-attachment grid
+    /// chunks its rows from it — the same width the height estimator
+    /// measures with — instead of measuring itself with a
+    /// GeometryReader inside the cell.
+    var rowWidth: CGFloat = 0
     @State private var showUsage = false
     @State private var showCompactSummary = false
     /// [T-ios-delete-from-message] Confirmation gate for the suffix delete.
@@ -430,12 +436,20 @@ struct ChatMessageRow: View {
             Spacer(minLength: 60)
 
             VStack(alignment: .trailing, spacing: 6) {
-                // User-attached files above the text bubble
+                // User-attached files above the text bubble.
+                // [batch23-B] Grid width = row width − 32 (row padding)
+                // − 60 (the Spacer above), the exact available width
+                // `measureUserBubbleHeight` feeds the tile metrics.
                 if !message.attachments.isEmpty {
-                    UserAttachmentList(attachments: message.attachments, searchMessageId: message.id)
+                    UserAttachmentList(
+                        attachments: message.attachments,
+                        searchMessageId: message.id,
+                        availableWidth: rowWidth > 0 ? rowWidth - 32 - 60 : nil)
                 } else if !message.inputAttachments.isEmpty {
                     // Queued message: show previews from cache before queue drain
-                    QueuedAttachmentPreview(attachments: message.inputAttachments)
+                    QueuedAttachmentPreview(
+                        attachments: message.inputAttachments,
+                        availableWidth: rowWidth > 0 ? rowWidth - 32 - 60 : nil)
                 }
 
                 if !userDisplayText.isEmpty {

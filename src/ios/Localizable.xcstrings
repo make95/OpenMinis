@@ -20697,6 +20697,29 @@
         }
       }
     },
+    "Advertisement" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Advertisement"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "广告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "廣告"
+          }
+        }
+      }
+    },
     "After" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24739,6 +24762,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "還有 %lld 項"
+          }
+        }
+      }
+    },
+    "Animation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "动画"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動畫"
           }
         }
       }
@@ -34419,6 +34465,29 @@
         }
       }
     },
+    "Character" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Character"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "角色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "角色"
+          }
+        }
+      }
+    },
     "Characters" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34438,6 +34507,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "字元額度"
+          }
+        }
+      }
+    },
+    "Characters and Animation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Characters and Animation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "角色与动画"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "角色與動畫"
           }
         }
       }
@@ -36191,6 +36283,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "启动时检测一次 make95/OpenMinis 的 GitHub Release 最新版本。"
+          }
+        }
+      }
+    },
+    "Child" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Child"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儿童"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兒童"
           }
         }
       }
@@ -41748,6 +41863,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "指令會以你的 Linux 使用者身分在所選發行版中執行，可以修改你的 Linux 檔案並使用網路。開啟「限制 Windows 存取」後，指令在你的 Windows 檔案中只能看到此對話的工作區，不能啟動 Windows 程式，也不能使用 sudo。"
+          }
+        }
+      }
+    },
+    "Companions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Companions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "陪伴"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "陪伴"
           }
         }
       }
@@ -63102,6 +63240,29 @@
         }
       }
     },
+    "Education and Training" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Education and Training"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "教育与培训"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "教育與培訓"
+          }
+        }
+      }
+    },
     "Effective model" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -63240,6 +63401,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "耗時"
+          }
+        }
+      }
+    },
+    "Elderly" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elderly"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "老年"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "老年"
           }
         }
       }
@@ -64323,6 +64507,75 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請先填寫 Client ID 與兩個端點。"
+          }
+        }
+      }
+    },
+    "Entertainment" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entertainment"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "娱乐"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "娛樂"
+          }
+        }
+      }
+    },
+    "Enterprise" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enterprise"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "企业"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "企業"
+          }
+        }
+      }
+    },
+    "Entertainment and TV" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entertainment and TV"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "娱乐与电视"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "娛樂與電視"
           }
         }
       }
@@ -76947,6 +77200,29 @@
         }
       }
     },
+    "Healthcare" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Healthcare"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "医疗健康"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "醫療健康"
+          }
+        }
+      }
+    },
     "Hi! This is Minis testing text to speech." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -81095,6 +81371,29 @@
         }
       }
     },
+    "Informative and Educational" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Informative and Educational"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "资讯与教育"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "資訊與教育"
+          }
+        }
+      }
+    },
     "Input font size" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -82397,6 +82696,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "互動類型"
+          }
+        }
+      }
+    },
+    "Interactive Media" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interactive Media"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "互动媒体"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "互動媒體"
           }
         }
       }
@@ -92640,6 +92962,29 @@
         }
       }
     },
+    "Middle Aged" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Middle Aged"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中年"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中年"
+          }
+        }
+      }
+    },
     "Migrate…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -98355,6 +98700,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "設定 › 環境變數中的名稱，以逗號分隔。"
+          }
+        }
+      }
+    },
+    "Narrative and Story" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Narrative and Story"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "叙事与故事"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "敘事與故事"
           }
         }
       }
@@ -113855,6 +114223,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "或者以檔案傳送"
+          }
+        }
+      }
+    },
+    "Original" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原创"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原創"
           }
         }
       }
@@ -155235,6 +155626,29 @@
         }
       }
     },
+    "Social Media" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Social Media"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "社交媒体"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "社群媒體"
+          }
+        }
+      }
+    },
     "Some models (Claude, GPT and others) use other OpenCode interfaces; a few models in the list may not work for chat." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -165446,6 +165860,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有工作正在執行"
+          }
+        }
+      }
+    },
+    "Teenager" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teenager"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "青少年"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "青少年"
           }
         }
       }
@@ -201296,6 +201733,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你正在操作"
+          }
+        }
+      }
+    },
+    "Young Adult" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Young Adult"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "青年"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "青年"
           }
         }
       }

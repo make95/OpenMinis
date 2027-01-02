@@ -185,12 +185,23 @@ extension CollectionViewMessageListV3.Coordinator {
             switch item {
             case .wholeMessage(let id):
                 guard let m = msg(id), m.role == .user else { return nil }
-                let content = m.content, attachments = m.attachments.count
+                let content = m.content
+                // [batch23-B] Effective attachment count (queued rows
+                // carry theirs in inputAttachments) plus the lone-media
+                // flag: one large image tile and one file tile measure
+                // differently, so a count-only key would cross heights
+                // between them.
+                let attachments = m.attachments.isEmpty
+                    ? m.inputAttachments.count : m.attachments.count
+                let singleMedia = UserAttachmentTileMetrics.isSingleMedia(
+                    attachments: m.attachments,
+                    inputAttachments: m.inputAttachments)
                 // [T-queued-bubble-height-after-drain] Queued and sent wrap at
                 // different widths - never share a cross-load height.
                 let queued = m.isQueued
-                signature = (content.utf8.count &* 31 &+ attachments) &* 2 &+ (queued ? 1 : 0)
-                build = { "w|\(queued ? "q|" : "")\(attachments)|\(content.utf8.count)|\(content.hashValue)" }
+                signature = ((content.utf8.count &* 31 &+ attachments) &* 2
+                             &+ (queued ? 1 : 0)) &* 2 &+ (singleMedia ? 1 : 0)
+                build = { "w|\(queued ? "q|" : "")\(attachments)\(singleMedia ? "m" : "")|\(content.utf8.count)|\(content.hashValue)" }
             case .assistantBlock(let mid, let bid):
                 guard let b = msg(mid)?.blocks.first(where: { $0.id == bid }) else { return nil }
                 let expanded: Bool
@@ -254,10 +265,12 @@ extension CollectionViewMessageListV3.Coordinator {
                     //     estimated 0 + 44 = 44pt against a real ~70pt — a 26pt
                     //     UNDER-estimate, the harmful direction and by far the
                     //     largest of the three errors in this path.
-                    let attachCount = msg.attachments.isEmpty
-                        ? msg.inputAttachments.count : msg.attachments.count
+                    // [batch23-B] Kind-aware: a lone image/video is the
+                    // large tile, and rows cap at four — both inside the
+                    // shared metrics, mirroring the grid renderer.
                     let imgH = UserAttachmentTileMetrics.blockHeight(
-                        count: attachCount,
+                        attachments: msg.attachments,
+                        inputAttachments: msg.inputAttachments,
                         availableWidth: width - 32 /*cell*/ - 60 /*Spacer*/
                     )
                     return imgH + 44

@@ -129,8 +129,11 @@ extension CollectionViewMessageListV3.Coordinator {
             let withdrawButtonWidth: CGFloat = message.isQueued ? (22 /*icon*/ + 6 /*HStack spacing*/) : 0
             let usableTextWidth = max(cvWidth - 32 /*cell*/ - 60 /*Spacer*/ - 28 /*bubble pad*/ - withdrawButtonWidth, 80)
 
+            // [batch23-B] Kind-aware (lone media = large tile, rows cap
+            // at four), mirroring the grid renderer exactly.
             let attachH = UserAttachmentTileMetrics.blockHeight(
-                count: attachCount,
+                attachments: message.attachments,
+                inputAttachments: message.inputAttachments,
                 availableWidth: cvWidth - 32 /*cell*/ - 60 /*Spacer*/
             )
 
@@ -144,7 +147,13 @@ extension CollectionViewMessageListV3.Coordinator {
             // (which differ by the withdraw button's 28pt) can't share a cached
             // measurement — the entry is invalidated implicitly when the queue
             // drains. Stated here because that is load-bearing, not incidental.
-            let key = "\(text.count)|\(Int(usableTextWidth))|\(Int(fontSize))|\(attachCount)|\(text.hashValue)"
+            // [batch23-B] The lone-media flag is part of the key: one
+            // large image tile and one file tile share a count but not
+            // a height.
+            let singleMedia = UserAttachmentTileMetrics.isSingleMedia(
+                attachments: message.attachments,
+                inputAttachments: message.inputAttachments)
+            let key = "\(text.count)|\(Int(usableTextWidth))|\(Int(fontSize))|\(attachCount)\(singleMedia ? "m" : "")|\(text.hashValue)"
             if let cached = cache[key] {
                 return cached
             }

@@ -865,10 +865,15 @@ enum VoiceVendorCatalog {
     /// 1, converted here — page=1 skipped the whole first page), the
     /// category parameter is spelled `categroy` upstream, `tts=true`
     /// keeps TTS-compatible voices, and `language` is a locale code.
+    /// [batch23-B] `language` filters by the voice's language; there is
+    /// no display-locale parameter, so `appLanguage` only steers which
+    /// name/description fields the parser prefers when a row carries
+    /// localised variants.
     static func fineVoices(key apiKey: String?, baseURL: String,
                            page: Int = 1,
                            language: String? = nil,
                            keyword: String? = nil,
+                           appLanguage: String = "en",
                            providerId: String? = nil) async throws -> [VoiceCatalogItem] {
         let key = try requireKey(apiKey, vendor: "FineVoice")
         var query: [(String, String)] = [("page", "\(max(1, page) - 1)"),
@@ -883,7 +888,7 @@ enum VoiceVendorCatalog {
                                      url: url(fineVoiceBase(fromBaseURL: baseURL) + "/v1/voice/pagevoices",
                                               query: query),
                                      method: "GET", apiKey: key)
-        return try parseFineVoiceVoices(data)
+        return try parseFineVoiceVoices(data, appLanguage: appLanguage)
     }
 
     /// `POST {base}/v1/voice/train` — clone a voice. FineVoice's API takes a
@@ -1705,7 +1710,21 @@ extension VoiceVendorCatalog {
         }
     }
 
-    private static func parseFineVoiceVoices(_ data: Data) throws -> [VoiceCatalogItem] {
+    /// [batch23-B] FineVoice names are English / English+digits slugs and
+    /// the documented API offers no display-language parameter (`language`
+    /// on pagevoices is a voice-language FILTER; the response schema is
+    /// undocumented — verified against api.finevoice.ai List AI Voices,
+    /// 2027-01-02). So no Chinese name is invented here. What the row
+    /// does carry is surfaced instead: a localised name/description field
+    /// when the reply happens to include one (preferred in the app
+    /// language, and a Chinese description is preferred over an English
+    /// one for a Chinese app), then description, category, gender, age,
+    /// style and tags as the subtitle — the same fields the finevoice.ai
+    /// library cards show under each name. Search covers all of it
+    /// through `description`.
+    /// Internal (not private) for the standalone tests.
+    static func parseFineVoiceVoices(_ data: Data,
+                                     appLanguage: String = "en") throws -> [VoiceCatalogItem] {
         guard let rows = rows(in: data) else {
             throw VoiceCatalogError.invalidResponse(vendor: "FineVoice",
                                                     detail: AppLocalized("no voice list in the response", comment: "Voice catalog parse failure"))
@@ -1719,14 +1738,173 @@ extension VoiceVendorCatalog {
                                              "model_name", "slug", "name", "title",
                                              "id", "uuid"]),
                   seen.insert(id).inserted else { return nil }
+            let plainName = firstString(row, ["title", "name", "voiceName", "voice_name",
+                                              "displayName", "display_name", "nickName"])
+            let title = fineVoiceLocalizedField(
+                row, bases: ["name", "title", "voiceName", "displayName"],
+                appLanguage: appLanguage) ?? plainName ?? id
+            var parts: [String] = []
+            func add(_ value: String?) {
+                guard let value, !value.isEmpty,
+                      value != title, value != id,
+                      !parts.contains(value) else { return }
+                parts.append(value)
+            }
+            // Description first (the readable line), Chinese preferred
+            // for a Chinese app when both are present.
+            add(fineVoiceDescription(row, appLanguage: appLanguage))
+            // The plain (English) name stays searchable/visible when a
+            // localised title replaced it.
+            if title != plainName { add(plainName) }
+            for keys in [["primary_category", "primaryCategory", "category",
+                          "categroy", "sub_category", "subCategory"],
+                         ["gender"], ["age"], ["style"], ["accent"]] {
+                if let value = firstString(row, keys) {
+                    add(fineVoiceTagLabel(value))
+                }
+            }
+            for tag in fineVoiceTags(row) {
+                add(fineVoiceTagLabel(tag))
+            }
             return VoiceCatalogItem(
                 id: id,
-                title: firstString(row, ["title", "name", "voiceName", "voice_name",
-                                          "displayName", "display_name", "nickName"]) ?? id,
-                description: firstString(row, ["description", "desc", "intro", "remark"]) ?? "",
+                title: title,
+                description: parts.joined(separator: " · "),
                 language: language(in: row) ?? "",
                 sampleURL: sampleURL(in: row))
         }
+    }
+
+    /// A field localised for `appLanguage`, when the row carries one:
+    /// `name_zh` / `nameZh` / `zh_name` (and `chineseName` for zh),
+    /// likewise for the other bases. Nil when absent — the caller falls
+    /// back to the plain field, never to an invented translation.
+    private static func fineVoiceLocalizedField(_ row: [String: Any],
+                                                bases: [String],
+                                                appLanguage: String) -> String? {
+        let lang = appLanguage.lowercased()
+        guard lang.count == 2 else { return nil }
+        var keys: [String] = []
+        for base in bases {
+            keys += ["\(base)_\(lang)", "\(base)\(lang.capitalized)",
+                     "\(lang)_\(base)", "\(base)-\(lang)"]
+        }
+        if lang == "zh" {
+            // Name-shaped extras only for name bases, description-shaped
+            // only for description bases — never cross the two.
+            if bases.contains("name") {
+                keys += ["chineseName", "cnName", "name_cn", "nameCn"]
+            }
+            if bases.contains("description") {
+                keys += ["chineseDescription", "cnDescription"]
+            }
+        }
+        return firstString(row, keys)
+    }
+
+    /// The row's description, preferring a localised one, then — for a
+    /// Chinese app — any description field that actually contains
+    /// Chinese over an English one, then the first present.
+    private static func fineVoiceDescription(_ row: [String: Any],
+                                             appLanguage: String) -> String? {
+        if let localized = fineVoiceLocalizedField(
+            row, bases: ["description", "desc", "intro"],
+            appLanguage: appLanguage) {
+            return localized
+        }
+        let candidates = ["description", "desc", "intro", "remark"]
+            .compactMap { firstString(row, [$0]) }
+        if appLanguage.lowercased() == "zh",
+           let chinese = candidates.first(where: containsCJK) {
+            return chinese
+        }
+        return candidates.first
+    }
+
+    private static func containsCJK(_ value: String) -> Bool {
+        value.unicodeScalars.contains {
+            (0x4E00...0x9FFF).contains($0.value)
+                || (0x3400...0x4DBF).contains($0.value)
+        }
+    }
+
+    /// `tags` / `labels` as a list of strings (or `{name|value|label}`
+    /// objects), or one comma-separated string.
+    private static func fineVoiceTags(_ row: [String: Any]) -> [String] {
+        for key in ["tags", "labels", "tag"] {
+            if let list = row[key] as? [Any] {
+                let values = list.compactMap { entry -> String? in
+                    if let value = entry as? String { return value }
+                    if let dict = entry as? [String: Any] {
+                        return firstString(dict, ["name", "value", "label", "title"])
+                    }
+                    return nil
+                }.map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty }
+                if !values.isEmpty { return values }
+            }
+            if let value = firstString(row, [key]) {
+                return value.split(separator: ",")
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty }
+            }
+        }
+        return []
+    }
+
+    /// A category / gender / age / style value as a readable label:
+    /// known FineVoice enum slugs (the documented `primary_category`
+    /// values, gender, the website's age bands) localise through the
+    /// app's own strings — these are UI labels, not voice names — and
+    /// anything else is prettified (`voice-actor` → `Voice Actor`)
+    /// rather than dropped.
+    private static func fineVoiceTagLabel(_ raw: String) -> String {
+        let slug = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "_", with: "-")
+            .replacingOccurrences(of: " ", with: "-")
+        switch slug {
+        case "male": return AppLocalized("Male", comment: "Voice library tag: male voice")
+        case "female": return AppLocalized("Female", comment: "Voice library tag: female voice")
+        case "child", "children", "kid": return AppLocalized("Child", comment: "Voice library tag: child voice")
+        case "teen", "teenager": return AppLocalized("Teenager", comment: "Voice library tag: teenage voice")
+        case "young", "young-adult": return AppLocalized("Young Adult", comment: "Voice library tag: young adult voice")
+        case "middle-aged", "middle-age": return AppLocalized("Middle Aged", comment: "Voice library tag: middle aged voice")
+        case "elderly", "old", "senior": return AppLocalized("Elderly", comment: "Voice library tag: elderly voice")
+        case "social-media": return AppLocalized("Social Media", comment: "Voice library category")
+        case "advertisement", "advertising", "ads": return AppLocalized("Advertisement", comment: "Voice library category")
+        case "characters-and-animation": return AppLocalized("Characters and Animation", comment: "Voice library category")
+        case "entertainment-and-tv": return AppLocalized("Entertainment and TV", comment: "Voice library category")
+        case "informative-and-educational": return AppLocalized("Informative and Educational", comment: "Voice library category")
+        case "narrative-and-story", "narration": return AppLocalized("Narrative and Story", comment: "Voice library category")
+        case "interactive-media": return AppLocalized("Interactive Media", comment: "Voice library category")
+        case "healthcare": return AppLocalized("Healthcare", comment: "Voice library category")
+        case "companions", "companion": return AppLocalized("Companions", comment: "Voice library category")
+        case "education-training", "education-and-training": return AppLocalized("Education and Training", comment: "Voice library category")
+        case "enterprise": return AppLocalized("Enterprise", comment: "Voice library category")
+        case "original": return AppLocalized("Original", comment: "Voice library tag: original voice")
+        case "character": return AppLocalized("Character", comment: "Voice library tag: character voice")
+        case "animation": return AppLocalized("Animation", comment: "Voice library category")
+        case "entertainment": return AppLocalized("Entertainment", comment: "Voice library category")
+        default:
+            // Already readable (contains CJK, or a capitalised phrase):
+            // keep the vendor's own wording.
+            if containsCJK(raw) || raw.contains(" ") { return raw }
+            return slug.split(separator: "-")
+                .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+                .joined(separator: " ")
+        }
+    }
+
+    /// A voice's language code as a name in the app language
+    /// (`zh-CN` → 中文（中国） in a Chinese app), for the library row.
+    /// Falls back to the raw code when it is not a recognisable locale.
+    static func localizedLanguageName(_ language: String,
+                                      appLanguage: String) -> String {
+        let code = languageCodes(in: language).first ?? ""
+        guard !code.isEmpty, code != "multi" else { return language }
+        let locale = Locale(identifier: appLanguage)
+        return locale.localizedString(forIdentifier: code) ?? language
     }
 
     private static func parseElevenVoices(_ data: Data) throws -> [VoiceCatalogItem] {
