@@ -245,34 +245,44 @@ extension ChatStore {
     }
 
     /// Extract a snippet around the first keyword match, up to maxLength characters.
+    // BEGIN keywordSnippet
     private static func keywordSnippet(from text: String, keywords: [String], maxLength: Int) -> String {
-        guard !text.isEmpty else { return "" }
-        let lower = text.lowercased()
+        guard !text.isEmpty, maxLength > 0 else { return "" }
 
-        // Find earliest keyword match position
-        var earliest = text.count
-        for kw in keywords {
-            if let range = lower.range(of: kw.lowercased()) {
-                let pos = text.distance(from: text.startIndex, to: range.lowerBound)
-                earliest = min(earliest, pos)
+        // [batch24] Search the ORIGINAL text case-insensitively. The
+        // old code searched a lowercased copy and then used that
+        // copy's indices on the original: lowercasing can change the
+        // scalar layout (İ → i̇, ligatures, combining sequences,
+        // emoji), so the borrowed index could land mid-grapheme or
+        // past the end and `distance(from:to:)` trapped in
+        // String.index(after:) — the 1.16-3 EXC_BREAKPOINT in
+        // SessionsOffloadBridge.searchMessages. Every index below
+        // belongs to `text`, and every offset is limitedBy-clamped.
+        var earliest: String.Index?
+        for kw in keywords where !kw.isEmpty {
+            if let range = text.range(of: kw, options: .caseInsensitive),
+               earliest == nil || range.lowerBound < earliest! {
+                earliest = range.lowerBound
             }
         }
 
-        if earliest == text.count {
+        guard let matchStart = earliest else {
             // No match found in extracted text, return head
             return String(text.prefix(maxLength))
         }
 
-        // Center snippet around the match
+        // Center snippet around the match, grapheme-safe.
         let halfWindow = maxLength / 2
-        let start = max(0, earliest - halfWindow)
-        let startIdx = text.index(text.startIndex, offsetBy: start)
-        let endIdx = text.index(startIdx, offsetBy: min(maxLength, text.distance(from: startIdx, to: text.endIndex)))
+        let startIdx = text.index(matchStart, offsetBy: -halfWindow,
+                                  limitedBy: text.startIndex) ?? text.startIndex
+        let endIdx = text.index(startIdx, offsetBy: maxLength,
+                                limitedBy: text.endIndex) ?? text.endIndex
         var snippet = String(text[startIdx..<endIdx])
-        if start > 0 { snippet = "…" + snippet }
+        if startIdx > text.startIndex { snippet = "…" + snippet }
         if endIdx < text.endIndex { snippet += "…" }
         return snippet
     }
+    // END keywordSnippet
 
     /// Load a page of messages for a session, ordered by sort_order ASC.
     /// `maxChars` caps each message's text length; if truncated, `truncated`
