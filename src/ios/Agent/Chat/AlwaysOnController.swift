@@ -135,6 +135,8 @@ final class AlwaysOnController: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private let monitor = UserActivityMonitor()
     private var started = false
+    /// [batch24] Coalescing flag for the deferred defaults refresh.
+    private var defaultsRefreshScheduled = false
 
     private init() {
         sessionOverrides = Self.loadOverrides()
@@ -320,8 +322,16 @@ final class AlwaysOnController: ObservableObject {
             .store(in: &cancellables)
         let center = NotificationCenter.default
         // Keep Screen Awake written from Settings or `minis-config set chat.keepScreenAwake`.
+        // [batch24] Deferred + coalesced, never synchronous:
+        // didChangeNotification arrives inline on the writer's stack,
+        // which can be inside SwiftUI layout/measurement (the 1.16-2
+        // cold-launch crash: boundingRect -> registerDefaults -> a
+        // defaults observer publishing synchronously -> graph
+        // re-entrancy precondition_failure). refresh() writes
+        // @Published state (visibleEffective / visibleScreenSaverNow /
+        // isShowing), so it must land on the next runloop turn.
         observers.append(center.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { AlwaysOnController.shared.refresh(reason: "defaults") }
+            MainActor.assumeIsolated { AlwaysOnController.shared.scheduleDefaultsRefresh() }
         })
         observers.append(center.addObserver(forName: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AlwaysOnController.shared.refresh(reason: "voiceover") }
@@ -382,6 +392,21 @@ final class AlwaysOnController: ObservableObject {
         if SpeechRecognitionManager.shared.state == .recording { return "dictation" }
         if Self.alertIsPresented() { return "alert" }
         return nil
+    }
+
+    /// [batch24] Next-runloop, coalesced entry for the defaults
+    /// observer (see start()). Flag clears before refreshing so a
+    /// defaults write made during refresh schedules a fresh pass.
+    private func scheduleDefaultsRefresh() {
+        guard !defaultsRefreshScheduled else { return }
+        defaultsRefreshScheduled = true
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                let c = AlwaysOnController.shared
+                c.defaultsRefreshScheduled = false
+                c.refresh(reason: "defaults")
+            }
+        }
     }
 
     func refresh(reason: String) {

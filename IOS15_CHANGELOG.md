@@ -24,6 +24,13 @@
 构建成功且发布后，把占位符标题改成实际构建号与提交短 sha，避免
 后续构建把已发布条目误选为待发布条目。
 
+## ios15.4-b<待分配构建号>（提交 batch24-本次提交）— 2027-01-02 — 版本 1.16-4：紧急热修复冷启动连续闪退（batch 24）
+
+- **请直接装 1.16-4，不要停留在 1.16-2/1.16-3**：1.16-3 含同样的闪退风险。1.16-2 重启后连续闪退的根因：SwiftUI 布局测量（StyledTextLayoutDelegate.sizeThatFits → NSAttributedString.boundingRect）中系统字体排版器首次初始化写 UserDefaults（registerDefaults），同步触发 SessionLockStore 的 defaults 观察者 objectWillChange.send()，在图事务/测量中途重入刷新触发 AttributeGraph precondition_failure，冷启动必现。
+- 修复：SessionLockStore 的 UserDefaults 观察者绝不同步发布，改为合并后延迟到下一 runloop 再 send（设置变更仍刷新依赖视图，语义不变）；应用锁开关/超时 setter 的显式发布同样延迟。
+- 同类审计一并修复：FloatingWindowStore、AlwaysOnController、KeepScreenAwakeController 三个 defaults 观察者此前同步写 @Published/闲置计时器，现全部改为合并+延迟一轮 runloop，消除整类「测量中途同步发布」重入风险。自定义 Layout 的 sizeThatFits 均为纯测量、无状态写入。
+- 版本递增 1.16-4（CFBundleVersion 4），Release 标签/标题与 IPA 文件名同步含 1.16-4。
+
 ## ios15.4-b142（提交 06be753）— 2027-01-02 — 版本 1.16-3：检测更新多源/巨魔跳转 + 媒体网格 + 流式重叠自愈（batch 23）
 
 - 版本递增 1.16-3，Release 标签与 IPA 文件名同步。

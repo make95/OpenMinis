@@ -233,6 +233,8 @@ final class FloatingWindowStore: ObservableObject {
     private var presentedHosts: [UUID: UIViewController] = [:]
     private var cancellables: Set<AnyCancellable> = []
     private var lastEnabled = FloatingWindowSettings.isEnabled
+    /// [batch24] Coalescing flag for the deferred defaults-change check.
+    private var settingsChangeCheckScheduled = false
 
     /// Creates the store at app launch (MinisApp.init), so the background
     /// float handler below exists before any chat page does.
@@ -250,9 +252,17 @@ final class FloatingWindowStore: ObservableObject {
                 return FloatingWindowStore.shared.open(content, sessionKey: request.ownerSessionId) != nil
             }
         }
+        // [batch24] Deferred + coalesced, never synchronous:
+        // didChangeNotification arrives inline on the writer's stack,
+        // which can be inside SwiftUI layout/measurement (the 1.16-2
+        // cold-launch crash: boundingRect -> registerDefaults -> a
+        // defaults observer publishing synchronously -> graph
+        // re-entrancy precondition_failure). settingsMayHaveChanged()
+        // can closeAll() -> refresh() writes @Published state, so it
+        // must land on the next runloop turn, outside measurement.
         observers.append(NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { FloatingWindowStore.shared.settingsMayHaveChanged() }
+            MainActor.assumeIsolated { FloatingWindowStore.shared.scheduleSettingsMayHaveChanged() }
         })
         // Deleting or clearing a chat destroys its windows (also when it is
         // not on screen: a delete from the list, RPC or an iCloud tombstone).
@@ -654,6 +664,21 @@ final class FloatingWindowStore: ObservableObject {
         if unseen != unseenSessionKeys { unseenSessionKeys = unseen }
         FloatingPendingBadges.shared.update(unseen)
         FloatingWindowHost.shared.visibleWindowsDidChange(count: visibleWindows.count)
+    }
+
+    /// [batch24] Next-runloop, coalesced entry for the defaults
+    /// observer (see init). Flag clears before the check so a defaults
+    /// write made while handling it schedules a fresh check.
+    private func scheduleSettingsMayHaveChanged() {
+        guard !settingsChangeCheckScheduled else { return }
+        settingsChangeCheckScheduled = true
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                let store = FloatingWindowStore.shared
+                store.settingsChangeCheckScheduled = false
+                store.settingsMayHaveChanged()
+            }
+        }
     }
 
     private func settingsMayHaveChanged() {

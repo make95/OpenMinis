@@ -82,6 +82,9 @@ final class SessionLockStore: ObservableObject {
 
     private let defaults: UserDefaults
     private var defaultsObserver: NSObjectProtocol?
+    /// [batch24] Coalescing flag for the deferred defaults-change publish
+    /// (see `scheduleDefaultsChangePublish`).
+    private var defaultsChangePublishScheduled = false
 
     private init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -89,18 +92,49 @@ final class SessionLockStore: ObservableObject {
         // Settings UI writes `globalEnabled` / `idleTimeoutSeconds` via
         // @AppStorage which bypasses this object. Observe UserDefaults so
         // every dependent view re-renders when those keys change.
+        //
+        // [batch24] NEVER publish synchronously from this callback.
+        // `didChangeNotification` is delivered inline on the writer's
+        // stack, and the writer can be deep inside SwiftUI layout: the
+        // 1.16-2 cold-launch crash loop was StyledTextLayoutDelegate
+        // .sizeThatFits -> NSAttributedString.boundingRect ->
+        // NSTypesetter dispatch_once -> NSUserDefaults registerDefaults
+        // -> this observer -> objectWillChange.send() ->
+        // GraphHost.flushTransactions re-entered mid-measurement ->
+        // AG precondition_failure. Any defaults write that happens
+        // during a graph transaction / layout pass (system frameworks
+        // included) hits the same trap. Defer to the next runloop turn,
+        // coalesced, so the publish always lands outside measurement.
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: defaults,
             queue: .main
         ) { [weak self] _ in
-            self?.objectWillChange.send()
+            MainActor.assumeIsolated { self?.scheduleDefaultsChangePublish() }
         }
     }
 
     deinit {
         if let defaultsObserver {
             NotificationCenter.default.removeObserver(defaultsObserver)
+        }
+    }
+
+    /// [batch24] Publish a defaults-driven change on the next runloop
+    /// turn, coalescing bursts (one defaults write can fire the
+    /// notification several times, and several writes land per turn).
+    /// The flag clears BEFORE sending, so a defaults write triggered by
+    /// a subscriber during the send schedules a fresh deferred publish
+    /// instead of recursing synchronously or being swallowed.
+    private func scheduleDefaultsChangePublish() {
+        guard !defaultsChangePublishScheduled else { return }
+        defaultsChangePublishScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.defaultsChangePublishScheduled = false
+                self.objectWillChange.send()
+            }
         }
     }
 
@@ -268,7 +302,8 @@ final class SessionLockStore: ObservableObject {
         get { defaults.object(forKey: SessionLockDefaultsKey.appLockEnabled) as? Bool ?? false }
         set {
             defaults.set(newValue, forKey: SessionLockDefaultsKey.appLockEnabled)
-            objectWillChange.send()
+            // [batch24] Deferred, not synchronous: see init observer.
+            scheduleDefaultsChangePublish()
         }
     }
 
@@ -276,7 +311,8 @@ final class SessionLockStore: ObservableObject {
         get { defaults.object(forKey: SessionLockDefaultsKey.appLockIdleSeconds) as? Int ?? -1 }
         set {
             defaults.set(newValue, forKey: SessionLockDefaultsKey.appLockIdleSeconds)
-            objectWillChange.send()
+            // [batch24] Deferred, not synchronous: see init observer.
+            scheduleDefaultsChangePublish()
         }
     }
 

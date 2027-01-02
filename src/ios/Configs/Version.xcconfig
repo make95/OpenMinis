@@ -28,8 +28,8 @@
 // update checker parses both this form and the legacy 1.16 + build 1
 // form, so a running 1.16-1 correctly sees 1.16-2 as newer.
 
-MINIS_MARKETING_VERSION = 1.16-3
-MINIS_BUILD_NUMBER = 3
+MINIS_MARKETING_VERSION = 1.16-4
+MINIS_BUILD_NUMBER = 4
 
 MARKETING_VERSION = $(MINIS_MARKETING_VERSION)
 CURRENT_PROJECT_VERSION = $(MINIS_BUILD_NUMBER)

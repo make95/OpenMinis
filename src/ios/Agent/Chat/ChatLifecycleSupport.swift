@@ -312,6 +312,8 @@ final class KeepScreenAwakeController {
     private var foregroundObserver: NSObjectProtocol?
     private var lockHeld = false
     private var appInBackground = false
+    /// [batch24] Coalescing flag for the deferred defaults refresh.
+    private var defaultsRefreshScheduled = false
 
     private init() {}
 
@@ -331,11 +333,24 @@ final class KeepScreenAwakeController {
         // `UserDefaults.didChangeNotification` fires for every key in the
         // suite, which is very chatty but cheap — refresh() is idempotent
         // and short-circuits when shouldHoldLock matches the current state.
+        //
+        // [batch24] Deferred + coalesced anyway, never synchronous:
+        // the notification arrives inline on the writer's stack, which
+        // can be inside SwiftUI layout/measurement (the 1.16-2
+        // cold-launch crash loop). This controller publishes nothing —
+        // refresh() only flips the idle-timer lease — so it could not
+        // re-enter the graph itself, but writing
+        // UIApplication.isIdleTimerDisabled mid-measurement is the same
+        // class of surprise, and one runloop of latency is free. This
+        // also collapses the chatty per-key notifications into one
+        // refresh per turn.
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: nil, queue: .main
         ) { _ in
-            KeepScreenAwakeController.shared.refresh(reason: "defaults")
+            MainActor.assumeIsolated {
+                KeepScreenAwakeController.shared.scheduleDefaultsRefresh()
+            }
         }
 
         // Release the lock when the app is not in the foreground so we
@@ -366,6 +381,21 @@ final class KeepScreenAwakeController {
         }
 
         refresh(reason: "start")
+    }
+
+    /// [batch24] Next-runloop, coalesced entry for the defaults
+    /// observer (see start()). Flag clears before refreshing so a
+    /// defaults write made during refresh schedules a fresh pass.
+    private func scheduleDefaultsRefresh() {
+        guard !defaultsRefreshScheduled else { return }
+        defaultsRefreshScheduled = true
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                let c = KeepScreenAwakeController.shared
+                c.defaultsRefreshScheduled = false
+                c.refresh(reason: "defaults")
+            }
+        }
     }
 
     private func onScenePhaseChanged(background: Bool) {
