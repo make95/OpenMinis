@@ -151,7 +151,12 @@ let fine = try! VoiceVendorCatalog.parseFineVoiceVoices(json(
     #"{"data":{"list":[{"vid":"annie2","name":"Annie2","description":"Warm female narrator","desc":"温暖的女声旁白","primary_category":"narrative-and-story","gender":"female","age":"middle-aged","style":"calm","tags":["warm","voice-actor"],"language":"zh-CN"}]}}"#),
     appLanguage: "zh")
 CHECK("one voice parsed, id is the vid", fine.count == 1 && fine[0].id == "annie2")
-CHECK("no invented Chinese name: slug title kept", fine[0].title == "Annie2")
+// [batch24] No official Chinese name exists, so the title is a
+// readable distillation of the row's own fields and the vendor name
+// is kept as originalTitle — never presented as an official name.
+CHECK("derived Chinese title, vendor name kept small",
+      fine[0].title == "温柔中年女声" && fine[0].originalTitle == "Annie2",
+      "\(fine[0].title) / \(fine[0].originalTitle)")
 CHECK("Chinese description preferred for a Chinese app",
       fine[0].description.hasPrefix("温暖的女声旁白"), fine[0].description)
 CHECK("category/gender/age/style/tags in the subtitle",
@@ -174,6 +179,19 @@ CHECK("localised name/description preferred when the row carries them",
       fineLocal[0].title == "小安"
       && fineLocal[0].description.contains("温暖旁白")
       && fineLocal[0].description.contains("Annie2"), "\(fineLocal)")
+
+// [batch24] Subtitle search: Chinese terms match English fields and
+// vice versa; multi-term queries require every term.
+CHECK("search 女 matches Female field",
+      VoiceVendorCatalog.catalogItemMatches(fine[0], query: "女", appLanguage: "zh"))
+CHECK("search 温柔 matches Warm tag/description",
+      VoiceVendorCatalog.catalogItemMatches(fine[0], query: "温柔", appLanguage: "zh"))
+CHECK("search 温柔 女声 matches both terms",
+      VoiceVendorCatalog.catalogItemMatches(fine[0], query: "温柔 女声", appLanguage: "zh"))
+CHECK("search 男 does not match a female voice",
+      !VoiceVendorCatalog.catalogItemMatches(fine[0], query: "男", appLanguage: "zh"))
+CHECK("search original slug still matches",
+      VoiceVendorCatalog.catalogItemMatches(fine[0], query: "annie2", appLanguage: "zh"))
 
 CHECK("language code shown as a name in the app language",
       VoiceVendorCatalog.localizedLanguageName("zh-CN", appLanguage: "zh").contains("中文")

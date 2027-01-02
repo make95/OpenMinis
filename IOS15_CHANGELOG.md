@@ -29,6 +29,10 @@
 - **请直接装 1.16-4，不要停留在 1.16-2/1.16-3**：1.16-3 含同样的闪退风险。1.16-2 重启后连续闪退的根因：SwiftUI 布局测量（StyledTextLayoutDelegate.sizeThatFits → NSAttributedString.boundingRect）中系统字体排版器首次初始化写 UserDefaults（registerDefaults），同步触发 SessionLockStore 的 defaults 观察者 objectWillChange.send()，在图事务/测量中途重入刷新触发 AttributeGraph precondition_failure，冷启动必现。
 - 修复：SessionLockStore 的 UserDefaults 观察者绝不同步发布，改为合并后延迟到下一 runloop 再 send（设置变更仍刷新依赖视图，语义不变）；应用锁开关/超时 setter 的显式发布同样延迟。
 - 同类审计一并修复：FloatingWindowStore、AlwaysOnController、KeepScreenAwakeController 三个 defaults 观察者此前同步写 @Published/闲置计时器，现全部改为合并+延迟一轮 runloop，消除整类「测量中途同步发布」重入风险。自定义 Layout 的 sizeThatFits 均为纯测量、无状态写入。
+- 会话内小字全面跟随 app 语言：错误横幅（服务商报错主提示中文、原文保留可查，长按复制仍是原文）、压缩提示/分隔行（「此处之前的内容已压缩」「已压缩 N 条消息」）、工具预览标题（View app screenshot → 查看应用截图）、回退理由、工具描述兜底词；已存历史英文同样在显示层翻译。常见服务商错误（未填 Key/Key 无效/限流/上下文超限/余额不足/模型不存在/繁忙/超时）给出中文原因。
+- FineVoice 音色库搜索修复：服务端 keyword 对中文返回未过滤整页（搜「女/温柔」显示全部），现改为本地过滤全部副标题字段（名称/描述/分类/性别/年龄/风格/tags/语言/id）+ 跨语言同义词（温柔↔Warm、女↔Female），搜索时自动翻页找匹配、加载更多继续翻页。
+- FineVoice 标题中文显示：官方响应无中文名字段/别名（已复查），slug/UUID 标题按其副标题提炼中文短标题（如温柔中年女声、沉稳中年男声），原名小字保留且可搜，不冒充官方名；风格词（Warm/Calm 等）副标题本地化。
+- 所有语音服务官方音色库搜索框加半透明占位提示（按各库搜索范围个性化，如「搜名称、描述或关键词，如：温柔 女声」），输入后隐藏、清空恢复；导入音色组搜索同步。
 - 版本递增 1.16-4（CFBundleVersion 4），Release 标签/标题与 IPA 文件名同步含 1.16-4。
 
 ## ios15.4-b142（提交 06be753）— 2027-01-02 — 版本 1.16-3：检测更新多源/巨魔跳转 + 媒体网格 + 流式重叠自愈（batch 23）

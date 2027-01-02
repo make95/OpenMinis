@@ -45,7 +45,11 @@ enum ChatSearchDisplayText {
     /// file / action.
     static func toolCapsule(_ block: AssistantBlock) -> String {
         if let control = HelperBlockInfo.controlSummary(block) { return control }
-        if let summary = block.toolSummary, !summary.isEmpty { return summary }
+        if let summary = block.toolSummary, !summary.isEmpty {
+            // [batch24] Stock English tool titles ("View app
+            // screenshot") read in the app language.
+            return ChatSystemText.localizedToolTitle(summary)
+        }
         return block.toolDescription
     }
 
@@ -70,7 +74,11 @@ enum ChatSearchDisplayText {
             if reasonLines.count <= 9 { return reasonLines }
             return Array(reasonLines.prefix(4)) + [AppLocalized("⋯ \(reasonLines.count - 8) more")] + Array(reasonLines.suffix(4))
         }()
-        return InfoLines(reasons: displayReasons, switched: switchedLine)
+        // [batch24] Fallback reasons are stored canonical English
+        // ("⚠️ <model> (<provider>): Provider error: …"); display them
+        // in the app language.
+        return InfoLines(reasons: displayReasons.map(ChatSystemText.localized),
+                         switched: switchedLine)
     }
 
     /// The agent callback card's headline: "<kind> · <title>". Only the title

@@ -680,32 +680,32 @@ final class AssistantBlock: Identifiable, ObservableObject {
                 let firstLine = content.prefix(while: { $0 != "\n" })
                 return String(firstLine.dropFirst(2))
             }
-            return "Shell command"
+            return AppLocalized("Shell command", comment: "Tool capsule fallback: shell command")
         case .browserTool(let action):
             if !action.isEmpty { return action }
             if content.hasPrefix("Browser: ") {
                 let firstLine = content.prefix(while: { $0 != "\n" })
                 return String(firstLine.dropFirst(9))
             }
-            return "Browser action"
+            return AppLocalized("Browser action", comment: "Tool capsule fallback: browser action")
         case .fileReadTool(let path):
             let name = (path as NSString).lastPathComponent
-            return (!path.isEmpty && name != "/" && name.contains(".")) ? name : "Read file"
+            return (!path.isEmpty && name != "/" && name.contains(".")) ? name : AppLocalized("Read file", comment: "Tool capsule fallback: read a file")
         case .fileWriteTool(let path):
             let name = (path as NSString).lastPathComponent
-            return (!path.isEmpty && name != "/" && name.contains(".")) ? name : "Write file"
+            return (!path.isEmpty && name != "/" && name.contains(".")) ? name : AppLocalized("Write file", comment: "Tool capsule fallback: write a file")
         case .delegateTool(let title):
             return title.isEmpty ? (ToolDisplayTitle.fixed(forToolName: SubAgentDefinition.toolName) ?? "") : title
         case .userAskTool:
             return ToolDisplayTitle.fixed(forToolName: UserAskTool.name) ?? ""
         case .fileEditTool(let path):
             let name = (path as NSString).lastPathComponent
-            return (!path.isEmpty && name != "/" && name.contains(".")) ? name : "Edit file"
+            return (!path.isEmpty && name != "/" && name.contains(".")) ? name : AppLocalized("Edit file", comment: "Tool capsule fallback: edit a file")
         case .readImageTool(let path):
             let name = (path as NSString).lastPathComponent
-            return (!path.isEmpty && name != "/" && name.contains(".")) ? name : "Read image"
+            return (!path.isEmpty && name != "/" && name.contains(".")) ? name : AppLocalized("Read image", comment: "Tool capsule fallback: read an image")
         case .memoryTool(let action):
-            return action.isEmpty ? "Memory" : action
+            return action.isEmpty ? AppLocalized("Memory", comment: "Tool capsule fallback: memory") : action
         case .info:
             return ""
         }

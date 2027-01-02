@@ -201,7 +201,9 @@ struct BridgedAssistantFooterV3: View {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.red)
-                SearchHighlightText(error, key: ChatSearchUnitKey(messageId: message.id, blockId: nil, field: .footerError))
+                // [batch24] Localised main line, vendor original kept;
+                // Copy Error still copies the raw stored error.
+                SearchHighlightText(ChatSystemText.localized(error), key: ChatSearchUnitKey(messageId: message.id, blockId: nil, field: .footerError))
                     .font(.caption).foregroundStyle(.red).lineLimit(2)
             }
             .contentShape(Rectangle())

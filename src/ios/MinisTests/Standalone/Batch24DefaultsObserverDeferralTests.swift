@@ -84,5 +84,42 @@ check("MINIS_MARKETING_VERSION = 1.16-4",
 check("MINIS_BUILD_NUMBER = 4",
       version.contains("MINIS_BUILD_NUMBER = 4"))
 
+
+print("[4] Session system text localises at display (batch24 supplement)")
+let appLoc = source("Shared/AppLocalization.swift")
+let msgViews = source("Views/Chat/ChatMessageViews.swift")
+let footer = source("Agent/MessageList/CollectionViewMessageListV3/Cells/BridgedAssistantFooterV3.swift")
+let searchUnits = source("Agent/Chat/ChatSearchUnits.swift")
+check("ChatSystemText covers provider/compaction/tool-title text",
+      appLoc.contains("enum ChatSystemText")
+      && appLoc.contains("Already compacted up to this point.")
+      && appLoc.contains("View app screenshot")
+      && appLoc.contains("Original error"))
+check("divider/system/error rows render through ChatSystemText",
+      msgViews.components(separatedBy: "ChatSystemText.localized").count - 1 >= 3
+      && footer.contains("ChatSystemText.localized(error)"))
+check("fallback reasons + tool capsule titles localise",
+      searchUnits.contains("displayReasons.map(ChatSystemText.localized)")
+      && searchUnits.contains("ChatSystemText.localizedToolTitle(summary)"))
+
+print("[5] FineVoice subtitle search + Chinese titles + prompts")
+let catalog = source("Providers/Voice/VoiceVendorCatalog.swift")
+let sections = source("Views/Providers/VoiceServiceVendorSections.swift")
+check("FineVoice never sends server keyword; local filter always on",
+      sections.contains("keyword: nil,")
+      && sections.contains("vendor.searchesLocally || vendor == .fineVoice")
+      && sections.contains("catalogItemMatches"))
+check("matcher covers all fields with synonyms",
+      catalog.contains("static func catalogItemMatches")
+      && catalog.contains("\"温柔\": [\"warm\"")
+      && catalog.contains("item.originalTitle"))
+check("derived Chinese title keeps vendor name small",
+      catalog.contains("fineVoiceDerivedChineseTitle")
+      && sections.contains("item.originalTitle"))
+check("every library has a search prompt hint",
+      sections.contains("var searchPrompt")
+      && sections.contains("prompt: vendor.searchPrompt")
+      && sections.contains("gentle female voice"))
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

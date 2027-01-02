@@ -356,7 +356,9 @@ struct ChatMessageRow: View {
                     Image(systemName: "arrow.down.right.and.arrow.up.left")
                         .font(.system(size: 10))
                 }
-                SearchHighlightText(message.content, key: searchKey())
+                // [batch24] Stored canonical English, displayed in the
+                // app language (see ChatSystemText).
+                SearchHighlightText(ChatSystemText.localized(message.content), key: searchKey())
                     .font(.system(size: 12, weight: .medium))
                 if !message.isCompactLoading && message.compactSummary != nil {
                     Button {
@@ -400,7 +402,7 @@ struct ChatMessageRow: View {
                     Image(systemName: icon)
                         .font(.system(size: 10))
                 }
-                SearchHighlightText(message.content, key: searchKey())
+                SearchHighlightText(ChatSystemText.localized(message.content), key: searchKey())
                     .font(.system(size: 12, weight: .medium))
                     .multilineTextAlignment(.center)
             }
@@ -822,7 +824,9 @@ struct ChatMessageRow: View {
                 // needs an explicit invalidateHeight round trip (see the
                 // stale-height family in CollectionViewMessageListV3). A static
                 // limit is measured correctly at first layout and cannot desync.
-                Text(error)
+                // [batch24] Localised main line, vendor original kept;
+                // Copy Error below still copies the raw stored error.
+                Text(ChatSystemText.localized(error))
                     .font(.caption)
                     .foregroundStyle(.red)
                     .lineLimit(8)

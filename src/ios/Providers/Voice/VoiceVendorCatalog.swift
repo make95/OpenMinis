@@ -336,6 +336,12 @@ struct VoiceVendorSettings: Codable, Equatable, Sendable {
 struct VoiceCatalogItem: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
+    /// [batch24] The vendor's own name when `title` is a readable
+    /// title derived from the subtitle fields (FineVoice slug / UUID
+    /// names in a Chinese app); empty when title IS the vendor name.
+    /// Shown small under the title and kept searchable — the derived
+    /// title is never presented as an official name.
+    var originalTitle: String = ""
     /// Empty when the vendor sent none.
     let description: String
     /// Empty when the vendor sent none.
@@ -1740,22 +1746,32 @@ extension VoiceVendorCatalog {
                   seen.insert(id).inserted else { return nil }
             let plainName = firstString(row, ["title", "name", "voiceName", "voice_name",
                                               "displayName", "display_name", "nickName"])
-            let title = fineVoiceLocalizedField(
+            // [batch24] Alias-shaped fields, when the row carries one:
+            // preferred over the slug only when it actually reads in
+            // the app language (a Chinese alias for a Chinese app).
+            let alias = firstString(row, ["alias", "aliases", "nick_name",
+                                          "nickname", "voiceAlias", "voice_alias"])
+            let localizedName = fineVoiceLocalizedField(
                 row, bases: ["name", "title", "voiceName", "displayName"],
-                appLanguage: appLanguage) ?? plainName ?? id
+                appLanguage: appLanguage)
+            let vendorTitle = localizedName
+                ?? (appLanguage.lowercased() == "zh" && alias.map(containsCJK) == true
+                    ? alias : nil)
+                ?? plainName ?? id
             var parts: [String] = []
             func add(_ value: String?) {
                 guard let value, !value.isEmpty,
-                      value != title, value != id,
+                      value != vendorTitle, value != id,
                       !parts.contains(value) else { return }
                 parts.append(value)
             }
             // Description first (the readable line), Chinese preferred
             // for a Chinese app when both are present.
-            add(fineVoiceDescription(row, appLanguage: appLanguage))
+            let descriptionText = fineVoiceDescription(row, appLanguage: appLanguage)
+            add(descriptionText)
             // The plain (English) name stays searchable/visible when a
             // localised title replaced it.
-            if title != plainName { add(plainName) }
+            if vendorTitle != plainName { add(plainName) }
             for keys in [["primary_category", "primaryCategory", "category",
                           "categroy", "sub_category", "subCategory"],
                          ["gender"], ["age"], ["style"], ["accent"]] {
@@ -1766,9 +1782,28 @@ extension VoiceVendorCatalog {
             for tag in fineVoiceTags(row) {
                 add(fineVoiceTagLabel(tag))
             }
+            // [batch24] Chinese title display: the documented
+            // pagevoices rows carry no Chinese name field (checked
+            // again — name/title/voiceName/displayName + localised
+            // variants + alias fields above), so a slug ("senior-lily",
+            // "iron-judge") or UUID title in a Chinese app gets a
+            // short readable title distilled from its own subtitle
+            // fields (style + age + gender, else the first Chinese
+            // description clause). It is a description, not an
+            // invented official name: the vendor name stays visible
+            // small (`originalTitle`, plus the id line) and searchable.
+            var title = vendorTitle
+            var originalTitle = ""
+            if appLanguage.lowercased() == "zh", !containsCJK(vendorTitle),
+               let derived = fineVoiceDerivedChineseTitle(
+                   row: row, description: descriptionText) {
+                title = derived
+                originalTitle = vendorTitle
+            }
             return VoiceCatalogItem(
                 id: id,
                 title: title,
+                originalTitle: originalTitle,
                 description: parts.joined(separator: " · "),
                 language: language(in: row) ?? "",
                 sampleURL: sampleURL(in: row))
@@ -1886,6 +1921,26 @@ extension VoiceVendorCatalog {
         case "character": return AppLocalized("Character", comment: "Voice library tag: character voice")
         case "animation": return AppLocalized("Animation", comment: "Voice library category")
         case "entertainment": return AppLocalized("Entertainment", comment: "Voice library category")
+        // [batch24] Style words: localised so the subtitle reads (and
+        // searches) in the app language — "Warm" showed untranslated
+        // and searching 温柔 found nothing.
+        case "warm": return AppLocalized("Warm", comment: "Voice library style: warm voice")
+        case "gentle": return AppLocalized("Gentle", comment: "Voice library style: gentle voice")
+        case "soft": return AppLocalized("Soft", comment: "Voice library style: soft voice")
+        case "calm": return AppLocalized("Calm", comment: "Voice library style: calm voice")
+        case "clear": return AppLocalized("Clear", comment: "Voice library style: clear voice")
+        case "deep": return AppLocalized("Deep", comment: "Voice library style: deep voice")
+        case "bright": return AppLocalized("Bright", comment: "Voice library style: bright voice")
+        case "sweet": return AppLocalized("Sweet", comment: "Voice library style: sweet voice")
+        case "mature": return AppLocalized("Mature", comment: "Voice library style: mature voice")
+        case "energetic": return AppLocalized("Energetic", comment: "Voice library style: energetic voice")
+        case "friendly": return AppLocalized("Friendly", comment: "Voice library style: friendly voice")
+        case "professional": return AppLocalized("Professional", comment: "Voice library style: professional voice")
+        case "serious": return AppLocalized("Serious", comment: "Voice library style: serious voice")
+        case "playful": return AppLocalized("Playful", comment: "Voice library style: playful voice")
+        case "cheerful": return AppLocalized("Cheerful", comment: "Voice library style: cheerful voice")
+        case "narrator", "narration-voice": return AppLocalized("Narrator", comment: "Voice library style: narrator voice")
+        case "voice-actor": return AppLocalized("Voice Actor", comment: "Voice library category: voice actor")
         default:
             // Already readable (contains CJK, or a capitalised phrase):
             // keep the vendor's own wording.
@@ -1893,6 +1948,121 @@ extension VoiceVendorCatalog {
             return slug.split(separator: "-")
                 .map { $0.prefix(1).uppercased() + $0.dropFirst() }
                 .joined(separator: " ")
+        }
+    }
+
+    /// [batch24] A short Chinese display title distilled from a
+    /// FineVoice row's own subtitle fields — style + age + gender
+    /// ("温柔中年女声", "沉稳中年男声"), else the first Chinese
+    /// description clause ("声音温柔细腻"), else nil (keep the slug).
+    /// Only composed from words the row itself carries; never an
+    /// invented official name.
+    private static func fineVoiceDerivedChineseTitle(row: [String: Any],
+                                                     description: String?) -> String? {
+        let gender = (firstString(row, ["gender"]) ?? "").lowercased()
+        let genderWord: String? = switch gender {
+        case "female", "woman", "girl": "女声"
+        case "male", "man", "boy": "男声"
+        default: nil
+        }
+        let age = (firstString(row, ["age"]) ?? "").lowercased()
+            .replacingOccurrences(of: "_", with: "-")
+            .replacingOccurrences(of: " ", with: "-")
+        let ageWord: String = switch age {
+        case "child", "children", "kid": "儿童"
+        case "teen", "teenager": "少年"
+        case "young", "young-adult": "青年"
+        case "middle-aged", "middle-age": "中年"
+        case "elderly", "old", "senior": "老年"
+        default: ""
+        }
+        // Style from the style field, tags, then description keywords.
+        let styleWords: [(String, String)] = [
+            ("warm", "温柔"), ("gentle", "温柔"), ("soft", "轻柔"),
+            ("calm", "沉稳"), ("clear", "清朗"), ("deep", "低沉"),
+            ("bright", "明亮"), ("sweet", "甜美"), ("mature", "成熟"),
+            ("energetic", "活力"), ("friendly", "亲切"),
+            ("professional", "专业"), ("serious", "严谨"),
+            ("playful", "俏皮"), ("cheerful", "开朗"),
+        ]
+        var haystack = [firstString(row, ["style"]) ?? ""]
+        haystack += fineVoiceTags(row)
+        if let description { haystack.append(description) }
+        let joined = haystack.joined(separator: " ").lowercased()
+        let styleWord = styleWords.first { joined.contains($0.0) }?.1
+            ?? ["温柔", "轻柔", "沉稳", "清朗", "低沉", "甜美", "明亮",
+                "成熟", "亲切", "开朗"].first { joined.contains($0) }
+        if let genderWord {
+            let composed = (styleWord ?? "") + ageWord + genderWord
+            if composed.count >= 3 { return composed }
+        }
+        // No gender to anchor on: the first short Chinese clause of
+        // the description reads better than a UUID.
+        if let description, containsCJK(description) {
+            let clause = description
+                .split(whereSeparator: { "，。；、,.".contains($0) })
+                .first.map(String.init)?
+                .trimmingCharacters(in: .whitespaces) ?? ""
+            if (3...12).contains(clause.count), containsCJK(clause) {
+                return clause
+            }
+        }
+        return nil
+    }
+
+    /// [batch24] Local library search over every displayed field —
+    /// title, vendor original name, description / category / gender /
+    /// age / style / tags (the subtitle), language code and its
+    /// localised name, id — with cross-language synonyms, so searching
+    /// 女 / 温柔 matches a row whose fields say Female / Warm (and the
+    /// reverse). Whitespace-separated terms must all match.
+    static func catalogItemMatches(_ item: VoiceCatalogItem, query: String,
+                                   appLanguage: String) -> Bool {
+        let terms = query.lowercased()
+            .split(whereSeparator: { $0.isWhitespace })
+            .map(String.init)
+        guard !terms.isEmpty else { return true }
+        let fields = [item.title, item.originalTitle, item.description,
+                      item.language,
+                      localizedLanguageName(item.language, appLanguage: appLanguage),
+                      item.id]
+            .joined(separator: "\n").lowercased()
+        let synonyms: [String: [String]] = [
+            "女": ["female", "woman", "girl"],
+            "女声": ["female", "woman"],
+            "男": ["male", "man", "boy"],
+            "男声": ["male", "man"],
+            "温柔": ["warm", "gentle", "soft"],
+            "温暖": ["warm"],
+            "轻柔": ["soft", "gentle"],
+            "沉稳": ["calm", "steady"],
+            "平静": ["calm"],
+            "清朗": ["clear", "bright"],
+            "清晰": ["clear"],
+            "低沉": ["deep", "low"],
+            "甜美": ["sweet"],
+            "明亮": ["bright", "clear"],
+            "成熟": ["mature"],
+            "中年": ["middle aged", "middle-aged"],
+            "青年": ["young"],
+            "年轻": ["young"],
+            "老年": ["elderly", "senior", "old"],
+            "儿童": ["child", "kid"],
+            "少年": ["teen"],
+            "旁白": ["narrator", "narration", "narrative"],
+            "叙事": ["narrative", "story"],
+            "原创": ["original"],
+            "配音": ["voice actor", "voice-actor"],
+            "中文": ["chinese", "mandarin", "zh"],
+            "英文": ["english"],
+            "female": ["女"], "male": ["男"],
+            "warm": ["温柔", "温暖"], "gentle": ["温柔", "轻柔"],
+            "calm": ["沉稳", "平静"], "clear": ["清朗", "清晰"],
+            "deep": ["低沉"], "sweet": ["甜美"],
+        ]
+        return terms.allSatisfy { term in
+            fields.contains(term)
+                || (synonyms[term] ?? []).contains { fields.contains($0) }
         }
     }
 

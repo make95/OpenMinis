@@ -161,9 +161,39 @@ enum VoiceServiceVendorKind: Equatable {
     /// tables browse without one; previewing still synthesizes with it).
     var libraryNeedsKey: Bool { staticVoices == nil }
 
-    /// Fish and FineVoice search on the server (`title` / `keyword`);
-    /// every other vendor's list is searched locally over what was loaded.
+    /// Fish searches on the server (`title`); FineVoice and every
+    /// other vendor's list is searched locally over what was loaded.
+    /// [batch24] FineVoice's server `keyword` is not used at all: it
+    /// matches names only and, for a Chinese query, returns the
+    /// unfiltered page instead of an empty one — so the old
+    /// empty-reply fallback never fired and searching 女 / 温柔
+    /// showed the whole library. FineVoice now pages the unfiltered
+    /// library and filters locally over every displayed field.
     var searchesLocally: Bool { self != .fishAudio && self != .fineVoice }
+
+    /// [batch24] Search-field placeholder hinting what this library's
+    /// search actually covers, per vendor. The system search field
+    /// renders it translucent, hides it while typing, and restores it
+    /// when the field empties.
+    var searchPrompt: String {
+        switch self {
+        case .fineVoice:
+            return AppLocalized("Search name, description or keywords, e.g. gentle female voice",
+                                comment: "FineVoice library search placeholder")
+        case .fishAudio:
+            return AppLocalized("Search voice titles, e.g. gentle female narrator",
+                                comment: "Fish Audio library search placeholder")
+        case .azure:
+            return AppLocalized("Search name, language or style, e.g. Xiaoxiao or zh-CN",
+                                comment: "Azure voice library search placeholder")
+        case .elevenLabs, .minimax, .deepgram:
+            return AppLocalized("Search name or description, e.g. calm narrator",
+                                comment: "Voice library search placeholder")
+        case .openAI, .mimo, .alibaba, .doubao, .xunfei:
+            return AppLocalized("Search name or description, e.g. gentle female voice",
+                                comment: "Static voice library search placeholder")
+        }
+    }
 
     /// [batch22-A] Whether the library offers the language scheme
     /// (app-language-first toggle + language-code filter). Fish and
@@ -839,7 +869,7 @@ struct ImportedVoicePackView: View {
         .navigationTitle(pack.name)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText,
-                    prompt: AppLocalized("Search voices",
+                    prompt: AppLocalized("Search name or description, e.g. gentle female voice",
                                          comment: "Imported voice group search field placeholder"))
         .onChange(of: searchText) { _ in
             refilter()
@@ -898,10 +928,14 @@ struct ImportedVoicePackView: View {
             visibleVoices = pack.voices
             return
         }
+        // [batch24] Same all-fields + synonym matching as the
+        // official library (女 / 温柔 match Female / Warm).
         visibleVoices = pack.voices.filter {
-            $0.name.localizedCaseInsensitiveContains(query)
-                || $0.desc.localizedCaseInsensitiveContains(query)
-                || $0.vid.localizedCaseInsensitiveContains(query)
+            VoiceVendorCatalog.catalogItemMatches(
+                VoiceCatalogItem(id: $0.vid, title: $0.name,
+                                 description: $0.desc, language: "",
+                                 sampleURL: nil),
+                query: query, appLanguage: voiceAppLanguageCode())
         }
     }
 
@@ -2416,13 +2450,17 @@ struct VoiceCatalogListView: View {
     @State private var playingId: String?
     @State private var audioPlayer: AVAudioPlayer?
     @State private var manualVoiceId = ""
-    /// [batch23-B] FineVoice's server `keyword` searches voice names
-    /// only, so a query that matches a description / category / gender
-    /// (the subtitle fields) comes back empty. When that happens the
-    /// library falls back to paging the unfiltered list and filtering
-    /// locally over every displayed field; this flag records that mode
-    /// so Load More keeps paging unfiltered.
+    /// [batch24] FineVoice search is local-only: the server `keyword`
+    /// matches names only and returns the UNFILTERED page (not an
+    /// empty one) for Chinese queries, so searching 女 / 温柔 showed
+    /// the whole library and the old empty-reply fallback never
+    /// fired. With a query present the library pages the unfiltered
+    /// list (auto-paging on the first load until enough matches) and
+    /// `visibleItems` filters over every displayed field. This flag
+    /// records that mode; `fineVoiceExhausted` records that paging
+    /// reached the end so Load More can hide.
     @State private var fineVoiceLocalSearch = false
+    @State private var fineVoiceExhausted = false
 
     private var instance: ProviderInstance? { store.instance(for: instanceId) }
 
@@ -2447,22 +2485,16 @@ struct VoiceCatalogListView: View {
             }
         }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        // [batch23-B] FineVoice in local-search fallback filters over
-        // every displayed field (title, description/category/gender/
-        // age/style/tags in `description`, language code and its
-        // localised name, id) — the fields its English slug names lack.
-        let searchesLocally = vendor.searchesLocally
-            || (vendor == .fineVoice && fineVoiceLocalSearch)
+        // [batch24] FineVoice ALWAYS filters locally when a query is
+        // present (its server keyword is unreliable — see
+        // searchesLocally), over every displayed field with
+        // cross-language synonyms (女 / 温柔 match Female / Warm).
+        let searchesLocally = vendor.searchesLocally || vendor == .fineVoice
         guard searchesLocally, !query.isEmpty else { return result }
         let appLanguage = voiceAppLanguageCode()
         return result.filter {
-            $0.title.localizedCaseInsensitiveContains(query)
-                || $0.description.localizedCaseInsensitiveContains(query)
-                || $0.language.localizedCaseInsensitiveContains(query)
-                || VoiceVendorCatalog.localizedLanguageName(
-                    $0.language, appLanguage: appLanguage)
-                    .localizedCaseInsensitiveContains(query)
-                || $0.id.localizedCaseInsensitiveContains(query)
+            VoiceVendorCatalog.catalogItemMatches($0, query: query,
+                                                  appLanguage: appLanguage)
         }
     }
 
@@ -2484,9 +2516,7 @@ struct VoiceCatalogListView: View {
         .navigationTitle(AppLocalized("Official Voice Library",
                                       comment: "Voice catalog page title"))
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText,
-                    prompt: AppLocalized("Search voices",
-                                         comment: "Voice catalog search field placeholder"))
+        .searchable(text: $searchText, prompt: vendor.searchPrompt)
         .onSubmit(of: .search) {
             if !vendor.searchesLocally { Task { await load(reset: true) } }
         }
@@ -2664,7 +2694,7 @@ struct VoiceCatalogListView: View {
                 .disabled(isLoading)
             }
         } header: {
-            if (vendor.searchesLocally || fineVoiceLocalSearch) && hasLoaded {
+            if (vendor.searchesLocally || vendor == .fineVoice) && hasLoaded {
                 Text(AppLocalized("\(visibleItems.count) voices",
                                   comment: "Voice catalog header: voices shown after filtering"))
             }
@@ -2746,10 +2776,16 @@ struct VoiceCatalogListView: View {
                 let known = Set(items.map(\.id))
                 items.append(contentsOf: Self.deduped(batch).filter { !known.contains($0.id) })
             }
-            nextPage = page + 1
+            // [batch24] A FineVoice search load may have auto-paged
+            // several unfiltered pages; fetchPage already advanced
+            // nextPage past them.
+            if !(vendor == .fineVoice && fineVoiceLocalSearch && reset) {
+                nextPage = page + 1
+            }
             // Only Fish / FineVoice paginate; the other APIs return the
             // whole library in one reply.
-            canLoadMore = (vendor == .fishAudio || vendor == .fineVoice) && !batch.isEmpty
+            canLoadMore = (vendor == .fishAudio || vendor == .fineVoice)
+                && !batch.isEmpty && !fineVoiceExhausted
             hasLoaded = true
             loadError = nil
         } catch {
@@ -2797,35 +2833,40 @@ struct VoiceCatalogListView: View {
             let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             let language: String? = !explicit.isEmpty ? explicit
                 : appLanguageFirst ? appLanguage : nil
-            // [batch23-B] In local-search fallback, later pages page the
-            // unfiltered library (visibleItems filters them); the first
-            // page still tries the server name search first.
-            let serverKeyword = (fineVoiceLocalSearch && page > 1) || keyword.isEmpty
-                ? nil : keyword
-            var batch = try await VoiceVendorCatalog.fineVoices(
-                key: credentials.key, baseURL: credentials.baseURL,
-                page: page,
-                language: language,
-                keyword: serverKeyword,
-                appLanguage: appLanguage,
-                providerId: credentials.providerId)
-            if page == 1 {
-                if batch.isEmpty, serverKeyword != nil {
-                    // The server keyword matches names only; an empty
-                    // reply may still match a description / category /
-                    // gender. Page the unfiltered library and filter
-                    // locally over every displayed field instead.
-                    batch = try await VoiceVendorCatalog.fineVoices(
-                        key: credentials.key, baseURL: credentials.baseURL,
-                        page: page,
-                        language: language,
-                        keyword: nil,
-                        appLanguage: appLanguage,
-                        providerId: credentials.providerId)
-                    fineVoiceLocalSearch = true
-                } else {
-                    fineVoiceLocalSearch = false
+            // [batch24] Never send the server `keyword`: it matches
+            // names only and returns the unfiltered page for Chinese
+            // queries (searching 女 / 温柔 showed everything). Page
+            // the unfiltered library and filter locally instead. On
+            // the first search load, auto-page until enough matches
+            // are in hand (or a page cap), so a subtitle match deep
+            // in the library is found without manual Load More taps;
+            // Load More then keeps paging unfiltered.
+            fineVoiceLocalSearch = !keyword.isEmpty
+            var batch: [VoiceCatalogItem] = []
+            var fetchedPage = page
+            while true {
+                let pageBatch = try await VoiceVendorCatalog.fineVoices(
+                    key: credentials.key, baseURL: credentials.baseURL,
+                    page: fetchedPage,
+                    language: language,
+                    keyword: nil,
+                    appLanguage: appLanguage,
+                    providerId: credentials.providerId)
+                batch.append(contentsOf: pageBatch)
+                fineVoiceExhausted = pageBatch.count < 50
+                if keyword.isEmpty || page != 1 || fineVoiceExhausted
+                    || fetchedPage >= page + 9 {
+                    break
                 }
+                let matches = batch.filter {
+                    VoiceVendorCatalog.catalogItemMatches(
+                        $0, query: keyword, appLanguage: appLanguage)
+                }.count
+                if matches >= 30 { break }
+                fetchedPage += 1
+            }
+            if fineVoiceLocalSearch && page == 1 {
+                nextPage = fetchedPage + 1
             }
             let rankLanguage = !explicit.isEmpty ? explicit
                 : appLanguageFirst ? appLanguage : nil
@@ -2954,6 +2995,15 @@ private struct VoiceCatalogRow: View, Equatable {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
+            }
+            // [batch24] Derived readable title: the vendor's own name
+            // stays visible small (the id line below may be a UUID).
+            if !item.originalTitle.isEmpty, item.originalTitle != item.id {
+                Text(item.originalTitle)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
             Text(item.id)
                 .font(.system(.caption2, design: .monospaced))

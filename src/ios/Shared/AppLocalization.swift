@@ -141,3 +141,230 @@ func AppLocalized(resource: LocalizedStringResource) -> String {
     // pretending the override applies.
     String(localized: resource)
 }
+
+/// [batch24] Display-layer localisation for the small system text inside
+/// a conversation: error banners, compaction dividers / status rows,
+/// fallback reason lines and tool-capsule titles.
+///
+/// These strings are stored (and classified / matched) in canonical
+/// English — `LLMError.errorDescription`, the compaction status rows,
+/// "N messages compacted", the group-fallback trail — so localising at
+/// creation would freeze whatever language was active then and break
+/// the substring classifiers. Instead the stored text stays canonical
+/// and every render site passes it through here, which also fixes
+/// history written before this existed (the 1.16-3 report: "Provider
+/// error [400] You didn't provide an API key…", "Already compacted up
+/// to this point.", "View app screenshot" in a Chinese app).
+///
+/// Provider raw errors are never hidden: a recognised failure gets a
+/// localised main line with the vendor's own words kept after it, and
+/// an unrecognised one keeps the vendor text verbatim behind a
+/// localised prefix. Long-press Copy Error still copies the raw stored
+/// string.
+enum ChatSystemText {
+
+    /// A stored system / error string as it should read in the app
+    /// language. Unknown text passes through unchanged (user content,
+    /// file paths, download notices with URLs, …).
+    static func localized(_ raw: String) -> String {
+        raw.components(separatedBy: "\n")
+            .map(localizedLine)
+            .joined(separator: "\n")
+    }
+
+    private static func localizedLine(_ line: String) -> String {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return line }
+        // Fallback trail line: "⚠️ <model> (<provider>): <reason>".
+        if trimmed.hasPrefix("⚠️") {
+            let rest = String(trimmed.dropFirst("⚠️".count))
+                .trimmingCharacters(in: .whitespaces)
+            if let sep = rest.range(of: "): ") {
+                let head = String(rest[..<sep.upperBound])
+                let reason = String(rest[sep.upperBound...])
+                return "⚠️ \(head)\(localizedLine(reason))"
+            }
+            return "⚠️ \(localizedLine(rest))"
+        }
+        switch trimmed {
+        case "Compacting conversation...", "Compacting conversation…":
+            return AppLocalized("Compacting conversation…",
+                                comment: "Chat system row: compaction in progress")
+        case "Already compacted up to this point.":
+            return AppLocalized("Already compacted up to this point.",
+                                comment: "Chat system row: nothing new to compact")
+        case "Nothing to compact.":
+            return AppLocalized("Nothing to compact.",
+                                comment: "Chat system row: compaction range empty")
+        case "Compaction cancelled.":
+            return AppLocalized("Compaction cancelled.",
+                                comment: "Chat system row: compaction cancelled")
+        case "Compaction failed: could not anchor marker to a persisted message.":
+            return AppLocalized("Compaction failed: could not anchor it to a saved message.",
+                                comment: "Chat system row: compaction marker anchor failed")
+        case "Rate limited":
+            return AppLocalized("Rate limited",
+                                comment: "Chat error: provider rate limit")
+        case "Invalid API key":
+            return AppLocalized("Invalid API key",
+                                comment: "Chat error: provider rejected the API key")
+        case "Request was cancelled":
+            return AppLocalized("Request was cancelled",
+                                comment: "Chat error: request cancelled")
+        case "Retries exhausted":
+            return AppLocalized("Retries exhausted",
+                                comment: "Chat error: auto-retry ladder exhausted")
+        case "Empty response":
+            return AppLocalized("Empty response",
+                                comment: "Chat error: provider returned nothing")
+        case "Error":
+            return AppLocalized("Error", comment: "Chat error: generic fallback reason")
+        default:
+            break
+        }
+        // "N messages compacted" divider.
+        if trimmed.hasSuffix(" messages compacted"),
+           let count = Int(trimmed.dropLast(" messages compacted".count)) {
+            return String(format: AppLocalized("%lld messages compacted",
+                                               comment: "Chat divider: messages folded into the summary"),
+                          count)
+        }
+        // "Retry segments A+B..." compaction status.
+        if trimmed.hasPrefix("Retry segments "), trimmed.hasSuffix("...") {
+            let pair = trimmed.dropFirst("Retry segments ".count).dropLast(3)
+            let halves = pair.split(separator: "+")
+            if halves.count == 2, let a = Int(halves[0]), let b = Int(halves[1]) {
+                return String(format: AppLocalized("Retrying in segments %lld+%lld…",
+                                                   comment: "Chat system row: compaction split retry"),
+                              a, b)
+            }
+        }
+        for (prefix, key) in [
+            ("Compaction failed after retrying in segments: ",
+             "Compaction failed after retrying in segments"),
+            ("Compaction failed: ", "Compaction failed"),
+            ("Network error: ", "Network error"),
+            ("Service temporarily unavailable: ", "Service temporarily unavailable"),
+            ("Decoding error: ", "Could not read the provider response"),
+            ("Unknown error: ", "Unknown error"),
+            ("Invalid API key: ", "Invalid API key"),
+        ] where trimmed.hasPrefix(prefix) {
+            let detail = String(trimmed.dropFirst(prefix.count))
+            return "\(AppLocalized(String.LocalizationValue(key))): \(localizedLine(detail))"
+        }
+        if let provider = providerError(trimmed) { return provider }
+        return line
+    }
+
+    /// "Provider error: [400] <vendor words>" (colon optional — some
+    /// relays' text arrives without it) as a localised main line. A
+    /// recognised cause is stated in the app language with the vendor's
+    /// original kept after it; anything else keeps the vendor text
+    /// verbatim behind the localised prefix.
+    private static func providerError(_ line: String) -> String? {
+        var rest: Substring?
+        if line.hasPrefix("Provider error: ") {
+            rest = line.dropFirst("Provider error: ".count)
+        } else if line.hasPrefix("Provider error ") {
+            rest = line.dropFirst("Provider error ".count)
+        }
+        guard var body = rest else { return nil }
+        var code: String?
+        if body.hasPrefix("["), let close = body.firstIndex(of: "]") {
+            code = String(body[body.index(after: body.startIndex)..<close])
+            body = body[body.index(after: close)...]
+                .drop(while: { $0 == " " || $0 == ":" })
+        }
+        let message = String(body).trimmingCharacters(in: .whitespaces)
+        let head = AppLocalized("Provider error", comment: "Chat error banner prefix")
+            + (code.map { " [\($0)]" } ?? "")
+        guard !message.isEmpty else { return head }
+        if let cause = recognisedCause(message) {
+            return "\(head): \(cause) (\(AppLocalized("Original error", comment: "Chat error: vendor's own words follow")): \(message))"
+        }
+        return "\(head): \(message)"
+    }
+
+    /// The common provider failures, stated in the app language. Nil
+    /// for anything unrecognised — the vendor text then stands alone.
+    private static func recognisedCause(_ message: String) -> String? {
+        let m = message.lowercased()
+        func has(_ needles: [String]) -> Bool { needles.contains { m.contains($0) } }
+        if has(["didn't provide an api key", "did not provide an api key",
+                "no api key provided", "missing api key",
+                "api key is required", "authorization header"]) {
+            return AppLocalized("No API key was provided. Add one in Settings and retry.",
+                                comment: "Chat error cause: missing API key")
+        }
+        if has(["invalid api key", "incorrect api key", "invalid_api_key",
+                "authentication failed", "unauthorized", "invalid token"]) {
+            return AppLocalized("The API key was rejected. Check it in Settings and retry.",
+                                comment: "Chat error cause: rejected API key")
+        }
+        if has(["rate limit", "too many requests", "rate_limit"]) {
+            return AppLocalized("Too many requests right now. Wait a moment and retry.",
+                                comment: "Chat error cause: rate limited")
+        }
+        if has(["context length", "context window", "prompt is too long",
+                "input exceeds", "too many tokens", "maximum context"]) {
+            return AppLocalized("The conversation is too long for this model. Compact it or start a new session.",
+                                comment: "Chat error cause: context overflow")
+        }
+        if has(["insufficient balance", "insufficient quota", "insufficient_quota",
+                "out of credits", "billing", "payment required"]) {
+            return AppLocalized("The provider account has insufficient balance or quota.",
+                                comment: "Chat error cause: balance or quota")
+        }
+        if has(["model not found", "model_not_found", "does not exist",
+                "unknown model", "invalid model"]) {
+            return AppLocalized("The model was not found. Check the model id in Settings.",
+                                comment: "Chat error cause: unknown model")
+        }
+        if has(["overloaded", "service unavailable", "temporarily unavailable",
+                "server is busy", "try again later"]) {
+            return AppLocalized("The provider is busy or unavailable. Retry in a moment.",
+                                comment: "Chat error cause: provider overloaded")
+        }
+        if has(["timed out", "timeout", "deadline exceeded"]) {
+            return AppLocalized("The request timed out. Retry in a moment.",
+                                comment: "Chat error cause: timeout")
+        }
+        return nil
+    }
+
+    /// A model-written tool title ("View app screenshot") in the app
+    /// language when it is one of the stock phrases models emit in
+    /// English regardless of the conversation language. Anything else
+    /// is the model's own summary and passes through — the tool
+    /// definitions also instruct titles in the user's language.
+    static func localizedToolTitle(_ raw: String) -> String {
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch key {
+        case "view app screenshot", "view screenshot", "inspect screenshot",
+             "view the screenshot", "check screenshot":
+            return AppLocalized("View app screenshot",
+                                comment: "Tool capsule title: look at a screenshot")
+        case "take screenshot", "take a screenshot",
+             "take screenshot of current page", "capture screenshot":
+            return AppLocalized("Take a screenshot",
+                                comment: "Tool capsule title: capture a screenshot")
+        case "open webpage", "open web page", "open browser":
+            return AppLocalized("Open webpage",
+                                comment: "Tool capsule title: open a web page")
+        case "read file", "view file":
+            return AppLocalized("Read file", comment: "Tool capsule title: read a file")
+        case "write file", "create file":
+            return AppLocalized("Write file", comment: "Tool capsule title: write a file")
+        case "edit file":
+            return AppLocalized("Edit file", comment: "Tool capsule title: edit a file")
+        case "run command", "execute command", "run shell command":
+            return AppLocalized("Run command", comment: "Tool capsule title: run a shell command")
+        case "search files", "find files":
+            return AppLocalized("Search files", comment: "Tool capsule title: search files")
+        case "search the web", "web search":
+            return AppLocalized("Search the web", comment: "Tool capsule title: web search")
+        default:
+            return raw
+        }
+    }
+}
