@@ -171,6 +171,27 @@ enum VoiceServiceVendorKind: Equatable {
     /// every other vendor's list is searched locally over what was loaded.
     var searchesLocally: Bool { self != .fishAudio && self != .fineVoice }
 
+    /// [batch22-A] Whether the library offers the language scheme
+    /// (app-language-first toggle + language-code filter). Fish and
+    /// FineVoice filter on the server; Azure / ElevenLabs / Deepgram
+    /// and the static tables carry per-voice language data and filter
+    /// locally. OpenAI's fixed voices and MiniMax's get_voice reply
+    /// carry no language at all, so they keep no language filter
+    /// instead of filtering on empty data.
+    var supportsLanguageFilter: Bool {
+        switch self {
+        case .openAI, .minimax: return false
+        default: return true
+        }
+    }
+
+    /// Fish / FineVoice paginate and take a server `language`
+    /// parameter; the other language-filtered libraries load whole
+    /// and apply the same rules locally.
+    var filtersLanguageOnServer: Bool {
+        self == .fishAudio || self == .fineVoice
+    }
+
     /// [batch21-B] The official default speech models the availability
     /// test lists (plus the user's manual models). Vendors whose voice
     /// IS the model list their default voice-models instead; FineVoice
@@ -2434,9 +2455,11 @@ struct VoiceCatalogListView: View {
     @State private var items: [VoiceCatalogItem] = []
     @State private var searchText = ""
     @State private var selfOnly = false
-    /// [batch21-B] Fish defaults to the app language's voices (official
-    /// `language` filter); turning it off browses every language.
-    @State private var fishAppLanguageFirst = true
+    /// [batch21-B, batch22-A] Every language-filtered library defaults
+    /// to the app language's voices first (Fish's original scheme,
+    /// now shared); turning it off browses every language. An explicit
+    /// language code below overrides it.
+    @State private var appLanguageFirst = true
     /// Last library load failure, shown in-page with a retry (the
     /// vendor's own reason, not a bare alert). [batch21-B]
     @State private var loadError: String?
@@ -2458,10 +2481,26 @@ struct VoiceCatalogListView: View {
     /// Fish searches on the server; every other vendor's search box filters
     /// the loaded list locally (FineVoice: the pages loaded so far; Azure:
     /// the full region list; static tables: the whole table).
+    /// [batch22-A] The local language scheme also lives here: an
+    /// explicit language code filters the loaded list, otherwise
+    /// app-language voices sort first. Fish / FineVoice already
+    /// applied both on the server, so their pages pass through.
     private var visibleItems: [VoiceCatalogItem] {
+        var result = items
+        if vendor.supportsLanguageFilter, !vendor.filtersLanguageOnServer {
+            let code = languageCode.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !code.isEmpty {
+                result = result.filter {
+                    VoiceVendorCatalog.languageMatches($0.language, code: code)
+                }
+            } else if appLanguageFirst {
+                result = VoiceVendorCatalog.appLanguageFirst(
+                    result, appLanguage: voiceAppLanguageCode())
+            }
+        }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard vendor.searchesLocally, !query.isEmpty else { return items }
-        return items.filter {
+        guard vendor.searchesLocally, !query.isEmpty else { return result }
+        return result.filter {
             $0.title.localizedCaseInsensitiveContains(query)
                 || $0.description.localizedCaseInsensitiveContains(query)
                 || $0.language.localizedCaseInsensitiveContains(query)
@@ -2534,43 +2573,53 @@ struct VoiceCatalogListView: View {
         .voiceCatalogErrorAlert($errorMessage)
     }
 
+    /// [batch22-A] One language scheme for every library that carries
+    /// language data: app-language-first toggle (on by default, Fish's
+    /// original behaviour, now also FineVoice's) plus an explicit
+    /// language-code field (FineVoice's original field, now also
+    /// Fish's and the local libraries'). The code wins over the
+    /// toggle. Fish keeps its My Voices Only toggle above both.
     @ViewBuilder
     private var filterSection: some View {
-        if vendor == .fishAudio {
+        if vendor.supportsLanguageFilter {
             Section {
-                Toggle(AppLocalized("My Voices Only",
-                                    comment: "Fish Audio catalog filter: only voices cloned by this account"),
-                       isOn: $selfOnly)
-                    .onChange(of: selfOnly) { _ in
-                        Task { await load(reset: true) }
-                    }
+                if vendor == .fishAudio {
+                    Toggle(AppLocalized("My Voices Only",
+                                        comment: "Fish Audio catalog filter: only voices cloned by this account"),
+                           isOn: $selfOnly)
+                        .onChange(of: selfOnly) { _ in
+                            Task { await load(reset: true) }
+                        }
+                }
                 Toggle(AppLocalized("App Language First (\(voiceAppLanguageCode()))",
-                                    comment: "Fish Audio catalog filter: show voices in the app language first; the interpolated value is the language code"),
-                       isOn: $fishAppLanguageFirst)
-                    .onChange(of: fishAppLanguageFirst) { _ in
-                        Task { await load(reset: true) }
+                                    comment: "Voice catalog filter: show voices in the app language first; the interpolated value is the language code"),
+                       isOn: $appLanguageFirst)
+                    .onChange(of: appLanguageFirst) { _ in
+                        // Server-filtered libraries reload; local ones
+                        // re-sort through visibleItems.
+                        if vendor.filtersLanguageOnServer {
+                            Task { await load(reset: true) }
+                        }
                     }
-            } footer: {
-                Text(AppLocalized("On by default: voices in the app's language are listed first. Turn it off to browse every language.",
-                                  comment: "Fish Audio app-language filter footer"))
-            }
-        } else if vendor == .fineVoice {
-            Section {
                 MinisLabeledContent {
                     TextField(AppLocalized("All languages",
-                                           comment: "FineVoice catalog language filter placeholder"),
+                                           comment: "Voice catalog language filter placeholder"),
                               text: $languageCode)
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .onSubmit { Task { await load(reset: true) } }
+                        .onSubmit {
+                            if vendor.filtersLanguageOnServer {
+                                Task { await load(reset: true) }
+                            }
+                        }
                 } label: {
                     Text(AppLocalized("Language Code",
-                                      comment: "FineVoice catalog language filter label"))
+                                      comment: "Voice catalog language filter label"))
                 }
             } footer: {
-                Text(AppLocalized("Locale code, for example zh-CN or en-US (zh and en also work). Leave empty for every language, then press Return to reload.",
-                                  comment: "FineVoice catalog language filter footer"))
+                Text(AppLocalized("On by default: voices in the app's language are listed first. Turn it off to browse every language. A language code (for example zh-CN or en-US; zh and en also work) filters to that language instead; clear it and press Return to go back.",
+                                  comment: "Voice catalog language filter footer"))
             }
         }
     }
@@ -2757,34 +2806,47 @@ struct VoiceCatalogListView: View {
         switch vendor {
         case .fishAudio:
             let appLanguage = voiceAppLanguageCode()
+            let explicit = languageCode.trimmingCharacters(in: .whitespacesAndNewlines)
             let batch = try await VoiceVendorCatalog.fishVoices(
                 key: credentials.key, baseURL: credentials.baseURL,
                 page: page,
                 query: searchText.trimmingCharacters(in: .whitespacesAndNewlines),
                 selfOnly: selfOnly,
-                // App-language voices first by default; "My Voices Only"
-                // is never language-filtered, or the user's own clones in
-                // another language would vanish. [batch21-B]
-                language: (fishAppLanguageFirst && !selfOnly) ? appLanguage : nil,
+                // [batch22-A] An explicit language code filters (even
+                // My Voices — the user typed it); otherwise
+                // app-language voices first by default, but "My Voices
+                // Only" is never app-language-filtered, or the user's
+                // own clones in another language would vanish.
+                // [batch21-B]
+                language: !explicit.isEmpty ? explicit
+                    : (appLanguageFirst && !selfOnly) ? appLanguage : nil,
                 providerId: credentials.providerId)
-            guard fishAppLanguageFirst else { return batch }
             // Stable partition: multilingual voices the filter returned
             // for another of their languages still sort behind the ones
-            // whose first language is the app's.
-            return batch.enumerated().sorted { a, b in
-                let rankA = Self.languageRank(a.element.language, appLanguage: appLanguage)
-                let rankB = Self.languageRank(b.element.language, appLanguage: appLanguage)
-                return rankA != rankB ? rankA < rankB : a.offset < b.offset
-            }.map(\.element)
+            // whose first language is the requested one.
+            let rankLanguage = !explicit.isEmpty ? explicit
+                : appLanguageFirst ? appLanguage : nil
+            guard let rankLanguage else { return batch }
+            return VoiceVendorCatalog.appLanguageFirst(batch, appLanguage: rankLanguage)
         case .fineVoice:
-            let language = languageCode.trimmingCharacters(in: .whitespacesAndNewlines)
+            // [batch22-A] Same scheme as Fish: an explicit code wins,
+            // otherwise app-language voices first by default (the
+            // server `language` filter, zh expanded to zh-CN by
+            // fineVoiceLanguage), toggle off + no code = every language.
+            let explicit = languageCode.trimmingCharacters(in: .whitespacesAndNewlines)
+            let appLanguage = voiceAppLanguageCode()
             let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-            return try await VoiceVendorCatalog.fineVoices(
+            let batch = try await VoiceVendorCatalog.fineVoices(
                 key: credentials.key, baseURL: credentials.baseURL,
                 page: page,
-                language: language.isEmpty ? nil : language,
+                language: !explicit.isEmpty ? explicit
+                    : appLanguageFirst ? appLanguage : nil,
                 keyword: keyword.isEmpty ? nil : keyword,
                 providerId: credentials.providerId)
+            let rankLanguage = !explicit.isEmpty ? explicit
+                : appLanguageFirst ? appLanguage : nil
+            guard let rankLanguage else { return batch }
+            return VoiceVendorCatalog.appLanguageFirst(batch, appLanguage: rankLanguage)
         case .elevenLabs:
             return try await VoiceVendorCatalog.elevenVoices(
                 key: credentials.key, baseURL: credentials.baseURL,
@@ -2804,20 +2866,6 @@ struct VoiceCatalogListView: View {
         case .openAI, .mimo, .alibaba, .doubao, .xunfei:
             return vendor.staticVoices ?? []
         }
-    }
-
-    /// 0 = the voice's first language is the app's, 1 = it also speaks
-    /// the app's language, 2 = it does not list it.
-    private static func languageRank(_ languages: String, appLanguage: String) -> Int {
-        let codes = languages.split(separator: ",").map {
-            $0.trimmingCharacters(in: .whitespaces).lowercased()
-        }
-        if codes.first == appLanguage
-            || (codes.first?.hasPrefix(appLanguage + "-") ?? false) { return 0 }
-        if codes.contains(where: { $0 == appLanguage || $0.hasPrefix(appLanguage + "-") }) {
-            return 1
-        }
-        return 2
     }
 
     // MARK: Preview / use

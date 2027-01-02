@@ -108,8 +108,13 @@ enum NetworkSessionFactory {
     /// A long-lived session for `purpose` (e.g. "openai-shared") and `tag`.
     /// Rebuilt when Settings > Network changes; the replaced session finishes
     /// its running tasks and is then invalidated. `onCreate` runs once per
-    /// new session (e.g. LLMSessionRegistry registration).
+    /// new session (e.g. LLMSessionRegistry registration). `delegate`, when
+    /// given, receives the session's delegate calls through NetTrail
+    /// (e.g. FineShareTrustDelegate's auth-challenge handling [batch22-A]);
+    /// it must be the same for every call with a given purpose+tag, since
+    /// the cached session keeps the first one it was built with.
     static func session(_ purpose: String, tag: String,
+                        delegate: URLSessionDelegate? = nil,
                         make: () -> URLSessionConfiguration,
                         onCreate: (URLSession) -> Void = { _ in }) -> URLSession {
         let gen = NetworkRuntime.shared.snapshot.generation
@@ -122,7 +127,7 @@ enum NetworkSessionFactory {
         let config = make()
         let ep = apply(config, tag: tag)
         // [FIX-261024-06] NetTrail records the session's tasks.
-        let session = URLSession(configuration: config, delegate: NetTrailSessionDelegate(inner: nil), delegateQueue: nil)
+        let session = URLSession(configuration: config, delegate: NetTrailSessionDelegate(inner: delegate), delegateQueue: nil)
         let old = cache[key]?.session
         cache[key] = Entry(session: session, generation: gen)
         lock.unlock()

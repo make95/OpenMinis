@@ -533,7 +533,14 @@ private struct FineVoiceQuotaRows: View {
     @State private var checkInMessage: String?
     @State private var busy = false
     @State private var loaded = false
+    /// Manual-action failures only (query / check-in / redeem taps):
+    /// these alert. [batch22-A]
     @State private var errorMessage: String?
+    /// The on-appear automatic query's failure, shown as an in-page
+    /// status line instead of an alert — opening the FineVoice page
+    /// must not pop a TLS (or any) error before the user does
+    /// anything. [batch22-A]
+    @State private var autoQueryError: String?
     @State private var redeemCount = 1
     @State private var confirmingRedeem = false
     /// Cached on appear so the body never reads the Keychain.
@@ -581,6 +588,12 @@ private struct FineVoiceQuotaRows: View {
                     .font(.footnote)
                     .foregroundStyle(.green)
             }
+            if let autoQueryError {
+                Label(autoQueryError, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .textSelection(.enabled)
+            }
             Button {
                 Task { await checkIn() }
             } label: {
@@ -590,7 +603,7 @@ private struct FineVoiceQuotaRows: View {
             }
             .disabled(busy || !hasToken)
             Button {
-                Task { await refresh() }
+                Task { await refresh(automatic: false) }
             } label: {
                 Label(AppLocalized("Query Points & Characters",
                                    comment: "FineVoice query points and characters button"),
@@ -643,12 +656,15 @@ private struct FineVoiceQuotaRows: View {
             hasToken = token != nil
             if !loaded {
                 loaded = true
-                await refresh()
+                await refresh(automatic: true)
             }
         }
     }
 
-    private func refresh() async {
+    /// [batch22-A] `automatic` is the on-appear query: its failure is
+    /// an in-page status line, never an alert. A manual query tap
+    /// alerts on failure, as do check-in and redemption.
+    private func refresh(automatic: Bool) async {
         guard let token, !busy else { return }
         busy = true
         defer { busy = false }
@@ -667,7 +683,12 @@ private struct FineVoiceQuotaRows: View {
         } catch {
             failures.append(voiceCatalogErrorMessage(error))
         }
-        if !failures.isEmpty {
+        if failures.isEmpty {
+            autoQueryError = nil
+        } else if automatic {
+            autoQueryError = failures.joined(separator: "\n")
+        } else {
+            autoQueryError = nil
             errorMessage = failures.joined(separator: "\n")
         }
     }

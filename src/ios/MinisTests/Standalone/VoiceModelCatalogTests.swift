@@ -21,8 +21,9 @@ let stubs = #"""
 import Foundation
 func AppLocalized(_ key: String.LocalizationValue, comment: StaticString? = nil) -> String { String(localized: key) }
 enum NetworkSessionFactory {
-    static func session(_ n: String, tag: String, make: () -> URLSessionConfiguration) -> URLSession {
-        URLSession(configuration: make())
+    static func session(_ n: String, tag: String, delegate: URLSessionDelegate? = nil,
+                        make: () -> URLSessionConfiguration) -> URLSession {
+        URLSession(configuration: make(), delegate: delegate, delegateQueue: nil)
     }
     static func tag(forProvider: String) -> String { "" }
     static var ambientTag: String { "" }
@@ -133,17 +134,33 @@ CHECK("fixed official model lists present",
       && VoiceVendorSettings.doubaoModels.contains("seed-icl-2.0")
       && !VoiceVendorCatalog.xunfeiVoices.isEmpty)
 
-// [batch21-E] FineVoice TLS diagnosis: -1202 on any FineVoice host maps
-// to the actionable message (host + code kept); other hosts / non-TLS
-// errors stay generic (nil).
+// [batch21-E, batch22-A] FineVoice TLS diagnosis: -1202 on any
+// FineVoice host maps to the real-cause message (host + code kept,
+// no proxy-setup blame); other hosts / non-TLS errors stay generic.
 let tls = URLError(.serverCertificateUntrusted)
-for host in ["aivoiceover.fineshare.net", "usage.fineshare.net",
-             "apis.finevoice.ai"] {
+for host in ["aivoiceover.fineshare.net", "usage.fineshare.net"] {
     let msg = FineVoiceTLSDiagnostic.message(host: host, error: tls) ?? ""
-    CHECK("TLS diagnosis for \(host)",
+    CHECK("TLS diagnosis for \(host) names the Sectigo R46 root",
           msg.contains(host) && msg.contains("-1202")
-            && msg.contains("Quantumult X"), msg)
+            && msg.contains("Sectigo") && msg.contains("R46")
+            && !msg.contains("Quantumult"), msg)
 }
+let finevoiceMsg = FineVoiceTLSDiagnostic.message(host: "apis.finevoice.ai",
+                                                  error: tls) ?? ""
+CHECK("TLS diagnosis for apis.finevoice.ai names the cross-signed chain",
+      finevoiceMsg.contains("apis.finevoice.ai")
+        && finevoiceMsg.contains("-1202")
+        && finevoiceMsg.contains("cross-signed")
+        && !finevoiceMsg.contains("Quantumult"), finevoiceMsg)
+// [batch22-A] The R46 anchor only ever applies to fineshare.net hosts.
+CHECK("FineShare trust anchor host gate",
+      FineShareTrustDelegate.isFineShareHost("aivoiceover.fineshare.net")
+        && FineShareTrustDelegate.isFineShareHost("usage.fineshare.net")
+        && FineShareTrustDelegate.isFineShareHost("fineshare.net")
+        && !FineShareTrustDelegate.isFineShareHost("apis.finevoice.ai")
+        && !FineShareTrustDelegate.isFineShareHost("evilfineshare.net")
+        && !FineShareTrustDelegate.isFineShareHost("fineshare.net.evil.com")
+        && !FineShareTrustDelegate.isFineShareHost(nil))
 CHECK("TLS diagnosis nil for other hosts",
       FineVoiceTLSDiagnostic.message(host: "api.openai.com", error: tls) == nil
         && FineVoiceTLSDiagnostic.message(host: "evilfineshare.net", error: tls) == nil)
@@ -174,6 +191,15 @@ CHECK("error envelope success shapes pass",
       && envelope(#"{"error":false,"data":[]}"#) == nil
       && envelope(#"{"error":{"message":"success"},"data":[]}"#) == nil
       && envelope(#"{"success":true,"error":{"code":"x"},"data":[]}"#) == nil)
+// [batch22-A] The official FineVoice library's success envelope: code
+// and message both null / empty / missing is no error at all.
+CHECK("error envelope empty code+message is success",
+      envelope(#"{"error":{"code":null,"message":null},"data":{"list":[]}}"#) == nil
+      && envelope(#"{"error":{"code":"","message":""},"data":{}}"#) == nil
+      && envelope(#"{"error":{"code":null},"data":{}}"#) == nil
+      && envelope(#"{"error":{"message":null},"data":{}}"#) == nil
+      && envelope(#"{"error":{"code":"  ","message":null},"data":{}}"#) == nil
+      && envelope(#"{"error":{"errorCode":null,"errorMessage":""},"data":{}}"#) == nil)
 CHECK("error envelope failure shapes carry the vendor message",
       envelope(#"{"error":{"code":"4001","message":"voice not found"}}"#) == "4001: voice not found"
       && envelope(#"{"error":{"errorCode":"E1","errorMessage":"bad voice"}}"#) == "E1: bad voice"
@@ -181,6 +207,24 @@ CHECK("error envelope failure shapes carry the vendor message",
       && envelope(#"{"error":"plain failure"}"#) == "plain failure"
       && envelope(#"{"error":{"weird":1}}"#)?.contains("weird") == true
       && envelope(#"{"error":{"weird":1}}"#)?.contains("unknown") != true)
+
+// [batch22-A] Shared language filter / app-language-first scheme.
+CHECK("language code matching",
+      VoiceVendorCatalog.languageMatches("zh-CN", code: "zh")
+        && VoiceVendorCatalog.languageMatches("zh", code: "zh-CN")
+        && VoiceVendorCatalog.languageMatches("en, zh-CN", code: "zh")
+        && VoiceVendorCatalog.languageMatches("zh/en", code: "en-US")
+        && VoiceVendorCatalog.languageMatches("中文", code: "zh")
+        && VoiceVendorCatalog.languageMatches("multi", code: "ja")
+        && !VoiceVendorCatalog.languageMatches("en-US", code: "zh")
+        && !VoiceVendorCatalog.languageMatches("", code: "zh"))
+let langItems = ["en", "zh-CN", "ja, zh", "fr"].map {
+    VoiceCatalogItem(id: $0, title: $0, description: "", language: $0,
+                     sampleURL: nil)
+}
+CHECK("app-language voices sort first, stable",
+      VoiceVendorCatalog.appLanguageFirst(langItems, appLanguage: "zh")
+        .map(\.id) == ["zh-CN", "ja, zh", "en", "fr"])
 
 print(fails == 0 ? "ALL PASS" : "\(fails) FAILURES")
 exit(fails == 0 ? 0 : 1)

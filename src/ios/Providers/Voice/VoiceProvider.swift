@@ -23,9 +23,13 @@ class VoiceProvider: VoiceInputCapable, VoiceOutputCapable {
     /// generous request timeout instead of URLSession.shared's default.
     /// [FEAT-261021-14] One per voice provider instance, routed like that
     /// instance's other requests (Settings > Network); configured exactly as
-    /// before when the route is direct.
+    /// before when the route is direct. [batch22-A] The trust delegate
+    /// only acts on *.fineshare.net server-trust challenges (chain
+    /// completion with the Sectigo R46 anchor); every other host keeps
+    /// the system default handling.
     var session: URLSession {
-        NetworkSessionFactory.session("voice", tag: networkTag, make: {
+        NetworkSessionFactory.session(
+            "voice", tag: networkTag, delegate: FineShareTrustDelegate.shared, make: {
             let config = URLSessionConfiguration.default
             config.timeoutIntervalForRequest = 120
             config.timeoutIntervalForResource = 120
