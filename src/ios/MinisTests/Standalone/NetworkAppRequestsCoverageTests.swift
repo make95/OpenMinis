@@ -194,7 +194,7 @@ check("quota fetch runs under prov:<id>",
 let quota = source("Providers/Quota/QuotaAdapters.swift")
 check("quota transport: one session per ambient tag", quota.contains("NetworkSessionFactory.session(\"quota\", tag: NetworkSessionFactory.ambientTag, make: Self.makeConfiguration)"))
 let voice = source("Providers/Voice/VoiceProvider.swift")
-check("voice: one session per instance tag", voice.contains("NetworkSessionFactory.session(\"voice\", tag: networkTag") &&
+check("voice: one session per instance tag", voice.contains("\"voice\", tag: networkTag, delegate: FineShareTrustDelegate.shared") &&
       voice.contains("var networkTag: String { NetworkSessionFactory.tag(forProvider: providerId) }"))
 let vendors = source("Providers/Voice/VoiceProvider+Vendors.swift")
 check("voice vendors: websocket and streaming routed", vendors.contains("NetworkSessionFactory.makeSession(tag: networkTag, config: .default)") &&

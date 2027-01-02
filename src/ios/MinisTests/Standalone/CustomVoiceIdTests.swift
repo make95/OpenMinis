@@ -86,8 +86,10 @@ import Foundation
 struct AppLogger { init(category: String) {}; func info(_ s: String) {}; func error(_ s: String) {}; func debug(_ s: String) {}; func warning(_ s: String) {} }
 func AppLocalized(_ key: String.LocalizationValue, comment: StaticString? = nil) -> String { String(localized: key) }
 enum NetworkSessionFactory {
-    static func session(_ n: String, tag: String, make: () -> URLSessionConfiguration) -> URLSession {
-        let c = make(); c.protocolClasses = [Recorder.self]; return URLSession(configuration: c)
+    static func session(_ n: String, tag: String, delegate: URLSessionDelegate? = nil,
+                        make: () -> URLSessionConfiguration) -> URLSession {
+        let c = make(); c.protocolClasses = [Recorder.self]
+        return URLSession(configuration: c, delegate: delegate, delegateQueue: nil)
     }
     static func tag(forProvider: String) -> String { "" }
     static var ambientTag: String { "" }

@@ -2035,8 +2035,16 @@ final class FineVoiceVoiceProvider: VoiceProvider {
         }
         // Fields may sit at the top level or under `data`.
         let scopes: [[String: Any]] = [obj, obj["data"] as? [String: Any]].compactMap { $0 }
+        // [batch22-A] The empty success envelope
+        // {"error":{"code":null,"message":null}} (and its false / "" /
+        // {} spellings) is not a failure — the same rule the voice
+        // library applies, at the top level and nested under `data`.
+        // Only a readable code/message, or an unknown field carrying a
+        // value, fails here, with the vendor's own message.
         for scope in scopes where scope["error"] != nil && !(scope["error"] is NSNull) {
-            let message = CustomVoiceProtocols.vendorErrorMessage(in: data) ?? "unknown error"
+            guard let scopeData = try? JSONSerialization.data(withJSONObject: scope),
+                  let message = VoiceVendorCatalog.errorEnvelopeMessage(in: scopeData)
+            else { continue }
             throw VoiceProviderError.service(
                 CustomVoiceProtocols.failure("FineVoice", "error", message))
         }

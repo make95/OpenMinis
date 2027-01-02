@@ -109212,6 +109212,29 @@
         }
       }
     },
+    "On by default: voices in the app's language are listed first. Turn it off to browse every language. A language code (for example zh-CN or en-US; zh and en also work) filters to that language instead; clear it and press Return to go back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On by default: voices in the app's language are listed first. Turn it off to browse every language. A language code (for example zh-CN or en-US; zh and en also work) filters to that language instead; clear it and press Return to go back."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认开启：优先列出应用语言的音色。关闭后可浏览所有语言。填写语言代码（例如 zh-CN 或 en-US，zh、en 也可以）则改为按该语言筛选；清空后按回车恢复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預設開啟：優先列出應用語言的音色。關閉後可瀏覽所有語言。填寫語言代碼（例如 zh-CN 或 en-US，zh、en 也可以）則改為按該語言篩選；清空後按 Return 恢復。"
+          }
+        }
+      }
+    },
     "On first open" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -162972,6 +162995,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "TLS 憑證驗證失敗：%@（錯誤碼 %@，裝置時間 %@）。這通常是本機/網路環境問題，與帳號無關：1）將系統日期與時間設為自動設定；2）若 Quantumult X 等代理對該網域做了 HTTPS 解密（MITM），請為 fineshare.net 與 finevoice.ai 新增直連/不解密規則，或安裝代理 CA 並在「設定 > 一般 > 關於本機 > 憑證信任設定」中完全信任；3）關閉代理重試以確認。應用程式不會繞過憑證驗證。"
+          }
+        }
+      }
+    },
+    "TLS certificate validation failed for %@. fineshare.net's certificate chain ends at the Sectigo Root R46, which older iOS versions do not trust, so Minis supplies that root and re-validates the full chain; this failure means the certificate actually presented still did not validate (for example a wrong device date & time, or a network proxy presenting a different certificate). Check that date & time are set automatically, then retry. Certificate validation is never bypassed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS certificate validation failed for %@. fineshare.net's certificate chain ends at the Sectigo Root R46, which older iOS versions do not trust, so Minis supplies that root and re-validates the full chain; this failure means the certificate actually presented still did not validate (for example a wrong device date & time, or a network proxy presenting a different certificate). Check that date & time are set automatically, then retry. Certificate validation is never bypassed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS 证书校验失败：%@。fineshare.net 的证书链以 Sectigo Root R46 为根，旧版 iOS 不信任该根，因此 Minis 会补入该根并重新校验完整证书链；本次失败说明实际出示的证书仍未通过校验（例如设备日期与时间不正确，或网络代理出示了其他证书）。请确认日期与时间已设为自动设置后重试。证书校验绝不会被绕过。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS 憑證驗證失敗：%@。fineshare.net 的憑證鏈以 Sectigo Root R46 為根，舊版 iOS 不信任該根，因此 Minis 會補入該根並重新驗證完整憑證鏈；本次失敗表示實際出示的憑證仍未通過驗證（例如裝置日期與時間不正確，或網路代理出示了其他憑證）。請確認日期與時間已設為自動設定後重試。憑證驗證絕不會被繞過。"
+          }
+        }
+      }
+    },
+    "TLS certificate validation failed for %@. This host's certificate chain is cross-signed for older iOS versions, so the certificate actually presented did not validate (for example a wrong device date & time, or a network proxy presenting a different certificate). Check that date & time are set automatically, then retry. Certificate validation is never bypassed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS certificate validation failed for %@. This host's certificate chain is cross-signed for older iOS versions, so the certificate actually presented did not validate (for example a wrong device date & time, or a network proxy presenting a different certificate). Check that date & time are set automatically, then retry. Certificate validation is never bypassed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS 证书校验失败：%@。该主机的证书链带有为旧版 iOS 准备的交叉签名，因此实际出示的证书未通过校验（例如设备日期与时间不正确，或网络代理出示了其他证书）。请确认日期与时间已设为自动设置后重试。证书校验绝不会被绕过。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS 憑證驗證失敗：%@。該主機的憑證鏈帶有為舊版 iOS 準備的交叉簽名，因此實際出示的憑證未通過驗證（例如裝置日期與時間不正確，或網路代理出示了其他憑證）。請確認日期與時間已設為自動設定後重試。憑證驗證絕不會被繞過。"
           }
         }
       }

@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 // MARK: - Per-instance voice vendor settings
 //
@@ -392,26 +393,29 @@ enum VoiceCatalogError: LocalizedError, Equatable {
     var errorDescription: String? { message }
 }
 
-/// [batch21-E] TLS-failure diagnosis for the FineVoice hosts
+/// [batch21-E, batch22-A] TLS-failure diagnosis for the FineVoice hosts
 /// (aivoiceover/usage.fineshare.net site API, apis.finevoice.ai TTS API).
 ///
-/// Field report (iOS 15.4.1): check-in failed with the system's bare
-/// "此服务器的证书无效…伪装成 aivoiceover.fineshare.net" (-1202 class),
-/// while the same endpoints answer fine from outside the device and from
-/// a plugin inside WeChat. Code audit: nothing here tightens validation —
-/// site/catalog/TTS requests all run on `URLSessionConfiguration.default`
-/// via NetworkSessionFactory (its NetTrail delegate does not implement
-/// the auth-challenge selector, so the system default applies; the proxy
-/// it can set is iOS 17+ only and is a SOCKS tunnel, not MITM), and ATS
-/// allows arbitrary loads. So a -1202 on device means the chain presented
-/// on that device/network did not validate against the iOS 15 trust
-/// store — most plausibly a proxy (Quantumult X) MITM whose CA is not
-/// fully trusted, a wrong system clock, or a chain/root the old trust
-/// store lacks. We cannot determine the server's intermediate CA from
-/// here, so we do NOT pin or supplement certificates, and validation is
-/// never bypassed; instead the failure is translated into the concrete
-/// checks that distinguish those causes, keeping the original error
-/// code(s) and the device time so a screenshot is diagnosable.
+/// Root cause, verified against the live chains (2027-01-02):
+/// *.fineshare.net serves only leaf → Sectigo Public Server
+/// Authentication CA DV R36, whose issuer is the self-signed Sectigo
+/// Public Server Authentication Root R46. The server sends no
+/// cross-signed R46, and the iOS 15.4 trust store does not contain R46,
+/// so chain building dead-ends and URLSession reports -1202 — on a
+/// direct connection, with no proxy involved. apis.finevoice.ai serves
+/// the same R36 intermediate but also the USERTrust-cross-signed R46
+/// (and beyond), which old trust stores can anchor, so it validates.
+/// `FineShareTrustDelegate` below therefore supplies the genuine R46
+/// root as an additional trust anchor for *.fineshare.net and lets
+/// Security.framework re-validate the whole presented chain (hostname,
+/// dates, signatures) against system roots + R46. Validation is never
+/// bypassed: a chain that does not build to a trusted root is rejected.
+/// A TLS failure that still reaches this diagnosis means the presented
+/// chain did not validate even with R46 supplied — a wrong device
+/// clock, an intercepting proxy presenting its own certificate, or the
+/// server changing its chain — not the missing-root problem, and not
+/// an account problem. The message says so, keeping the original error
+/// code(s) and device time so a screenshot is diagnosable.
 enum FineVoiceTLSDiagnostic {
 
     /// FineVoice-owned domains this diagnosis applies to (any subdomain).
@@ -455,9 +459,91 @@ enum FineVoiceTLSDiagnostic {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH:mm zzz"
+        let detail = "\(resolvedHost) (error \(codes.joined(separator: "/")), device time \(formatter.string(from: Date())))"
+        if FineShareTrustDelegate.isFineShareHost(resolvedHost) {
+            return AppLocalized(
+                "TLS certificate validation failed for \(detail). fineshare.net's certificate chain ends at the Sectigo Root R46, which older iOS versions do not trust, so Minis supplies that root and re-validates the full chain; this failure means the certificate actually presented still did not validate (for example a wrong device date & time, or a network proxy presenting a different certificate). Check that date & time are set automatically, then retry. Certificate validation is never bypassed.",
+                comment: "FineVoice fineshare.net TLS failure after supplying the Sectigo R46 root, with host, error code and device time")
+        }
         return AppLocalized(
-            "TLS certificate validation failed for \(resolvedHost) (error \(codes.joined(separator: "/")), device time \(formatter.string(from: Date()))). This is usually local, not an account problem: 1) set the system date & time to automatic; 2) if Quantumult X or another proxy decrypts HTTPS (MITM) for this domain, add a direct / no-decrypt rule for fineshare.net and finevoice.ai, or install the proxy CA and fully trust it in Settings > General > About > Certificate Trust Settings; 3) turn the proxy off and retry to confirm. Certificate validation is never bypassed.",
-            comment: "FineVoice TLS certificate failure: local causes and fixes, with host, error code and device time")
+            "TLS certificate validation failed for \(detail). This host's certificate chain is cross-signed for older iOS versions, so the certificate actually presented did not validate (for example a wrong device date & time, or a network proxy presenting a different certificate). Check that date & time are set automatically, then retry. Certificate validation is never bypassed.",
+            comment: "FineVoice finevoice.ai TLS failure, with host, error code and device time")
+    }
+}
+
+/// [batch22-A] Chain completion for *.fineshare.net (see
+/// FineVoiceTLSDiagnostic for the root cause).
+///
+/// The bundled anchor is the self-signed Sectigo Public Server
+/// Authentication Root R46 (DER, `SectigoPublicServerAuthenticationRootR46.cer`
+/// in the app resources), downloaded 2027-01-02 from the CA Issuers AIA
+/// of the R36 intermediate the server presents
+/// (http://crt.sectigo.com/SectigoPublicServerAuthenticationRootR46.p7c)
+/// and verified three ways: its SHA-256 fingerprint is
+/// 7B:B6:47:A6:2A:EE:AC:88:BF:25:7A:A5:22:D0:1F:FE:A3:95:E0:AB:45:C7:3F:93:F6:56:54:EC:38:F2:5A:06,
+/// its subject key identifier matches the R36 intermediate's authority
+/// key identifier, and its public key is identical to the
+/// USERTrust-cross-signed R46 that apis.finevoice.ai serves (the
+/// cross-signed copy's fingerprint 92:F3:51:BF:…:C1:E6:C5 was present
+/// both in that server's chain and in the AIA bundle).
+/// `openssl verify` accepts the live *.fineshare.net leaf + R36
+/// intermediate against this root.
+///
+/// Handling is deliberately narrow: only server-trust challenges for
+/// fineshare.net / *.fineshare.net, only adding R46 to (not replacing)
+/// the system anchors, then a full SecTrustEvaluateWithError on the
+/// trust object URLSession built — which already carries the SSL
+/// hostname policy for the challenged host. Success hands that trust
+/// back as the credential; failure cancels the challenge. There is no
+/// path that accepts a certificate without evaluation. If the bundled
+/// root cannot be loaded (resource missing), the challenge falls back
+/// to the system default handling, i.e. exactly the pre-batch22
+/// behaviour, instead of failing closed on newer iOS versions whose
+/// trust store already contains R46.
+final class FineShareTrustDelegate: NSObject, URLSessionDelegate {
+    static let shared = FineShareTrustDelegate()
+
+    static func isFineShareHost(_ host: String?) -> Bool {
+        guard let host = host?.lowercased(), !host.isEmpty else { return false }
+        return host == "fineshare.net" || host.hasSuffix(".fineshare.net")
+    }
+
+    /// The bundled R46 root, loaded once. Nil only if the resource is
+    /// missing or unreadable.
+    private static let anchorCertificate: SecCertificate? = {
+        guard let url = Bundle.main.url(
+                forResource: "SectigoPublicServerAuthenticationRootR46",
+                withExtension: "cer"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return SecCertificateCreateWithData(nil, data as CFData)
+    }()
+
+    func urlSession(_ session: URLSession,
+                    didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition,
+                                                  URLCredential?) -> Void) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              Self.isFineShareHost(space.host),
+              let trust = space.serverTrust else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        guard let anchor = Self.anchorCertificate else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        // Supplement, never replace: system roots stay trusted (a future
+        // fineshare.net renewal under another public CA must keep
+        // working), R46 is added for the chain the server sends today.
+        SecTrustSetAnchorCertificates(trust, [anchor] as CFArray)
+        SecTrustSetAnchorCertificatesOnly(trust, false)
+        var error: CFError?
+        if SecTrustEvaluateWithError(trust, &error) {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
     }
 }
 
@@ -547,6 +633,70 @@ enum VoiceVendorCatalog {
         case "hi": return "hi-IN"
         default: return value
         }
+    }
+
+    // MARK: Language filtering / prioritisation [batch22-A]
+    //
+    // One scheme for every voice library that carries language data:
+    // an explicit language code filters, otherwise app-language voices
+    // are prioritised. Fish / FineVoice apply it on the server (their
+    // APIs take a `language` parameter and paginate); the libraries
+    // that return their whole list in one reply (Azure, ElevenLabs,
+    // Deepgram and the static tables) apply the same rules locally
+    // through these helpers. Vendors whose replies carry no language
+    // at all (OpenAI's fixed voices, MiniMax's get_voice) keep no
+    // language filter rather than filtering on empty data.
+
+    /// The individual codes in a voice's language field, normalised:
+    /// "zh-CN, en" / "zh/en" / "中文" → ["zh-cn", "en"] / ["zh", "en"].
+    static func languageCodes(in languages: String) -> [String] {
+        languages
+            .split(whereSeparator: { $0 == "," || $0 == "/" || $0 == ";" })
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased()
+                    .replacingOccurrences(of: "_", with: "-") }
+            .map { $0 == "中文" ? "zh" : $0 }
+            .filter { !$0.isEmpty }
+    }
+
+    /// Whether a voice speaking `languages` matches the filter `code`:
+    /// equal, or one is the other's language prefix ("zh" matches
+    /// "zh-CN" and a "zh-CN" filter matches a voice tagged only "zh").
+    /// A multilingual voice ("multi") matches every code.
+    static func languageMatches(_ languages: String, code: String) -> Bool {
+        let wanted = code.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased().replacingOccurrences(of: "_", with: "-")
+        guard !wanted.isEmpty else { return true }
+        return languageCodes(in: languages).contains { candidate in
+            candidate == wanted
+                || candidate.hasPrefix(wanted + "-")
+                || wanted.hasPrefix(candidate + "-")
+                || candidate == "multi"
+        }
+    }
+
+    /// App-language priority: 0 = the voice's first language is the
+    /// app's, 1 = it also speaks the app's language, 2 = it does not
+    /// list it. Stable-sorting by this rank is the local form of
+    /// Fish's server-side app-language-first listing.
+    static func languageRank(_ languages: String, appLanguage: String) -> Int {
+        let codes = languageCodes(in: languages)
+        let app = appLanguage.lowercased()
+        func matches(_ candidate: String) -> Bool {
+            candidate == app || candidate.hasPrefix(app + "-")
+        }
+        if let first = codes.first, matches(first) { return 0 }
+        if codes.contains(where: matches) { return 1 }
+        return 2
+    }
+
+    /// `items` stable-sorted with app-language voices first.
+    static func appLanguageFirst(_ items: [VoiceCatalogItem],
+                                 appLanguage: String) -> [VoiceCatalogItem] {
+        items.enumerated().sorted { a, b in
+            let rankA = languageRank(a.element.language, appLanguage: appLanguage)
+            let rankB = languageRank(b.element.language, appLanguage: appLanguage)
+            return rankA != rankB ? rankA < rankB : a.offset < b.offset
+        }.map(\.element)
     }
 
     /// The ElevenLabs API base: the configured base with any trailing `/v1`
@@ -1191,7 +1341,11 @@ extension VoiceVendorCatalog {
         urlRequest.httpBody = body
         let tag = providerId.map { NetworkSessionFactory.tag(forProvider: $0) }
             ?? NetworkSessionFactory.ambientTag
-        let session = NetworkSessionFactory.session("voice-catalog", tag: tag, make: {
+        // [batch22-A] The delegate only acts on *.fineshare.net
+        // server-trust challenges (a custom FineVoice base could point
+        // there); every other host keeps the system default handling.
+        let session = NetworkSessionFactory.session(
+            "voice-catalog", tag: tag, delegate: FineShareTrustDelegate.shared, make: {
             let config = URLSessionConfiguration.default
             config.timeoutIntervalForRequest = 30
             config.timeoutIntervalForResource = 60
@@ -1318,8 +1472,12 @@ extension VoiceVendorCatalog {
     /// `error` null / false / 0 / "" / {} / [], a success code
     /// ("0000" / "0001" / 0 / 200 / "success" / "ok", numeric or
     /// string), a success message with no code, and a top-level
-    /// `success: true`. Anything else is a failure and MUST name its
-    /// cause: the vendor's message when it sent one, otherwise the
+    /// `success: true`. [batch22-A] The official FineVoice library's
+    /// success reply is `{"error":{"code":null,"message":null},
+    /// "data":{...}}`: an error object whose code AND message are both
+    /// unreadable (null / empty / missing, and nothing else readable in
+    /// it) is no error at all. Anything else is a failure and MUST name
+    /// its cause: the vendor's message when it sent one, otherwise the
     /// error object's own field names — never "unknown error".
     static func errorEnvelopeMessage(in data: Data) -> String? {
         guard let obj = jsonValue(data) as? [String: Any],
@@ -1346,14 +1504,29 @@ extension VoiceVendorCatalog {
             if list.isEmpty { return nil }
         case let error as [String: Any]:
             if error.isEmpty { return nil }
-            if let code = firstString(error, errorCodeKeys),
-               successCodes.contains(code.lowercased()) {
+            let code = firstString(error, errorCodeKeys)
+            if let code, successCodes.contains(code.lowercased()) {
                 return nil
             }
             let message = firstString(error, errorMessageKeys)
-            if firstString(error, errorCodeKeys) == nil, let message,
+            if code == nil, let message,
                successMessages.contains(message.lowercased()) {
                 return nil
+            }
+            // [batch22-A] {"code":null,"message":null} (either field
+            // null / empty / missing) is the official library's SUCCESS
+            // envelope, not a failure. Only when nothing else readable
+            // rides along: a nested error object with a real message,
+            // or an unknown field carrying a value ({"weird":1}), still
+            // counts as a failure below and names its cause.
+            if code == nil, message == nil {
+                if let nested = error["error"] as? [String: Any],
+                   let text = errorMessage(inObject: ["error": nested]) {
+                    return text
+                }
+                if error.values.allSatisfy({ Self.isUnreadableErrorValue($0) }) {
+                    return nil
+                }
             }
             if let text = errorMessage(inObject: obj) { return text }
             let fields = error.keys.sorted().joined(separator: ", ")
@@ -1376,6 +1549,27 @@ extension VoiceVendorCatalog {
             .joined(separator: " ")
         guard !flat.isEmpty, !flat.hasPrefix("<") else { return nil }
         return String(flat.prefix(200))
+    }
+
+    /// A JSON value that carries no readable error information: null,
+    /// an empty/blank string, false, or an empty array/object.
+    /// [batch22-A]
+    private static func isUnreadableErrorValue(_ value: Any) -> Bool {
+        switch value {
+        case is NSNull:
+            return true
+        case let text as String:
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case let flag as NSNumber where isBool(flag):
+            return !flag.boolValue
+        case let list as [Any]:
+            return list.isEmpty
+        case let dict as [String: Any]:
+            return dict.isEmpty
+                || dict.values.allSatisfy { isUnreadableErrorValue($0) }
+        default:
+            return false
+        }
     }
 
     private static func firstString(_ obj: [String: Any], _ keys: [String]) -> String? {
@@ -1549,11 +1743,20 @@ extension VoiceVendorCatalog {
                 if let value = firstString(labels, [key]) { descriptionParts.append(value) }
             }
             if let text = firstString(row, ["description", "desc"]) { descriptionParts.append(text) }
+            // [batch22-A] verified_languages carries the real language
+            // list (labels.language is often absent); keep every code
+            // so the library's language filter/priority can match any.
+            let verified = (row["verified_languages"] as? [Any])?
+                .compactMap { ($0 as? [String: Any]).flatMap {
+                    firstString($0, ["language", "code"]) } } ?? []
             return VoiceCatalogItem(
                 id: id,
                 title: firstString(row, ["name", "title"]) ?? id,
                 description: descriptionParts.joined(separator: " · "),
-                language: firstString(labels, ["language"]) ?? language(in: row) ?? "",
+                language: firstString(labels, ["language"])
+                    ?? (verified.isEmpty ? language(in: row)
+                                         : verified.joined(separator: ", "))
+                    ?? "",
                 sampleURL: sampleURL(in: row))
         }
     }
@@ -2159,7 +2362,10 @@ enum FineVoiceSiteAPI {
         if let body { req.httpBody = Data(body.utf8) }
         let tag = providerId.map { NetworkSessionFactory.tag(forProvider: $0) }
             ?? NetworkSessionFactory.ambientTag
-        let session = NetworkSessionFactory.session("finevoice-site", tag: tag, make: {
+        // [batch22-A] *.fineshare.net chain completion (Sectigo R46
+        // anchor + full evaluation); see FineShareTrustDelegate.
+        let session = NetworkSessionFactory.session(
+            "finevoice-site", tag: tag, delegate: FineShareTrustDelegate.shared, make: {
             let config = URLSessionConfiguration.default
             config.timeoutIntervalForRequest = 30
             config.timeoutIntervalForResource = 60
@@ -2172,9 +2378,11 @@ enum FineVoiceSiteAPI {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            // [batch21-E] A -1202 here is the device/network's chain
-            // (proxy MITM, clock, old trust store), not the account:
-            // say so, with the checks that tell them apart.
+            // [batch22-A] The R46 anchor above should make the genuine
+            // chain validate on old iOS; a TLS failure here means the
+            // presented chain still did not validate — the diagnosis
+            // says that, instead of blaming the account or the proxy
+            // setup by default.
             throw VoiceCatalogError.transport(
                 vendor: "FineVoice",
                 message: FineVoiceTLSDiagnostic.message(host: url.host, error: error)

@@ -104,6 +104,7 @@
 		AC0000202 /* ProviderCustomizationGenerated.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000201 /* ProviderCustomizationGenerated.swift */; };
 		B02B7ADBAB47BDB33F664A21 /* VoiceProvider+Vendors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB45FC87D39AE9AB4495BE9 /* VoiceProvider+Vendors.swift */; };
 		FVVC00021 /* VoiceVendorCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = FVVC00031 /* VoiceVendorCatalog.swift */; };
+		FVVC00022 /* SectigoPublicServerAuthenticationRootR46.cer in Resources */ = {isa = PBXBuildFile; fileRef = FVVC00032 /* SectigoPublicServerAuthenticationRootR46.cer */; };
 		BB1000100F700000000000AA /* ContextPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1000110F700000000000AA /* ContextPolicy.swift */; };
 		BKP000101 /* BackupFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = BKP000201 /* BackupFormat.swift */; };
 		BKP000102 /* BackupBlobStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BKP000202 /* BackupBlobStore.swift */; };
@@ -789,6 +790,7 @@
 		28E23EA0E199D6D50EBC76F2 /* VoiceLog.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceLog.swift; sourceTree = "<group>"; };
 		2BB45FC87D39AE9AB4495BE9 /* VoiceProvider+Vendors.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "VoiceProvider+Vendors.swift"; sourceTree = "<group>"; };
 		FVVC00031 /* VoiceVendorCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceVendorCatalog.swift; sourceTree = "<group>"; };
+		FVVC00032 /* SectigoPublicServerAuthenticationRootR46.cer */ = {isa = PBXFileReference; lastKnownFileType = file; path = SectigoPublicServerAuthenticationRootR46.cer; sourceTree = "<group>"; };
 		424510790AF3FB2452D3CCE3 /* VoiceOutputPlayer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceOutputPlayer.swift; sourceTree = "<group>"; };
 		4D1A2B7331C508B0D3E77D28 /* InlineVoiceInputView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InlineVoiceInputView.swift; sourceTree = "<group>"; };
 		4D4143000000000000000001 /* Minis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Minis.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1652,6 +1654,7 @@
 				84758F712C9B9178FA9D0EF2 /* VoiceProvider.swift */,
 				2BB45FC87D39AE9AB4495BE9 /* VoiceProvider+Vendors.swift */,
 				FVVC00031 /* VoiceVendorCatalog.swift */,
+				FVVC00032 /* SectigoPublicServerAuthenticationRootR46.cer */,
 				C10DA5C0FFEE261022060001 /* CloudASRProtocols.swift */,
 				88993FC8E3F0199C6638F664 /* VoiceProvider+System.swift */,
 				A1B2C3D4E5F60718293A4B5D /* SystemVoiceCatalog.swift */,
@@ -3181,6 +3184,7 @@
 				E54300001 /* travel-planning-session.json in Resources */,
 				E54300002 /* test-data-health.json in Resources */,
 				E5D00050 /* models-dev-api.json in Resources */,
+				FVVC00022 /* SectigoPublicServerAuthenticationRootR46.cer in Resources */,
 				E5JB00003 /* jieba.dict.utf8 in Resources */,
 				E5VC0000C /* zh_background_wordfreq.txt in Resources */,
 				E5JB00004 /* hmm_model.utf8 in Resources */,
