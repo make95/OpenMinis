@@ -264,8 +264,9 @@ extension AIChatViewModel {
         //
         // The list's height estimator already prefers `attachments` and falls back to
         // `inputAttachments` (CollectionViewMessageListV3 ~3036 and ~3334), and the tile
-        // block is pure geometry — `UserAttachmentTileMetrics.blockHeight(count:availableWidth:)`
-        // takes only a COUNT and a width (tile 64pt, gap 6pt). Nothing in `AttachmentMeta`
+        // block is pure geometry — `UserAttachmentTileMetrics.blockHeight`
+        // takes only the attachment kinds and a width (64pt grid tiles,
+        // a lone image/video large, gap 6pt) [batch23-B]. Nothing in `AttachmentMeta`
         // (path / size / modified) feeds the height, so the count is fully known here and
         // never needed the file I/O below.
         //

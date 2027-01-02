@@ -157,6 +157,16 @@ extension SelectableMarkdownTextView {
         let signature = "\(textStorage.length):\(Int(cellH)):\(Int(measuredHeight))"
         let now = CACurrentMediaTime()
         if signature == lastCellMismatchSignature {
+            // [batch23-C] The 5-attempt cap used to be permanent for a
+            // stable signature: content pauses (tool running), PLAF keeps
+            // answering short five times, and the overlap then stays
+            // forever because nothing about the signature ever changes.
+            // Cap the RATE instead: after a quiet window the budget
+            // refills, so a stuck cell is retried every few seconds
+            // rather than never.
+            if cellMismatchAttempts >= 5, now - lastCellMismatchAttemptTime > 5 {
+                cellMismatchAttempts = 0
+            }
             guard cellMismatchAttempts < 5,
                   now - lastCellMismatchAttemptTime > 0.6 else { return }
             cellMismatchAttempts += 1
@@ -177,9 +187,10 @@ extension SelectableMarkdownTextView {
             if let cell = findCell() as? SelfSizingCell {
                 cell.clearCachedHeight()
             }
+            writeMeasuredHeightToLayout(measuredHeight)
             cvOpt?.collectionViewLayout.invalidateLayout()
             deferredCorrectionPending = false
-        } else if applyCellCorrection() {
+        } else if applyCellCorrection(measuredHeight: measuredHeight) {
             if deferredCorrectionPending {
                 deferredCorrectionPending = false
             }
@@ -292,7 +303,7 @@ extension SelectableMarkdownTextView {
                 // the same "wait, don't drop it" contract the backstop timer
                 // follows. Dropping it here regardless is what made the first
                 // version of this fix a silent no-op.
-                if applyCellCorrection() {
+                if applyCellCorrection(measuredHeight: newHeight) {
                     cellSizeLogger.info("[invalidateCell] deferred debt CONSUMED — view height stable at \(String(format: "%.1f", newHeight)), cell invalidated")
                     deferredCorrectionPending = false
                 } else {
@@ -500,8 +511,37 @@ extension SelectableMarkdownTextView {
         if let cell = findCell() as? SelfSizingCell {
             cell.clearCachedHeight()
         }
+        // [batch23-C] Hand the layout the measured truth too (growth
+        // only). Clearing the cell cache + invalidateLayout() alone left
+        // prepare() stacking following rows from the layout's stale
+        // heightCache entry, and UIKit does not reliably re-ask PLAF
+        // when the proposed frame height is unchanged — so the stale
+        // stack could survive the very correction meant to fix it.
+        if delta > 0 {
+            writeMeasuredHeightToLayout(newHeight)
+        }
 
         cvOpt?.collectionViewLayout.invalidateLayout()
+    }
+
+    /// [batch23-C] Write this view's measured height (+ the 4pt vertical
+    /// padding AssistantBlockView adds around a text block) into the
+    /// layout's height cache when it exceeds what the layout currently
+    /// holds, so the next prepare() stacks following rows below the real
+    /// content instead of the stale frame. Growth-only: a shrink is
+    /// PLAF's business and writing one here could collapse a row whose
+    /// padding this view does not know about.
+    private func writeMeasuredHeightToLayout(_ measuredHeight: CGFloat) {
+        guard measuredHeight > 0,
+              let cv = findCollectionView(),
+              let layout = cv.collectionViewLayout as? MessageListLayout,
+              let cell = findCell(),
+              let ip = cv.indexPath(for: cell) else { return }
+        let needed = measuredHeight + 4
+        let held = layout.cachedHeight(at: ip.item) ?? 0
+        guard needed > held + 0.5 else { return }
+        layout.setMeasuredHeight(needed, at: ip.item)
+        cellSizeLogger.warning("[invalidateCell] LAYOUT-HEIGHT-WRITE idx=\(ip.item) held=\(String(format: "%.1f", held))→\(String(format: "%.1f", needed)) (measured text \(String(format: "%.1f", measuredHeight)))")
     }
 
     /// [T-ios-defer-retry-never-consumed] Backstop for the settle-driven
@@ -596,12 +636,25 @@ extension SelectableMarkdownTextView {
     /// inherit that protection, and `updateUIView` calls into that path on every
     /// SwiftUI re-render — including while a finger is down mid-stream.
     @discardableResult
-    private func applyCellCorrection() -> Bool {
+    private func applyCellCorrection(measuredHeight: CGFloat? = nil) -> Bool {
         let deferred = (findCollectionView()?.collectionViewLayout
             as? MessageListLayout)?.deferSelfSizing ?? false
         guard !deferred else { return false }
         if let cell = findCell() as? SelfSizingCell {
             cell.clearCachedHeight()
+        }
+        // [batch23-C] Same layout-side write as the commit path: without
+        // it prepare() restacks from the stale heightCache entry and the
+        // correction can be a no-op. With no measured height to write,
+        // drop the layout entry so the row falls back to its estimate
+        // and PLAF is re-asked against a changed frame.
+        if let measuredHeight {
+            writeMeasuredHeightToLayout(measuredHeight)
+        } else if let cv = findCollectionView(),
+                  let layout = cv.collectionViewLayout as? MessageListLayout,
+                  let cell = findCell(),
+                  let ip = cv.indexPath(for: cell) {
+            layout.invalidateHeight(at: ip.item)
         }
         findCollectionView()?.collectionViewLayout.invalidateLayout()
         return true

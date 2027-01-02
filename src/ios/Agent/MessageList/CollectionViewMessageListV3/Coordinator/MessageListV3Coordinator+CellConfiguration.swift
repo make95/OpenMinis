@@ -76,11 +76,20 @@ extension CollectionViewMessageListV3.Coordinator {
                 let message = messages[msgIdx]
                 let bridge = getOrCreateBridge(for: message, in: messages)
                 cell.backgroundColor = .clear
+                // [batch23-B] Effective row width for the attachment
+                // grid: the content cap in regular size class, the
+                // collection width in compact (where the cap is 0) —
+                // the same effWidth the height precalc measures with.
+                let cvWidth = viewController?.collectionView.bounds.width ?? 0
+                let rowWidth = width > 0
+                    ? (cvWidth > 0 ? min(cvWidth, width) : width)
+                    : cvWidth
                 let config = MinisHostingConfiguration {
                     BridgedWholeMessageV3(
                         message: message,
                         bridge: bridge,
-                        maxWidth: width
+                        maxWidth: width,
+                        rowWidth: rowWidth
                     )
                     // Suppress SwiftUI async display-link geometry observation
                     // to prevent use-after-free in ViewGraphGeometryObservers

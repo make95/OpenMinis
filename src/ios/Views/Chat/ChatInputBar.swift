@@ -798,28 +798,151 @@ private struct CodeBlockCopyButton: View {
 /// landed. Both sides now read the same numbers; changing a tile's size here
 /// updates the estimator by construction.
 enum UserAttachmentTileMetrics {
-    /// Rendered tile edge length (square).
+    /// Rendered tile edge length (square) when two or more attachments
+    /// share the grid — the same 64pt tile as the composer's preview strip.
     static let tile: CGFloat = 64
-    /// FlowLayout hSpacing / vSpacing between tiles.
+    /// [batch23-B] A lone image/video is shown large instead of as one
+    /// grid cell: a single sent photo at 64pt (a quarter of a four-wide
+    /// row) reads as a thumbnail of a thumbnail. Fixed square, so the
+    /// height stays pure geometry; capped by the available width on
+    /// narrow columns (see `singleMediaTileSize(availableWidth:)`).
+    static let singleMediaTile: CGFloat = 168
+    /// Spacing between tiles, horizontally and vertically.
     static let gap: CGFloat = 6
     /// Spacing between the tile block and the text bubble in `userRow`'s VStack.
     static let vStackSpacing: CGFloat = 6
+    /// [batch23-B] At most four tiles per row; the fifth wraps to a new
+    /// row. Before this the iOS 15 branch stacked every tile vertically
+    /// (the `Layout` protocol behind the iOS 16 FlowLayout does not exist
+    /// there) and the iOS 16 branch packed as many as fit (five-plus on
+    /// iPad), so neither matched the four-wide grid the composer preview
+    /// suggests.
+    static let maxColumns = 4
 
-    /// How many tiles fit per row for a given collection-view width.
-    /// Mirrors FlowLayout packing: N tiles need N*tile + (N-1)*gap, i.e. the
-    /// LAST tile carries no trailing gap — which is why this is
-    /// `(avail + gap) / (tile + gap)` and not `avail / (tile + gap)`.
+    /// How many tiles go in one row for a given available width: as many
+    /// as fit, but never more than `maxColumns`. N tiles need
+    /// N*tile + (N-1)*gap, i.e. the LAST tile carries no trailing gap —
+    /// which is why this is `(avail + gap) / (tile + gap)` and not
+    /// `avail / (tile + gap)`. The width cap keeps a 320pt phone (228pt
+    /// available after cell padding and the bubble's spacer) at three
+    /// per row instead of overflowing the row.
     static func tilesPerRow(availableWidth: CGFloat) -> Int {
-        max(1, Int((availableWidth + gap) / (tile + gap)))
+        min(maxColumns, max(1, Int((availableWidth + gap) / (tile + gap))))
+    }
+
+    /// Edge length of a lone image/video tile at this width: the large
+    /// square, shrunk only when the column is narrower than it (never
+    /// below the regular tile).
+    static func singleMediaTileSize(availableWidth: CGFloat) -> CGFloat {
+        min(singleMediaTile, max(tile, availableWidth))
+    }
+
+    /// Edge length every tile in a block renders at. Only a block of
+    /// exactly one media attachment gets the large tile; a lone file /
+    /// pasted-text card keeps the regular tile (enlarging an icon card
+    /// helps nobody), and two or more attachments are all grid cells.
+    static func tileSize(count: Int, singleIsMedia: Bool,
+                         availableWidth: CGFloat) -> CGFloat {
+        count == 1 && singleIsMedia
+            ? singleMediaTileSize(availableWidth: availableWidth)
+            : tile
     }
 
     /// Total height of the tile block (excluding the text bubble), including
-    /// the VStack spacing that separates it from the bubble.
-    static func blockHeight(count: Int, availableWidth: CGFloat) -> CGFloat {
+    /// the VStack spacing that separates it from the bubble. Pure
+    /// geometry in (count, singleIsMedia, width) — the renderer chunks
+    /// rows with the same `tilesPerRow` / `tileSize`, so the measured
+    /// height and the rendered height agree by construction at every
+    /// row count.
+    static func blockHeight(count: Int, singleIsMedia: Bool = false,
+                            availableWidth: CGFloat) -> CGFloat {
         guard count > 0 else { return 0 }
+        let edge = tileSize(count: count, singleIsMedia: singleIsMedia,
+                            availableWidth: availableWidth)
         let perRow = tilesPerRow(availableWidth: availableWidth)
         let rows = ceil(CGFloat(count) / CGFloat(perRow))
-        return rows * tile + (rows - 1) * gap + vStackSpacing
+        return rows * edge + (rows - 1) * gap + vStackSpacing
+    }
+
+    /// Whether the block is exactly one image/video (large tile), with
+    /// the renderer's attachments-over-queued precedence. Height caches
+    /// keyed by attachment count must include this: one image and one
+    /// file now measure differently.
+    static func isSingleMedia(attachments: [AttachmentMeta],
+                              inputAttachments: [InputAttachment]) -> Bool {
+        if !attachments.isEmpty {
+            return attachments.count == 1
+                && (attachments[0].isImage || attachments[0].isVideo)
+        }
+        return inputAttachments.count == 1
+            && inputAttachments[0].kind != .document
+    }
+
+    /// Block height for a message's attachments, mirroring the renderer's
+    /// precedence (`UserAttachmentList` when metas exist, else the queued
+    /// `QueuedAttachmentPreview`) and its lone-media rule, so the height
+    /// estimators cannot drift from what is drawn.
+    static func blockHeight(attachments: [AttachmentMeta],
+                            inputAttachments: [InputAttachment],
+                            availableWidth: CGFloat) -> CGFloat {
+        let count = attachments.isEmpty
+            ? inputAttachments.count : attachments.count
+        return blockHeight(
+            count: count,
+            singleIsMedia: isSingleMedia(attachments: attachments,
+                                         inputAttachments: inputAttachments),
+            availableWidth: availableWidth)
+    }
+}
+
+/// [batch23-B] The sent-attachment grid: rows of at most
+/// `UserAttachmentTileMetrics.maxColumns` fixed-size tiles, trailing
+/// aligned like the bubble under it. Chunked `HStack` rows instead of
+/// `LazyVGrid` / the iOS 16 `FlowLayout`: every tile is a fixed square
+/// and the row count is a pure function of (count, width), so the block
+/// height is deterministic and identical to
+/// `UserAttachmentTileMetrics.blockHeight` — a lazy grid inside a
+/// self-sizing collection cell measures by a different path than the
+/// estimator and the two can disagree by a row. Works on iOS 15, where
+/// the previous fallback stacked the tiles vertically.
+struct AttachmentTileGrid<Item: Identifiable, Tile: View>: View {
+    let items: [Item]
+    /// Width the grid may use (cell width − padding − bubble spacer),
+    /// when the caller knows it; nil assumes four fit (export rendering).
+    var availableWidth: CGFloat? = nil
+    /// Whether a lone item is an image/video (large tile) rather than a
+    /// file / pasted-text card (regular tile).
+    var singleIsMedia: Bool = false
+    @ViewBuilder let tile: (Item, CGFloat) -> Tile
+
+    private var perRow: Int {
+        availableWidth.map { UserAttachmentTileMetrics.tilesPerRow(availableWidth: $0) }
+            ?? UserAttachmentTileMetrics.maxColumns
+    }
+
+    private var tileSize: CGFloat {
+        UserAttachmentTileMetrics.tileSize(
+            count: items.count, singleIsMedia: singleIsMedia,
+            availableWidth: availableWidth ?? UserAttachmentTileMetrics.singleMediaTile)
+    }
+
+    private var rows: [[Item]] {
+        stride(from: 0, to: items.count, by: perRow).map {
+            Array(items[$0..<min($0 + perRow, items.count)])
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: UserAttachmentTileMetrics.gap) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: UserAttachmentTileMetrics.gap) {
+                    ForEach(row) { item in
+                        tile(item, tileSize)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
@@ -828,10 +951,11 @@ struct UserAttachmentList: View {
     /// [T-in-chat-search] The message these tiles belong to, so a file name
     /// can carry search highlights; nil where search does not apply.
     var searchMessageId: UUID? = nil
+    /// [batch23-B] Width the grid may use, from the message list's
+    /// content-width cap; nil where unknown (export rendering).
+    var availableWidth: CGFloat? = nil
     @Environment(\.openURL) private var openURL
     @Environment(\.openImageGallery) private var openImageGallery
-
-    private let tileSize: CGFloat = UserAttachmentTileMetrics.tile
 
     /// All image attachments in this message, in original order. Used to
     /// populate the paged gallery when the user taps any single image tile.
@@ -840,38 +964,36 @@ struct UserAttachmentList: View {
     }
 
     var body: some View {
-        Group {
-            if #available(iOS 16.0, *) {
-                FlowLayout(hSpacing: UserAttachmentTileMetrics.gap, vSpacing: UserAttachmentTileMetrics.gap, alignment: .trailing) {
-                    userAttachmentTiles
-                }
-            } else {
-                VStack(alignment: .trailing, spacing: UserAttachmentTileMetrics.gap) {
-                    userAttachmentTiles
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
+        // [batch23-B] One grid on every iOS version: at most four tiles
+        // per row, a lone image/video large. The iOS 15 branch used to
+        // stack tiles vertically (three sent photos = a vertical strip
+        // down the right side) because FlowLayout needs iOS 16.
+        AttachmentTileGrid(
+            items: attachments,
+            availableWidth: availableWidth,
+            singleIsMedia: attachments.count == 1
+                && (attachments[0].isImage || attachments[0].isVideo)
+        ) { meta, tileSize in
+            userAttachmentTile(meta, tileSize: tileSize)
         }
     }
 
     @ViewBuilder
-    private var userAttachmentTiles: some View {
-        ForEach(attachments) { meta in
-            if meta.isImage {
-                AsyncImageTile(meta: meta, tileSize: tileSize) {
-                    openGallery(startingAt: meta)
-                }
-            } else if meta.isVideo {
-                AsyncVideoTile(meta: meta, tileSize: tileSize)
-            } else if meta.pastedId != nil {
-                pastedTile(meta)
-            } else {
-                fileTile(meta, searchKey: searchMessageId.flatMap { mid in
-                    attachments.firstIndex(where: { $0.id == meta.id }).map {
-                        ChatSearchUnitKey(messageId: mid, blockId: nil, field: .attachmentName($0))
-                    }
-                })
+    private func userAttachmentTile(_ meta: AttachmentMeta, tileSize: CGFloat) -> some View {
+        if meta.isImage {
+            AsyncImageTile(meta: meta, tileSize: tileSize) {
+                openGallery(startingAt: meta)
             }
+        } else if meta.isVideo {
+            AsyncVideoTile(meta: meta, tileSize: tileSize)
+        } else if meta.pastedId != nil {
+            pastedTile(meta, tileSize: tileSize)
+        } else {
+            fileTile(meta, tileSize: tileSize, searchKey: searchMessageId.flatMap { mid in
+                attachments.firstIndex(where: { $0.id == meta.id }).map {
+                    ChatSearchUnitKey(messageId: mid, blockId: nil, field: .attachmentName($0))
+                }
+            })
         }
     }
 
@@ -918,7 +1040,7 @@ struct UserAttachmentList: View {
     /// generic file tile — a paste is a content reference the user should be
     /// able to match to the `[Pasted#N]` marker in the bubble text, not a
     /// file named by its storage UUID. Tap opens the stored text preview.
-    private func pastedTile(_ meta: AttachmentMeta) -> some View {
+    private func pastedTile(_ meta: AttachmentMeta, tileSize: CGFloat) -> some View {
         Button {
             if let url = URL(string: meta.minisURL) { openURL(url) }
         } label: {
@@ -948,7 +1070,8 @@ struct UserAttachmentList: View {
         .buttonStyle(.plain)
     }
 
-    private func fileTile(_ meta: AttachmentMeta, searchKey: ChatSearchUnitKey? = nil) -> some View {
+    private func fileTile(_ meta: AttachmentMeta, tileSize: CGFloat,
+                          searchKey: ChatSearchUnitKey? = nil) -> some View {
         Button {
             if let url = URL(string: meta.minisURL) { openURL(url) }
         } label: {
@@ -1036,46 +1159,47 @@ private struct WebAppAddToHomeMenuModifier: ViewModifier {
 /// Async image tile — loads and decodes off the main thread, caches via NativeMediaImageCache.
 struct QueuedAttachmentPreview: View {
     let attachments: [InputAttachment]
-
-    private let tileSize: CGFloat = UserAttachmentTileMetrics.tile
+    /// [batch23-B] Same grid width contract as `UserAttachmentList`, so a
+    /// queued message does not change shape (or height) when it drains.
+    var availableWidth: CGFloat? = nil
 
     var body: some View {
-        Group {
-            if #available(iOS 16.0, *) {
-                FlowLayout(hSpacing: UserAttachmentTileMetrics.gap, vSpacing: UserAttachmentTileMetrics.gap, alignment: .trailing) {
-                    queuedAttachmentTiles
-                }
-            } else {
-                VStack(alignment: .trailing, spacing: UserAttachmentTileMetrics.gap) {
-                    queuedAttachmentTiles
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
+        AttachmentTileGrid(
+            items: attachments,
+            availableWidth: availableWidth,
+            singleIsMedia: attachments.count == 1
+                && attachments[0].kind != .document
+        ) { attachment, tileSize in
+            queuedAttachmentTile(attachment, tileSize: tileSize)
         }
     }
 
     @ViewBuilder
-    private var queuedAttachmentTiles: some View {
-        ForEach(attachments) { attachment in
-            switch attachment.kind {
-            case .image:
-                AsyncCacheURLImageTile(cacheURL: attachment.cacheURL, tileSize: tileSize)
-                    .opacity(0.7)
-            case .video:
-                placeholderTile(icon: "film", fileName: attachment.fileName)
-            case .document:
-                placeholderTile(icon: "doc.fill", fileName: attachment.fileName)
-            }
+    private func queuedAttachmentTile(_ attachment: InputAttachment,
+                                      tileSize: CGFloat) -> some View {
+        switch attachment.kind {
+        case .image:
+            AsyncCacheURLImageTile(cacheURL: attachment.cacheURL, tileSize: tileSize)
+                .opacity(0.7)
+        case .video:
+            placeholderTile(icon: "film", fileName: attachment.fileName,
+                            tileSize: tileSize)
+        case .document:
+            placeholderTile(icon: "doc.fill", fileName: attachment.fileName,
+                            tileSize: tileSize)
         }
     }
 
-    private func placeholderTile(icon: String, fileName: String) -> some View {
+    private func placeholderTile(icon: String, fileName: String,
+                                 tileSize: CGFloat) -> some View {
         VStack(spacing: 4) {
             Image(systemName: icon)
-                .font(.title3)
+                // A lone queued video renders at the large tile size;
+                // scale its placeholder glyph with the tile.
+                .font(.system(size: tileSize > UserAttachmentTileMetrics.tile ? 36 : 20))
                 .foregroundStyle(.secondary)
             Text(fileName)
-                .font(.system(size: 8))
+                .font(.system(size: tileSize > UserAttachmentTileMetrics.tile ? 11 : 8))
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
         }

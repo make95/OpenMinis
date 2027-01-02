@@ -250,6 +250,13 @@ extension CollectionViewMessageListV3 {
         var lastStreamingLayoutTime: Date = .distantPast
         /// Trailing-edge work item so the final streaming update isn't lost.
         var pendingStreamingLayout: DispatchWorkItem?
+        /// [batch23-C] Visible-frame audit bookkeeping: last audit time
+        /// (rate limit for the browse-throttle probe) and the bounded
+        /// retry signature for a mismatch that survives correction.
+        var lastFrameAuditTime: Date = .distantPast
+        var frameAuditSignature: String?
+        var frameAuditAttempts: Int = 0
+        var frameAuditLastAttemptTime: CFTimeInterval = 0
 
 
         /// Scroll coalescing: batches rapid scroll signals into one 80ms action.

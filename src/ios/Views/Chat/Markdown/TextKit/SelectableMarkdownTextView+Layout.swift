@@ -110,6 +110,13 @@ extension SelectableMarkdownTextView {
         // cannot loop layout.
         let now = CACurrentMediaTime()
         if signature == lastCellOverflowHealSignature {
+            // [batch23-C] Rate cap, not a lifetime cap (see the matching
+            // change in correctHostCellShortfallIfNeeded): a stable
+            // signature with a paused stream must not exhaust its
+            // retries and then overlap forever.
+            if cellOverflowHealAttempts >= 5, now - lastCellOverflowHealAttemptTime > 5 {
+                cellOverflowHealAttempts = 0
+            }
             guard cellOverflowHealAttempts < 5,
                   now - lastCellOverflowHealAttemptTime > 0.6 else { return }
             cellOverflowHealAttempts += 1

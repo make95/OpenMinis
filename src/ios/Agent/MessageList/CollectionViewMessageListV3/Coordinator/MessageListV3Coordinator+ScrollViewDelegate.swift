@@ -356,6 +356,13 @@ extension CollectionViewMessageListV3.Coordinator {
                 cv.contentOffset.y = savedOffset
             }
 
+            // [batch23-C] Settle is the guaranteed consumer for every
+            // correction deferred during the scroll (frame audit,
+            // stream-end settle): verify the visible frames as laid out
+            // and re-flow any provable overlap/short row now that the
+            // defer window is closed.
+            auditVisibleCellFrames(reason: "settle")
+
             // [SettleJitter] Post-flush: same anchor item, new frame. screenΔ
             // is the on-screen displacement of the content the user is looking
             // at (0 = no visible jitter from the settle flush).

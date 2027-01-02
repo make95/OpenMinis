@@ -454,6 +454,13 @@ private struct MinisFileChipView: View {
 }
 
 
+/// [batch23-B] Decode size for an attachment tile: a lone image/video
+/// renders at the large tile (168pt), where the old 256px thumbnail was
+/// visibly soft on a retina screen. 3x the tile, floored at the old 256.
+private func attachmentThumbnailPixelSize(tileSize: CGFloat) -> CGFloat {
+    max(256, tileSize * 3)
+}
+
 /// Displays user-attached files above the message bubble.
 /// Uses the same 64×64 tile style as the input bar: image/video thumbnails + file icon tiles.
 struct AsyncImageTile: View {
@@ -486,13 +493,13 @@ struct AsyncImageTile: View {
         // the underlying minis:// file invalidates the displayed
         // thumbnail (T-image-cache-mtime-35133). URL string alone would
         // keep the stale image until the cell recycles.
-        .task(id: minisMediaCacheKey(for: meta.minisURL)) { loadThumbnail() }
+        .task(id: "\(minisMediaCacheKey(for: meta.minisURL))|\(Int(tileSize))") { loadThumbnail() }
     }
 
     private func loadThumbnail() {
         // Fingerprint key captures file size + mtime so a rewrite of the
         // same minis:// path invalidates the cache automatically.
-        let cacheKey = "attach:\(minisMediaCacheKey(for: meta.minisURL))"
+        let cacheKey = "attach:\(minisMediaCacheKey(for: meta.minisURL)):\(Int(tileSize))"
         if let cached = NativeMediaImageCache.shared.image(for: cacheKey) {
             thumbnail = cached
             return
@@ -503,9 +510,10 @@ struct AsyncImageTile: View {
         // loaded and the placeholder branch, so this completion does NOT change
         // the cell's height and deliberately triggers no invalidateHeight /
         // clearCachedHeight.
+        let pixelSize = attachmentThumbnailPixelSize(tileSize: tileSize)
         Task.detached(priority: .utility) {
             guard let data = try? Data(contentsOf: fileURL),
-                  let img = downsampleImageData(data, maxPixelSize: 256) else { return }
+                  let img = downsampleImageData(data, maxPixelSize: pixelSize) else { return }
             NativeMediaImageCache.shared.set(img, for: cacheKey)
             await MainActor.run { thumbnail = img }
         }
@@ -553,22 +561,23 @@ struct AsyncVideoTile: View {
         // the underlying minis:// file invalidates the displayed
         // thumbnail (T-image-cache-mtime-35133). URL string alone would
         // keep the stale image until the cell recycles.
-        .task(id: minisMediaCacheKey(for: meta.minisURL)) { loadThumbnail() }
+        .task(id: "\(minisMediaCacheKey(for: meta.minisURL))|\(Int(tileSize))") { loadThumbnail() }
     }
 
     private func loadThumbnail() {
-        let cacheKey = "attach:\(minisMediaCacheKey(for: meta.minisURL))"
+        let cacheKey = "attach:\(minisMediaCacheKey(for: meta.minisURL)):\(Int(tileSize))"
         if let cached = NativeMediaImageCache.shared.image(for: cacheKey) {
             thumbnail = cached
             return
         }
         guard let url = URL(string: meta.minisURL),
               let fileURL = resolveMinisFileURLCached(url: url) else { return }
+        let pixelSize = attachmentThumbnailPixelSize(tileSize: tileSize)
         Task.detached(priority: .utility) {
             let asset = AVAsset(url: fileURL)
             let generator = AVAssetImageGenerator(asset: asset)
             generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 256, height: 256)
+            generator.maximumSize = CGSize(width: pixelSize, height: pixelSize)
             guard let cgImage = try? generator.copyCGImage(at: .zero, actualTime: nil) else { return }
             let img = UIImage(cgImage: cgImage)
             NativeMediaImageCache.shared.set(img, for: cacheKey)
@@ -581,7 +590,7 @@ struct AsyncVideoTile: View {
 private func attachmentPlaceholderTile(icon: String, size: CGFloat) -> some View {
     VStack(spacing: 4) {
         Image(systemName: icon)
-            .font(.system(size: 22))
+            .font(.system(size: size > 64 ? 40 : 22))
             .foregroundStyle(.tertiary)
     }
     .frame(width: size, height: size)
@@ -607,18 +616,19 @@ struct AsyncCacheURLImageTile: View {
                 attachmentPlaceholderTile(icon: "photo", size: tileSize)
             }
         }
-        .task(id: cacheURL) { loadThumbnail() }
+        .task(id: "\(cacheURL.path)|\(Int(tileSize))") { loadThumbnail() }
     }
 
     private func loadThumbnail() {
-        let cacheKey = "attach:\(cacheURL.path)"
+        let cacheKey = "attach:\(cacheURL.path):\(Int(tileSize))"
         if let cached = NativeMediaImageCache.shared.image(for: cacheKey) {
             thumbnail = cached
             return
         }
+        let pixelSize = attachmentThumbnailPixelSize(tileSize: tileSize)
         Task.detached(priority: .utility) {
             guard let data = try? Data(contentsOf: cacheURL),
-                  let img = downsampleImageData(data, maxPixelSize: 256) else { return }
+                  let img = downsampleImageData(data, maxPixelSize: pixelSize) else { return }
             NativeMediaImageCache.shared.set(img, for: cacheKey)
             await MainActor.run { thumbnail = img }
         }
