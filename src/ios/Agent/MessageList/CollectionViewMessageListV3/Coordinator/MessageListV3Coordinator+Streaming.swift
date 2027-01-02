@@ -73,6 +73,15 @@ extension CollectionViewMessageListV3.Coordinator {
                                 self.viewController?.prewarmVisibleCellsAfterWidthChange()
                             }
                         }
+                        // [batch23-C] Final frame audit: the settle
+                        // re-measure above is skipped mid-scroll and
+                        // nothing re-armed it, so a reply that ended
+                        // while the user was scrolling kept its
+                        // overlapped frames. The audit defers itself
+                        // while tracking/decelerating and
+                        // settleAfterInteraction re-runs it — one of
+                        // the two always lands.
+                        self.auditVisibleCellFrames(reason: "stream-end")
                         // [T-ios-tooluibatch-stuck-pending-snapshot] Terminal
                         // rescue for a snapshot deferred during a streaming-UI
                         // suspend window. While `streamingUIUpdatesSuspended` was
@@ -178,6 +187,18 @@ extension CollectionViewMessageListV3.Coordinator {
             let interval: TimeInterval = scrollMode == .autoScrolling ? 0.1 : 3.0
             let now = Date()
             if now.timeIntervalSince(lastStreamingLayoutTime) < interval {
+                // [batch23-C] Browse mode throttles this flush to 3s; a
+                // big chunk landing in that window draws over the rows
+                // below for seconds (and indefinitely if the stream then
+                // pauses on a tool call, producing no further flush).
+                // Probe the visible frames at most twice a second while
+                // throttled — the audit is a subtree walk over visible
+                // cells, no measurement — and let it correct a provable
+                // overlap immediately instead of at the trailing edge.
+                if scrollMode != .autoScrolling,
+                   now.timeIntervalSince(lastFrameAuditTime) > 0.5 {
+                    auditVisibleCellFrames(reason: "browse-throttle")
+                }
                 // Schedule a trailing fire so the final update isn't lost.
                 if pendingStreamingLayout == nil {
                     let work = DispatchWorkItem { [weak self] in
@@ -210,17 +231,14 @@ extension CollectionViewMessageListV3.Coordinator {
             // screen" report. The text view's own measurement is the
             // ground truth; only cells it provably outgrew are cleared,
             // so the normal flush pays no extra measure.
-            if let cv = viewController?.collectionView {
-                for ip in cv.indexPathsForVisibleItems where layout.isStreamingCell(ip.item) {
-                    guard let cell = cv.cellForItem(at: ip) as? SelfSizingCell,
-                          cell.bounds.height > 0 else { continue }
-                    let textHeight = Self.hostedMarkdownHeight(in: cell)
-                    guard textHeight > cell.bounds.height + 8 else { continue }
-                    AppLogger(category: "CellSizing").warning("[StreamFlush] clearing frozen height idx=\(ip.item) cellH=\(String(format: "%.1f", cell.bounds.height)) textMeasured=\(String(format: "%.1f", textHeight))")
-                    layout.invalidateHeight(at: ip.item)
-                    cell.clearCachedHeight()
-                }
-            }
+            // [batch23-C] Was: streaming cells only, markdown height
+            // only. The screenshot geometry (body over thinking bar +
+            // tool capsules) is a FRAME overlap between consecutive
+            // rows, which that check cannot see when the short row is
+            // a thinking/tool cell or the text view has not measured
+            // the chunk yet. The audit covers all three signals for
+            // every visible row.
+            auditVisibleCellFrames(reason: "stream-flush")
             // Always invalidate layout — even during scrolling. The layout's
             // invalidationContext already skips contentOffsetAdjustment when
             // isTracking/isDecelerating, so this won't cause scroll jitter.
@@ -250,6 +268,99 @@ extension CollectionViewMessageListV3.Coordinator {
                 tallest = max(tallest, hostedMarkdownHeight(in: sub))
             }
             return tallest
+        }
+
+        /// [batch23-C] Display-time frame audit: verify the visible rows
+        /// as actually laid out, independent of which cache or refusal
+        /// produced them. Three provable-mismatch signals, none of which
+        /// measures anything:
+        ///   1. consecutive visible cell frames overlap by >8pt (a grown
+        ///      row whose neighbours were never re-flowed — the
+        ///      thinking/tool/body interleave in the report);
+        ///   2. a hosted markdown view has measured itself taller than
+        ///      its cell (batch22-B's signal, now for every visible row,
+        ///      not only streaming-range rows — a reply that just ended
+        ///      or an earlier still-growing turn is outside the ranges);
+        ///   3. a hosted markdown view's storage grew >200 chars past
+        ///      its last measurement (unmeasured big chunk; the
+        ///      fingerprint checks elsewhere all wave this through).
+        /// Correction clears both height layers for the short rows and
+        /// invalidates layout so prepare() restacks. Bounded per
+        /// signature with a refilling budget (rate cap, not lifetime
+        /// cap), and deferred while tracking/decelerating — settle and
+        /// stream-end re-run it, so deferral cannot strand it.
+        func auditVisibleCellFrames(reason: String) {
+            lastFrameAuditTime = Date()
+            guard let cv = viewController?.collectionView,
+                  let layout = viewController?.messageListLayout else { return }
+            let ips = cv.indexPathsForVisibleItems.sorted()
+            var problems: [String] = []
+            var shortItems: [Int] = []
+            var prevItem: Int?
+            var prevFrame: CGRect = .zero
+            for ip in ips {
+                guard let cell = cv.cellForItem(at: ip) as? SelfSizingCell,
+                      cell.bounds.height > 0 else { continue }
+                if let prevItem, ip.item == prevItem + 1 {
+                    let overlap = prevFrame.maxY - cell.frame.minY
+                    if overlap > 8 {
+                        problems.append("overlap idx\(prevItem)→\(ip.item) by \(String(format: "%.0f", overlap))pt (prevH=\(String(format: "%.0f", prevFrame.height)) y=\(String(format: "%.0f", cell.frame.minY)))")
+                        if !shortItems.contains(prevItem) { shortItems.append(prevItem) }
+                    }
+                }
+                let textHeight = Self.hostedMarkdownHeight(in: cell)
+                if textHeight > cell.bounds.height + 8 {
+                    problems.append("short idx=\(ip.item) cellH=\(String(format: "%.0f", cell.bounds.height)) textMeasured=\(String(format: "%.0f", textHeight))")
+                    if !shortItems.contains(ip.item) { shortItems.append(ip.item) }
+                } else if Self.hostedMarkdownUnmeasuredGrowth(in: cell) > 200 {
+                    problems.append("unmeasured idx=\(ip.item) cellH=\(String(format: "%.0f", cell.bounds.height)) growthChars=\(Self.hostedMarkdownUnmeasuredGrowth(in: cell))")
+                    if !shortItems.contains(ip.item) { shortItems.append(ip.item) }
+                }
+                prevItem = ip.item
+                prevFrame = cell.frame
+            }
+            guard !problems.isEmpty else {
+                frameAuditSignature = nil
+                frameAuditAttempts = 0
+                return
+            }
+            let signature = problems.joined(separator: "|")
+            let now = CACurrentMediaTime()
+            if signature == frameAuditSignature {
+                if frameAuditAttempts >= 5, now - frameAuditLastAttemptTime > 5 {
+                    frameAuditAttempts = 0
+                }
+                guard frameAuditAttempts < 5,
+                      now - frameAuditLastAttemptTime > 0.6 else { return }
+                frameAuditAttempts += 1
+            } else {
+                frameAuditSignature = signature
+                frameAuditAttempts = 1
+            }
+            frameAuditLastAttemptTime = now
+            let deferred = cv.isTracking || cv.isDecelerating
+            AppLogger(category: "CellSizing").warning("[FrameAudit] reason=\(reason) attempt=\(frameAuditAttempts) mode=\(scrollMode == .autoScrolling ? "auto" : "browse") tracking=\(cv.isTracking) decel=\(cv.isDecelerating) deferSelfSizing=\(layout.deferSelfSizing) streamingRanges=\(layout.streamingCellRanges) :: \(problems.joined(separator: "; "))\(deferred ? " — DEFERRED to settle" : " — clearing + re-flow")")
+            guard !deferred else { return }
+            for item in shortItems {
+                layout.invalidateHeight(at: item)
+                (cv.cellForItem(at: IndexPath(item: item, section: 0)) as? SelfSizingCell)?.clearCachedHeight()
+            }
+            layout.invalidateLayout()
+        }
+
+        /// [batch23-C] Largest (storage length − last measured length)
+        /// among markdown views in `view`, 0 when every view's
+        /// measurement describes its current storage.
+        private static func hostedMarkdownUnmeasuredGrowth(in view: UIView) -> Int {
+            var growth = 0
+            if let tv = view as? SelectableMarkdownTextView,
+               tv.window != nil, tv.lastSizedStorageLen >= 0 {
+                growth = max(growth, tv.textStorage.length - tv.lastSizedStorageLen)
+            }
+            for sub in view.subviews {
+                growth = max(growth, hostedMarkdownUnmeasuredGrowth(in: sub))
+            }
+            return growth
         }
 
         /// Coalesce rapid scroll signals into a single scroll action.

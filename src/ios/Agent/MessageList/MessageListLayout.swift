@@ -692,7 +692,24 @@ final class MessageListLayout: UICollectionViewLayout {
         // unchanged — real delta, not a streaming cell (its position is owned
         // by the pin logic), and coalesced to at most one `prepare()` per
         // runloop tick so a burst of N corrections cannot go O(N²).
-        if abs(delta) > 0.5, !isStreamingCell(index), !pendingFooterReflow {
+        // [batch23-C] The streaming exclusion assumed the 100ms streaming
+        // flush's invalidateLayout() would re-flow following cells. That
+        // assumption fails exactly in the reported case: browse mode
+        // throttles the flush to 3s, and a big chunk that lands just
+        // before a tool-execution pause produces no further
+        // objectWillChange to flush at all — the grown cell's frame
+        // overlaps the thinking/tool rows below it indefinitely (the
+        // screenshot geometry: body text printed over the thinking bar
+        // and tool capsules, all fully opaque). Small per-token deltas
+        // keep the exclusion (the flush owns them, and a prepare() per
+        // token is the jank the exclusion exists to prevent); a LARGE
+        // streaming delta schedules the same coalesced re-flow a
+        // non-streaming correction gets.
+        let streamingLargeDelta = isStreamingCell(index) && abs(delta) > 30
+        if streamingLargeDelta {
+            AppLogger(category: "CellSizing").warning("[ReflowGap][stream-large] idx=\(index) delta=\(String(format: "%+.1f", delta)) \(String(format: "%.0f", oldHeight))→\(String(format: "%.0f", newHeight)) — scheduling coalesced re-flow despite streaming")
+        }
+        if abs(delta) > 0.5, !isStreamingCell(index) || streamingLargeDelta, !pendingFooterReflow {
             pendingFooterReflow = true
             // [T-ios-steadystate-reflow-gap] Rate evidence: a full prepare() is
             // O(items), so if this fired per correction during a fast scroll it

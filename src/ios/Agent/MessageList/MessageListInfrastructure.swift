@@ -191,10 +191,19 @@ class SelfSizingCell: UICollectionViewCell {
         func exceeds(_ view: UIView) -> SelectableMarkdownTextView? {
             if let tv = view as? SelectableMarkdownTextView,
                tv.window != nil,
-               tv.lastComputedHeight > height + 8,
-               tv.lastSizedStorageLen == tv.textStorage.length,
                tv.bounds.width > 1,
-               abs(tv.lastSizedWidth - tv.bounds.width) < 1 {
+               abs(tv.lastSizedWidth - tv.bounds.width) < 1,
+               ((tv.lastComputedHeight > height + 8
+                    && tv.lastSizedStorageLen == tv.textStorage.length)
+                // [batch23-C] Unmeasured big chunk: the storage grew far
+                // past the last measurement, so the fingerprint check
+                // above can never pass and the cache was waved through
+                // as "not provably stale" — while it provably describes
+                // much shorter content. 200 chars is several lines at
+                // any width; forcing one real measure is cheaper than
+                // drawing those lines over the next rows.
+                || (tv.lastSizedStorageLen >= 0
+                    && tv.textStorage.length > tv.lastSizedStorageLen + 200)) {
                 return tv
             }
             for sub in view.subviews {
