@@ -2,26 +2,35 @@
 // iOS 15.4 port's version number.
 //
 // Display version scheme: 1.16-1, then 1.16-2, 1.16-3, ... on every
-// subsequent release. To bump, change MINIS_BUILD_NUMBER below (and
-// MINIS_MARKETING_VERSION only when the upstream marketing version
-// moves). Everything else derives from these two lines:
+// subsequent release. To bump, change BOTH lines below together: the
+// "-N" revision in MINIS_MARKETING_VERSION and MINIS_BUILD_NUMBER must
+// stay equal (the CI workflow asserts this). Everything else derives
+// from these two lines:
 //
 //   * MARKETING_VERSION / CURRENT_PROJECT_VERSION for the app and its
 //     extensions (via Base.xcconfig at project level; the per-target
 //     overrides were removed so this file wins everywhere).
 //   * The version shown in Settings > About and used by the in-app
-//     update checker ("<marketing>-<build>", read back from Info.plist).
+//     update checker (read back from Info.plist, never hardcoded).
 //   * The CI workflow (.github/workflows/build-ios15-ipa.yml) parses
-//     this file to name the IPA (Minis-1.16-1-ios15.4-unsigned.ipa),
-//     the Release tag (ios15.4-v1.16-1-b<run>) and the Release title.
+//     this file to name the IPA (Minis-1.16-2-ios15.4-unsigned.ipa),
+//     the Release tag (ios15.4-v1.16-2-b<run>) and the Release title.
 //
-// MARKETING_VERSION stays a plain dotted number (1.16) because
-// CFBundleShortVersionString must be one; the "-N" revision rides in
-// CURRENT_PROJECT_VERSION / CFBundleVersion.
+// [batch22-D] CFBundleShortVersionString IS the full display version
+// ("1.16-2"), so third-party tools that read Info.plist show exactly
+// what Settings > About shows. (batch21 kept MARKETING_VERSION a plain
+// dotted "1.16" and put "-1" only in CFBundleVersion, which made
+// third-party tools report 1.16 while About said 1.16-1.) The hyphen
+// form is not an App Store dotted version — this port ships as an
+// unsigned IPA via TrollStore / sideloading, where no such validation
+// runs. CFBundleVersion keeps the plain revision number (2) so it
+// still increases monotonically for install/upgrade ordering, and the
+// update checker parses both this form and the legacy 1.16 + build 1
+// form, so a running 1.16-1 correctly sees 1.16-2 as newer.
 
-MINIS_MARKETING_VERSION = 1.16
-MINIS_BUILD_NUMBER = 1
+MINIS_MARKETING_VERSION = 1.16-2
+MINIS_BUILD_NUMBER = 2
 
 MARKETING_VERSION = $(MINIS_MARKETING_VERSION)
 CURRENT_PROJECT_VERSION = $(MINIS_BUILD_NUMBER)
-MINIS_DISPLAY_VERSION = $(MINIS_MARKETING_VERSION)-$(MINIS_BUILD_NUMBER)
+MINIS_DISPLAY_VERSION = $(MINIS_MARKETING_VERSION)

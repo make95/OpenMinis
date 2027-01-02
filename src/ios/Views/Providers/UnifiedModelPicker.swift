@@ -91,6 +91,14 @@ struct ModelPickerConfig {
 
     var groupScope: GroupScope = .all
 
+    /// [batch22-D] AI interfaces only: hide voice-only providers
+    /// (ElevenLabs / Fish Audio / FineVoice / ...), the built-in System
+    /// voice entries, and the voice input/output groups. Set ONLY by
+    /// the in-session model picker (chat title tap) — voice pickers,
+    /// the group builder and Agent Loop keep showing everything.
+    /// Display only: bindings and voice settings are untouched.
+    var aiOnly: Bool = false
+
     var candidateFilter: ((ModelEntry) -> Bool)?
     var isDisabled: ((ModelEntry) -> Bool)?
     var existingIds: (@MainActor () -> Set<String>)?
@@ -343,7 +351,11 @@ struct UnifiedModelPicker: View {
         let prefs = (config.effectivePreferModality ?? []).map { String(describing: $0) }.sorted().joined(separator: ",")
         let existing = config.existingIds?().sorted().joined(separator: ",") ?? ""
         let hasFilter = config.candidateFilter != nil ? "f" : "-"
-        return "\(config.title)|\(config.mode)|\(prefs)|\(hasFilter)|\(existing.hashValue)|\(systemVoiceRoster.revision)"
+        // [batch22-D] aiOnly filters the pool too, so it must key the
+        // cache — otherwise the session picker could serve (or be
+        // served) another picker's unfiltered sections.
+        let aiOnly = config.aiOnly ? "ai" : "-"
+        return "\(config.title)|\(config.mode)|\(prefs)|\(hasFilter)|\(aiOnly)|\(existing.hashValue)|\(systemVoiceRoster.revision)"
     }
 
     private var isMulti: Bool { config.mode == .multi }
@@ -352,6 +364,31 @@ struct UnifiedModelPicker: View {
 
     private func matchesPreference(_ modality: ModelModality, prefs: [ModelModality]) -> Bool {
         prefs.contains { modality.isSuperset(of: $0) }
+    }
+
+    /// [batch22-D] Whether an instance is a voice-only vendor's
+    /// (same identity test the AI provider list uses in
+    /// ProviderInstancesView). A mixed AI+voice vendor is NOT
+    /// voice-only: it stays, as that vendor's AI presence.
+    private func isVoiceOnlyInstance(_ instanceId: String) -> Bool {
+        guard let instance = store.instance(for: instanceId) else { return false }
+        return ProviderVendorIdentity.isVoiceOnly(baseURL: instance.effectiveCustomBaseURL)
+    }
+
+    /// [batch22-D] Whether a group member id names a voice interface
+    /// (built-in System voice, or a voice-only provider's entry).
+    private func isVoiceOnlyMember(_ entryId: String) -> Bool {
+        if VoiceProviderResolver.isSystemEntry(entryId) { return true }
+        guard let entry = store.entry(for: entryId) else { return false }
+        return isVoiceOnlyInstance(entry.providerInstanceId)
+    }
+
+    /// Group members as displayed: in aiOnly mode voice members of an
+    /// otherwise-AI group are hidden too, not just whole voice groups.
+    private func displayedMemberEntryIds(_ group: ModelGroup) -> [String] {
+        config.aiOnly
+            ? group.memberEntryIds.filter { !isVoiceOnlyMember($0) }
+            : group.memberEntryIds
     }
 
     private var candidateEntries: [ModelEntry] {
@@ -381,6 +418,18 @@ struct UnifiedModelPicker: View {
                 // list rebuilds when the user downloads/removes voice packs.
                 pool.append(.systemTTS)
                 pool.append(contentsOf: ModelEntry.systemTTSVoiceEntries())
+            }
+        }
+        if config.aiOnly {
+            // [batch22-D] Drop voice interfaces from the pool: System
+            // voice entries and every entry of a voice-only provider.
+            // Precompute the id set — instances are few, entries are not.
+            let voiceOnlyIds = Set(store.instances
+                .filter { ProviderVendorIdentity.isVoiceOnly(baseURL: $0.effectiveCustomBaseURL) }
+                .map(\.id))
+            pool.removeAll {
+                VoiceProviderResolver.isSystemEntry($0.providerInstanceId)
+                    || voiceOnlyIds.contains($0.providerInstanceId)
             }
         }
         if let f = config.candidateFilter { pool = pool.filter(f) }
@@ -561,7 +610,16 @@ struct UnifiedModelPicker: View {
     private var visibleGroups: [ModelGroup] {
         switch config.groupScope {
         case .all:
-            let groups = store.modelGroups
+            var groups = store.modelGroups
+            if config.aiOnly {
+                // [batch22-D] The voice input/output groups are voice
+                // interfaces, not AI ones — never offer them as a
+                // session's chat model. Other groups (incl. Vision)
+                // stay.
+                let voiceGroupIds = Set([store.voiceInputGroupId,
+                                         store.voiceOutputGroupId].compactMap { $0 })
+                groups = groups.filter { !voiceGroupIds.contains($0.id) }
+            }
             let query = debouncedSearch.lowercased()
             guard !query.isEmpty else { return groups }
             return groups.filter { matchScore($0.name, query: query) > 0 }
@@ -976,7 +1034,10 @@ struct UnifiedModelPicker: View {
 
     @ViewBuilder
     private func groupSubtitle(_ group: ModelGroup) -> some View {
-        if group.memberEntryIds.isEmpty {
+        // [batch22-D] Counts follow what is displayed (aiOnly hides
+        // voice members), so the subtitle never promises hidden rows.
+        let displayedIds = displayedMemberEntryIds(group)
+        if displayedIds.isEmpty {
             Text(AppLocalized("No models"))
                 .font(.caption)
                 .foregroundStyle(.tertiary)
@@ -987,8 +1048,8 @@ struct UnifiedModelPicker: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else {
-            let available = availableMemberEntryIds(group).count
-            let total = group.memberEntryIds.count
+            let available = displayedIds.filter { memberUnavailableReason($0) == nil }.count
+            let total = displayedIds.count
             if available == total {
                 Text(AppLocalized("\(total) models"))
                     .font(.caption)
@@ -1017,10 +1078,6 @@ struct UnifiedModelPicker: View {
         .padding(.vertical, 1)
         .background(Color(UIColor.quaternarySystemFill))
         .clipShape(Capsule())
-    }
-
-    private func availableMemberEntryIds(_ group: ModelGroup) -> [String] {
-        group.memberEntryIds.filter { memberUnavailableReason($0) == nil }
     }
 
     private func memberUnavailableReason(_ entryId: String) -> String? {
@@ -1104,14 +1161,15 @@ struct UnifiedModelPicker: View {
 
     @ViewBuilder
     private func groupMemberRows(_ group: ModelGroup) -> some View {
-        if group.memberEntryIds.isEmpty {
+        let displayedIds = displayedMemberEntryIds(group)
+        if displayedIds.isEmpty {
             Text("No models in this group")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 30)
                 .padding(.vertical, 4)
         } else {
-            ForEach(group.memberEntryIds, id: \.self) { entryId in
+            ForEach(displayedIds, id: \.self) { entryId in
                 // System member ids never resolve via store.entry — in a voice
                 // context (audio preference active) render the virtual System
                 // entry (selectable) instead of "Model not found". In non-voice

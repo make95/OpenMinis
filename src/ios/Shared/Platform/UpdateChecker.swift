@@ -5,16 +5,18 @@
 //  [batch21-D] In-app update check against the GitHub Releases of the
 //  iOS 15.4 port (make95/OpenMinis).
 //
-//  Version scheme: the display version is "<MARKETING_VERSION>-<build>",
-//  e.g. 1.16-1, then 1.16-2, ... The single source of truth is
+//  Version scheme: the display version is 1.16-1, then 1.16-2, ...
+//  [batch22-D] CFBundleShortVersionString itself carries the full
+//  "1.16-N" (so third-party tools match Settings > About), while
+//  CFBundleVersion is the plain revision N. The single source of truth is
 //  Configs/Version.xcconfig (MINIS_MARKETING_VERSION /
 //  MINIS_BUILD_NUMBER), which feeds MARKETING_VERSION /
 //  CURRENT_PROJECT_VERSION for every shipping target and is also read by
 //  the CI workflow to name the IPA, the Release tag and the title. The
 //  running app therefore derives its version from its own Info.plist
-//  (CFBundleShortVersionString + CFBundleVersion) and never hardcodes it.
+//  and never hardcodes it.
 //
-//  Release tags carry the display version (ios15.4-v1.16-1-b<run>), and
+//  Release tags carry the display version (ios15.4-v1.16-2-b<run>), and
 //  the checker extracts the first 1.16-N-shaped version it finds in the
 //  tag, the release name or an asset name. Older releases (ios15.4-b121
 //  and friends) contain no such version; those are treated as "no
@@ -50,9 +52,11 @@ struct MinisDisplayVersion: Comparable, Equatable, CustomStringConvertible {
         return lhs.revision < rhs.revision
     }
 
-    /// The running app's version, from Info.plist. MARKETING_VERSION is
-    /// "1.16" and CURRENT_PROJECT_VERSION is the revision, so the display
-    /// version is "1.16-<revision>".
+    /// The running app's version, from Info.plist. [batch22-D]
+    /// CFBundleShortVersionString is the full "1.16-2" and parses
+    /// directly; the legacy batch21 form ("1.16" + CFBundleVersion "1")
+    /// still resolves to 1.16-1 via the fallback below, so a running
+    /// 1.16-1 sees the 1.16-2 Release tag as a newer version.
     static var current: MinisDisplayVersion {
         let info = Bundle.main.infoDictionary
         let marketing = info?["CFBundleShortVersionString"] as? String ?? "1.0"

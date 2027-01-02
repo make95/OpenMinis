@@ -39,17 +39,27 @@ jobs:
 
       - name: 读取版本号（单一出处 Configs/Version.xcconfig）
         run: |
-          # [batch21-D] 版本号只在 src/ios/Configs/Version.xcconfig 里维护
-          # （1.16-1、1.16-2…，递增只改 MINIS_BUILD_NUMBER）。App 显示版本、
+          # [batch22-D] 版本号只在 src/ios/Configs/Version.xcconfig 里维护
+          # （1.16-1、1.16-2…；递增时 MINIS_MARKETING_VERSION 的 -N 与
+          # MINIS_BUILD_NUMBER 一起改且必须相等）。CFBundleShortVersionString
+          # 直接就是 1.16-2，第三方软件查看与关于页一致；App 显示版本、
           # IPA 文件名、Release 标签/标题都从这里派生，保证一致。
           XC=src/ios/Configs/Version.xcconfig
           MARKETING=$(sed -n 's/^MINIS_MARKETING_VERSION[[:space:]]*=[[:space:]]*//p' "$XC" | tr -d ' \r')
           BUILD_NO=$(sed -n 's/^MINIS_BUILD_NUMBER[[:space:]]*=[[:space:]]*//p' "$XC" | tr -d ' \r')
-          if ! echo "$MARKETING" | grep -Eq '^[0-9]+(\.[0-9]+)+$' || ! echo "$BUILD_NO" | grep -Eq '^[0-9]+$'; then
-            echo "::error::Version.xcconfig 解析失败：MARKETING='$MARKETING' BUILD_NO='$BUILD_NO'" >&2
+          if ! echo "$MARKETING" | grep -Eq '^[0-9]+(\.[0-9]+)+-[0-9]+$' || ! echo "$BUILD_NO" | grep -Eq '^[0-9]+$'; then
+            echo "::error::Version.xcconfig 解析失败：MARKETING='$MARKETING' BUILD_NO='$BUILD_NO'（期望 MARKETING 形如 1.16-2）" >&2
             exit 1
           fi
-          VERSION="${MARKETING}-${BUILD_NO}"
+          # -N 修订号必须与 CFBundleVersion（MINIS_BUILD_NUMBER）一致，
+          # 否则关于页/第三方工具/更新检测会各说各话。
+          REVISION="${MARKETING##*-}"
+          if [ "$REVISION" != "$BUILD_NO" ]; then
+            echo "::error::版本号不一致：MINIS_MARKETING_VERSION='$MARKETING' 的修订号 $REVISION != MINIS_BUILD_NUMBER='$BUILD_NO'" >&2
+            exit 1
+          fi
+          # [batch22-D] MARKETING 本身就是完整显示版本（1.16-2），不再拼 -N。
+          VERSION="${MARKETING}"
           echo "版本号：${VERSION}（MARKETING_VERSION=${MARKETING}，CURRENT_PROJECT_VERSION=${BUILD_NO}）"
           {
             echo "MINIS_MARKETING_VERSION=${MARKETING}"
@@ -192,13 +202,14 @@ jobs:
           echo "--- Info.plist 关键项 ---"
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist"
-          # [batch21-D] App 内版本必须与 Version.xcconfig 一致（显示版本
-          # = CFBundleShortVersionString-CFBundleVersion，如 1.16-1）。
+          # [batch22-D] App 内版本必须与 Version.xcconfig 一致：
+          # CFBundleShortVersionString 直接就是 1.16-2（第三方工具与
+          # 关于页一致），CFBundleVersion 是修订号 2。
           APP_MARKETING=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           APP_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
-          echo "App 版本：${APP_MARKETING}-${APP_BUILD}（期望 ${MINIS_VERSION}）"
-          if [ "$APP_MARKETING" != "$MINIS_MARKETING_VERSION" ] || [ "$APP_BUILD" != "$MINIS_BUILD_NUMBER" ]; then
-            echo "::error::App 版本 ${APP_MARKETING}-${APP_BUILD} 与 Version.xcconfig 的 ${MINIS_VERSION} 不一致" >&2
+          echo "App 版本：${APP_MARKETING}（CFBundleVersion ${APP_BUILD}，期望 ${MINIS_VERSION} / ${MINIS_BUILD_NUMBER}）"
+          if [ "$APP_MARKETING" != "$MINIS_VERSION" ] || [ "$APP_BUILD" != "$MINIS_BUILD_NUMBER" ]; then
+            echo "::error::App 版本 CFBundleShortVersionString=${APP_MARKETING} CFBundleVersion=${APP_BUILD} 与 Version.xcconfig 的 ${MINIS_VERSION} / ${MINIS_BUILD_NUMBER} 不一致" >&2
             exit 1
           fi
           echo "--- 主二进制 LC_BUILD_VERSION minos ---"
@@ -213,7 +224,7 @@ jobs:
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
           cp -R "$APP" out/Payload/
           cd out
-          # [batch21-D] 文件名带版本号，如 Minis-1.16-1-ios15.4-unsigned.ipa
+          # [batch22-D] 文件名带版本号，如 Minis-1.16-2-ios15.4-unsigned.ipa
           IPA="Minis-${MINIS_VERSION}-ios15.4-unsigned.ipa"
           zip -qry "$IPA" Payload
           ls -lh "$IPA"

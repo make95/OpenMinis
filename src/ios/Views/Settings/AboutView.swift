@@ -4,9 +4,9 @@ import UIKit
 #endif
 
 struct AboutView: View {
-    /// [batch21-D] Display version "1.16-1": MARKETING_VERSION plus the
-    /// "-N" revision in CURRENT_PROJECT_VERSION, both from the single
-    /// source of truth Configs/Version.xcconfig.
+    /// [batch22-D] Display version "1.16-2": CFBundleShortVersionString
+    /// itself, from the single source of truth Configs/Version.xcconfig,
+    /// so this page and third-party tools reading Info.plist agree.
     private let appVersion: String = MinisDisplayVersion.current.description
 
     @ObservedObject private var updateChecker = UpdateChecker.shared

@@ -74,6 +74,10 @@ struct SessionModelPicker: View {
             title: "Choose Model",
             mode: .single,
             groupScope: .all,
+            // [batch22-D] Chat model switching shows AI interfaces
+            // only — no voice-only providers, no voice input/output
+            // groups. Voice selection lives in Voice settings.
+            aiOnly: true,
             dismissOnSelect: false,
             currentEntryId: { [self] in currentEntryId },
             currentGroupId: { [self] in currentGroupId },

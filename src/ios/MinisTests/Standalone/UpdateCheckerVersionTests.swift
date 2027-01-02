@@ -45,6 +45,10 @@ if let start = checker.range(of: "struct MinisDisplayVersion"),
         else { print("  ❌ \\(label) — expected \\(want ?? "nil"), got \\(got ?? "nil")"); exit(1) }
     }
     expect("tag ios15.4-v1.16-1-b122", MinisDisplayVersion.parse("ios15.4-v1.16-1-b122")?.description, "1.16-1")
+    // [batch22-D] The 1.16-2 release as a running 1.16-1 sees it: tag,
+    // and CFBundleShortVersionString itself now carrying "1.16-2".
+    expect("tag ios15.4-v1.16-2-b130", MinisDisplayVersion.parse("ios15.4-v1.16-2-b130")?.description, "1.16-2")
+    expect("CFBundleShortVersionString 1.16-2", MinisDisplayVersion.parse("1.16-2")?.description, "1.16-2")
     expect("legacy tag ios15.4-b121 is no version", MinisDisplayVersion.parse("ios15.4-b121")?.description, nil)
     expect("asset name", MinisDisplayVersion.parse("Minis-1.16-2-ios15.4-unsigned.ipa")?.description, "1.16-2")
     expect("release title", MinisDisplayVersion.parse("OpenMinis iOS 15.4 移植版 1.16-2（build 130）")?.description, "1.16-2")
@@ -86,11 +90,12 @@ if let start = checker.range(of: "struct MinisDisplayVersion"),
 // MARK: - [2] source guards
 
 let versionXC = source("Configs/Version.xcconfig")
-check("Version.xcconfig is the single source",
-      versionXC.contains("MINIS_MARKETING_VERSION = 1.16")
-        && versionXC.contains("MINIS_BUILD_NUMBER = 1")
+check("Version.xcconfig is the single source (1.16-2)",
+      versionXC.contains("MINIS_MARKETING_VERSION = 1.16-2\n")
+        && versionXC.contains("MINIS_BUILD_NUMBER = 2\n")
         && versionXC.contains("MARKETING_VERSION = $(MINIS_MARKETING_VERSION)")
-        && versionXC.contains("CURRENT_PROJECT_VERSION = $(MINIS_BUILD_NUMBER)"))
+        && versionXC.contains("CURRENT_PROJECT_VERSION = $(MINIS_BUILD_NUMBER)")
+        && versionXC.contains("MINIS_DISPLAY_VERSION = $(MINIS_MARKETING_VERSION)"))
 check("Base.xcconfig includes Version + optional provider customization",
       source("Configs/Base.xcconfig").contains("#include \"Version.xcconfig\"")
         && source("Configs/Base.xcconfig").contains("#include? \"ProviderCustomization.xcconfig\""))
@@ -109,6 +114,15 @@ check("Release tag carries the version",
       workflow.contains("ios15.4-v${MINIS_VERSION}-b${RUN_NUMBER}"))
 check("Release title carries the version",
       workflow.contains("移植版 ${MINIS_VERSION}（build ${RUN_NUMBER}）"))
+// [batch22-D] MARKETING already IS 1.16-2: the workflow must not append
+// -BUILD_NO again (that would name everything 1.16-2-2), must accept
+// the hyphen form, must assert revision == build number, and must
+// verify the built app's CFBundleShortVersionString equals it.
+check("workflow treats marketing as the full version",
+      workflow.contains("VERSION=\"${MARKETING}\"")
+        && !workflow.contains("VERSION=\"${MARKETING}-${BUILD_NO}\"")
+        && workflow.contains("REVISION=\"${MARKETING##*-}\"")
+        && workflow.contains("[ \"$APP_MARKETING\" != \"$MINIS_VERSION\" ]"))
 
 let about = source("Views/Settings/AboutView.swift")
 check("About shows display version + toggle + manual check",
@@ -130,6 +144,21 @@ for wording in ["自动检测更新", "检测更新", "暂不更新", "马上更
                 "app已是最新版本"] {
     check("localized wording: \(wording)", xcstrings.contains(wording))
 }
+
+// MARK: - [3] [batch22-D] session picker shows AI interfaces only
+
+let picker = source("Views/Providers/UnifiedModelPicker.swift")
+let sessionPicker = source("Views/Providers/SessionModelPicker.swift")
+check("session picker opts into aiOnly, voice factories do not",
+      sessionPicker.contains("aiOnly: true")
+        && !picker.contains("aiOnly: true"))
+check("aiOnly hides voice-only providers + system voice",
+      picker.contains("ProviderVendorIdentity.isVoiceOnly(baseURL: $0.effectiveCustomBaseURL)")
+        && picker.contains("VoiceProviderResolver.isSystemEntry($0.providerInstanceId)"))
+check("aiOnly hides voice input/output groups",
+      picker.contains("store.voiceInputGroupId")
+        && picker.contains("store.voiceOutputGroupId")
+        && picker.contains("displayedMemberEntryIds"))
 
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)
