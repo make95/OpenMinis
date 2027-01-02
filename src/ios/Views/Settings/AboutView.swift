@@ -157,7 +157,7 @@ struct AboutView: View {
                 // one automatic check at launch, off = no automatic
                 // check; the manual button above is never gated by it
                 // (UpdateChecker.checkManually has no toggle check).
-                Text(AppLocalized("When on, checks the latest GitHub Release of make95/OpenMinis once at launch. When off, no automatic check runs; manual check always works.",
+                Text(AppLocalized("When on, checks for the latest version once at launch. When off, no automatic check runs; manual check always works.",
                                   comment: "About: update check explanation"))
             }
 

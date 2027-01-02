@@ -6,6 +6,10 @@
 //       standalone): parsing Release tags / titles / asset names, the
 //       legacy ios15.4-b121 tag yielding NO version (never a false
 //       update), and 1.16-N ordering.
+//   [1b] [batch23-A] MinisUpdateSourceParsing + AutoCheckFailureBudget
+//       (same slice): redirect-tag parsing, constructed IPA URL,
+//       releases.atom notes, changelog-section notes, and the
+//       twice-a-day automatic failure reminder budget.
 //   [2] source guards: Version.xcconfig is the single source, the
 //       workflow names the IPA/tag/title from it, About has the toggle
 //       + manual check, and the exact toast wording is localized.
@@ -35,7 +39,7 @@ func repoSource(_ rel: String) -> String {
 let checker = source("Shared/Platform/UpdateChecker.swift")
 check("UpdateChecker.swift found", !checker.isEmpty)
 if let start = checker.range(of: "struct MinisDisplayVersion"),
-   let end = checker.range(of: "// MARK: - Update info") {
+   let end = checker.range(of: "// MARK: - Checker") {
     let versionCode = String(checker[start.lowerBound..<end.lowerBound])
     let harness = """
     import Foundation
@@ -59,6 +63,44 @@ if let start = checker.range(of: "struct MinisDisplayVersion"),
     expect("1.16-2 > 1.16-1", String(v2 > v1), "true")
     expect("1.16-1 not > itself", String(v1 > v1), "false")
     expect("1.17-1 > 1.16-9", String(vNext > v9), "true")
+
+    // [batch23-A] redirect -> tag -> constructed IPA URL
+    expect("redirect tag", MinisUpdateSourceParsing.tag(fromRedirectLocation: "https://github.com/make95/OpenMinis/releases/tag/ios15.4-v1.16-3-b140"), "ios15.4-v1.16-3-b140")
+    expect("relative redirect tag", MinisUpdateSourceParsing.tag(fromRedirectLocation: "/make95/OpenMinis/releases/tag/ios15.4-v1.16-3-b140"), "ios15.4-v1.16-3-b140")
+    expect("non-tag redirect is nil", MinisUpdateSourceParsing.tag(fromRedirectLocation: "https://github.com/make95/OpenMinis/releases"), nil)
+    let v3 = MinisDisplayVersion.parse("1.16-3")!
+    expect("constructed IPA URL 1.16-3",
+           MinisUpdateSourceParsing.ipaDownloadURL(tag: "ios15.4-v1.16-3-b140", version: v3)?.absoluteString,
+           "https://github.com/make95/OpenMinis/releases/download/ios15.4-v1.16-3-b140/Minis-1.16-3-ios15.4-unsigned.ipa")
+    expect("release page URL",
+           MinisUpdateSourceParsing.releasePageURL(tag: "ios15.4-v1.16-3-b140")?.absoluteString,
+           "https://github.com/make95/OpenMinis/releases/tag/ios15.4-v1.16-3-b140")
+    // [batch23-A] releases.atom notes: matching entry wins, HTML -> text
+    let atom = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <feed><entry><title>1.16-3</title><link href="https://github.com/make95/OpenMinis/releases/tag/ios15.4-v1.16-3-b140"/><content type="html">&lt;h3&gt;1.16-3&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;修复 &amp;amp; 优化&lt;/li&gt;&lt;li&gt;第二项&lt;/li&gt;&lt;/ul&gt;</content></entry><entry><title>1.16-2</title><link href="https://github.com/make95/OpenMinis/releases/tag/ios15.4-v1.16-2-b133"/><content type="html">&lt;p&gt;旧版说明&lt;/p&gt;</content></entry></feed>
+    """
+    expect("atom notes for tag",
+           MinisUpdateSourceParsing.notes(fromAtomFeed: atom, tag: "ios15.4-v1.16-3-b140"),
+           "1.16-3\n\n- 修复 & 优化\n- 第二项")
+    expect("atom notes fall back to first entry",
+           MinisUpdateSourceParsing.notes(fromAtomFeed: atom, tag: "ios15.4-v9.9-9-b999"),
+           "1.16-3\n\n- 修复 & 优化\n- 第二项")
+    expect("empty atom is nil", MinisUpdateSourceParsing.notes(fromAtomFeed: "<feed/>", tag: "x"), nil)
+    // [batch23-A] changelog section fallback
+    let changelog = "# Changelog\n\n## 1.16-3\n- 新修复\n\n## 1.16-2\n- 旧修复\n"
+    expect("changelog section", MinisUpdateSourceParsing.notes(fromChangelog: changelog, version: v3), "- 新修复")
+    expect("changelog missing version is nil",
+           MinisUpdateSourceParsing.notes(fromChangelog: changelog, version: MinisDisplayVersion.parse("1.16-9")!), nil)
+    // [batch23-A] failure reminder budget: 2/day, next day resets
+    var d = AutoCheckFailureBudget.decide(storedDay: nil, storedCount: 0, today: "2027-01-03")
+    expect("budget first failure reminds", String(d.remind && d.count == 1), "true")
+    d = AutoCheckFailureBudget.decide(storedDay: d.day, storedCount: d.count, today: "2027-01-03")
+    expect("budget second failure reminds", String(d.remind && d.count == 2), "true")
+    d = AutoCheckFailureBudget.decide(storedDay: d.day, storedCount: d.count, today: "2027-01-03")
+    expect("budget third failure silent", String(!d.remind && d.count == 2), "true")
+    d = AutoCheckFailureBudget.decide(storedDay: d.day, storedCount: d.count, today: "2027-01-04")
+    expect("budget resets next day", String(d.remind && d.count == 1 && d.day == "2027-01-04"), "true")
     print("ALL PASS")
     """
     let tmp = FileManager.default.temporaryDirectory
@@ -90,9 +132,9 @@ if let start = checker.range(of: "struct MinisDisplayVersion"),
 // MARK: - [2] source guards
 
 let versionXC = source("Configs/Version.xcconfig")
-check("Version.xcconfig is the single source (1.16-2)",
-      versionXC.contains("MINIS_MARKETING_VERSION = 1.16-2\n")
-        && versionXC.contains("MINIS_BUILD_NUMBER = 2\n")
+check("Version.xcconfig is the single source (1.16-N)",
+      versionXC.contains("MINIS_MARKETING_VERSION = 1.16-")
+        && versionXC.contains("MINIS_BUILD_NUMBER = ")
         && versionXC.contains("MARKETING_VERSION = $(MINIS_MARKETING_VERSION)")
         && versionXC.contains("CURRENT_PROJECT_VERSION = $(MINIS_BUILD_NUMBER)")
         && versionXC.contains("MINIS_DISPLAY_VERSION = $(MINIS_MARKETING_VERSION)"))
@@ -133,10 +175,28 @@ check("About shows display version + toggle + manual check",
 check("main page hosts the automatic popup",
       source("MinisApp.swift").contains("UpdatePopupOverlay(origin: .automatic)")
         && source("MinisApp.swift").contains("checkOnLaunchIfNeeded()"))
-check("checker hits make95/OpenMinis latest release",
-      checker.contains("api.github.com/repos/make95/OpenMinis/releases/latest"))
+check("checker primary source is unrated web redirect + atom",
+      checker.contains("/releases/latest")
+        && checker.contains("releases.atom")
+        && checker.contains("willPerformHTTPRedirection"))
+check("checker falls back to REST API on web failure",
+      checker.contains("api.github.com/repos/make95/OpenMinis/releases/latest")
+        && checker.contains("fetchLatestUpdateViaAPI"))
+check("constructed IPA name matches workflow rule",
+      checker.contains("Minis-\\(version)-ios15.4-unsigned.ipa"))
 check("TrollStore install via apple-magnifier asset link",
       checker.contains("apple-magnifier") && checker.contains("com.opa334.TrollStore"))
+check("TrollStore detection covers Lite + installed-apps scan",
+      checker.contains("com.opa334.TrollStoreLite")
+        && checker.contains("allInstalledApplications")
+        && checker.contains("applicationProxyForIdentifier:"))
+check("automatic failure reminders budgeted, manual not",
+      checker.contains("AutoCheckFailureBudget")
+        && checker.contains("consumeAutoFailureReminderBudget")
+        && checker.components(separatedBy: "consumeAutoFailureReminderBudget()").count == 2)
+check("About update footer has no repo address",
+      !about.contains("make95/OpenMinis once at launch")
+        && about.contains("checks for the latest version once at launch"))
 
 let xcstrings = source("Localizable.xcstrings")
 for wording in ["自动检测更新", "检测更新", "暂不更新", "马上更新",

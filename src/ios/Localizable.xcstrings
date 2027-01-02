@@ -36178,19 +36178,19 @@
         }
       }
     },
-    "Checks the latest GitHub Release of make95/OpenMinis once at launch." : {
+    "Checks for the latest version once at launch." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Checks the latest GitHub Release of make95/OpenMinis once at launch."
+            "value" : "Checks for the latest version once at launch."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "启动时检测一次 make95/OpenMinis 的 GitHub Release 最新版本。"
+            "value" : "启动时检测一次最新版本。"
           }
         }
       }
@@ -198460,25 +198460,25 @@
         }
       }
     },
-    "When on, checks the latest GitHub Release of make95/OpenMinis once at launch. When off, no automatic check runs; manual check always works." : {
+    "When on, checks for the latest version once at launch. When off, no automatic check runs; manual check always works." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When on, checks the latest GitHub Release of make95/OpenMinis once at launch. When off, no automatic check runs; manual check always works."
+            "value" : "When on, checks for the latest version once at launch. When off, no automatic check runs; manual check always works."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启时，打开应用会自动检测一次 make95/OpenMinis 的最新 GitHub Release；关闭时不自动检测，手动检测不受影响。"
+            "value" : "开启时，打开应用会自动检测一次最新版本；关闭时不自动检测，手动检测不受影响。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟時，打開應用程式會自動檢測一次 make95/OpenMinis 的最新 GitHub Release；關閉時不自動檢測，手動檢測不受影響。"
+            "value" : "開啟時，打開應用程式會自動檢測一次最新版本；關閉時不自動檢測，手動檢測不受影響。"
           }
         }
       }
