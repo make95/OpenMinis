@@ -121,5 +121,15 @@ check("every library has a search prompt hint",
       && sections.contains("prompt: vendor.searchPrompt")
       && sections.contains("gentle female voice"))
 
+
+print("[6] Compact Messages tap feedback")
+let compaction = source("Agent/Chat/AIChatViewModel+Compaction.swift")
+check("synchronous pending gate + toast on repeat tap",
+      compaction.contains("compactStartPending = true")
+      && compaction.contains("guard !isCompacting, !compactStartPending"))
+check("status row before async boundary resolution, failures land in it",
+      compaction.contains("scrollToBottomSignal.send()")
+      && compaction.contains("func fail(_ canonicalReason: String)"))
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

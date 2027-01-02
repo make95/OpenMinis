@@ -46,6 +46,7 @@ extension AIChatView {
         // glass as a plain toolbar icon (fixes the earlier capsule).
         return ChatTrailingMenuButton(
             messagesEmpty: vm.messages.isEmpty,
+            isCompacting: vm.isCompacting || vm.compactStartPending,
             hasSession: vm.sessionId != nil,
             isForcePulling: isForcePulling,
             iCloudSyncEnabled: iCloudSyncEnabled,

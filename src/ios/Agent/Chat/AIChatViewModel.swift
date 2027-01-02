@@ -1318,6 +1318,13 @@ final class AIChatViewModel: ObservableObject, SpeechControlling {
     @Published var slashMenuSelectedIndex = -1
     /// Whether a compaction is in progress.
     @Published var isCompacting = false
+    /// [batch24] Set synchronously the moment a user-triggered
+    /// compaction is requested, before its Task runs — the tap gets
+    /// immediate feedback and repeat taps are gated, instead of the
+    /// old silent window where nothing visibly happened until the
+    /// async boundary resolution finished ("tapping Compact Messages
+    /// does nothing, have to tap many times").
+    @Published var compactStartPending = false
     /// When true, shows a prompt asking user to compact before sending.
     @Published var showCompactBeforeSendPrompt = false
     /// [T-chat-auto-compact-opt-in] Global (cross-session) opt-in: when the

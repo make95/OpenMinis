@@ -627,8 +627,22 @@ extension AIChatViewModel {
         origin: CompactOrigin,
         _ body: @escaping @MainActor () async -> Void
     ) -> Task<Void, Never> {
+        // [batch24] User-triggered compaction: synchronous gate +
+        // immediate feedback. A second tap while one is starting or
+        // running says so instead of silently doing nothing.
+        if origin == .slashCommand || origin == .longPress {
+            guard !isCompacting, !compactStartPending else {
+                MinisToast.show(
+                    AppLocalized("Compacting conversation…",
+                                 comment: "Toast: compaction already running"),
+                    systemImage: "arrow.down.right.and.arrow.up.left")
+                return compactTask ?? Task {}
+            }
+            compactStartPending = true
+        }
         let task = Task { @MainActor [weak self] in
             await body()
+            self?.compactStartPending = false
             // Clear the origin only if this task still owns the slot; a newer
             // compaction may already have replaced it.
             guard let self, self.compactTask == nil else { return }
@@ -728,18 +742,36 @@ extension AIChatViewModel {
     /// mutated. The kept tail (live anchor for the next turn) is whatever the
     /// user types next — there is no "auto-keep last N user turns" magic.
     func compactAll() {
+        // [batch24] Every tap answers immediately: a toast for the
+        // gated cases (the system row lands at the bottom, often
+        // off-screen, which read as "no reaction"), and the loading
+        // status row + scroll once compaction actually starts.
         guard !isProcessing else {
+            MinisToast.show(
+                AppLocalized("Cannot compact while a task is running. Try again when it finishes.",
+                             comment: "Toast: compaction blocked by a running task"),
+                systemImage: "exclamationmark.triangle.fill")
             appendSystemInfo("Cannot compact while processing.", icon: "arrow.down.right.and.arrow.up.left")
+            scrollToBottomSignal.send()
             return
         }
         let activeMessages = messages.filter {
             $0.role != .compactDivider && $0.role != .systemInfo && !$0.isCompactedHistory
         }
         guard activeMessages.count > 1 else {
+            MinisToast.show(
+                AppLocalized("Not enough messages to compact yet.",
+                             comment: "Toast: compaction range too small"),
+                systemImage: "exclamationmark.triangle.fill")
             appendSystemInfo("Not enough messages to compact.", icon: "arrow.down.right.and.arrow.up.left")
+            scrollToBottomSignal.send()
             return
         }
         guard let lastActive = activeMessages.last else { return }
+        MinisToast.show(
+            AppLocalized("Compacting conversation…",
+                         comment: "Toast: compaction started"),
+            systemImage: "arrow.down.right.and.arrow.up.left")
         // includesBoundary=false: same path as long-press compactBefore. The
         // flag is preserved on the API for ABI compat with older v1 callers
         // but is ignored by the v2 anchor calculation.
@@ -1059,13 +1091,48 @@ extension AIChatViewModel {
         guard allowDuringProcessing || !isProcessing else {
             logger.info("[Compact] Cannot compact while processing")
             appendSystemInfo("Cannot compact while processing.", icon: "arrow.down.right.and.arrow.up.left")
+            scrollToBottomSignal.send()
             return
         }
         guard !isCompacting else {
+            // [batch24] Never silent: a repeat tap says compaction is
+            // already running instead of looking unresponsive.
             logger.info("[Compact] Compaction already in progress")
+            MinisToast.show(
+                AppLocalized("Compacting conversation…",
+                             comment: "Toast: compaction already running"),
+                systemImage: "arrow.down.right.and.arrow.up.left")
             return
         }
-        guard let sessionId else { return }
+        // [batch24] Immediate visible feedback, BEFORE any async work
+        // or guard below: claim the run, sweep stale status rows,
+        // show the loading row and scroll to it. Previously the row
+        // appeared only after the DB load + boundary resolution, and
+        // several guards returned silently — tapping Compact Messages
+        // looked like nothing happened, so users tapped repeatedly.
+        // Every failure below now lands in this row with its reason.
+        isCompacting = true
+        let wasProcessingOnEntry = isProcessing
+        isProcessing = true
+        clearCompactStatusRows()
+        let statusMsg = ChatMessage(role: .systemInfo, content: "Compacting conversation...")
+        statusMsg.systemIcon = "arrow.down.right.and.arrow.up.left"
+        statusMsg.isCompactLoading = true
+        messages.append(statusMsg)
+        scrollToBottomSignal.send()
+        defer {
+            isCompacting = false
+            isProcessing = wasProcessingOnEntry
+            compactTask = nil
+        }
+        func fail(_ canonicalReason: String) {
+            statusMsg.content = canonicalReason
+            statusMsg.isCompactLoading = false
+        }
+        guard let sessionId else {
+            fail("Cannot compact: no active session.")
+            return
+        }
         // [T-ios-compact-model-fallback] Per-RUN state: a model that was out of
         // quota an hour ago may be fine now, so the burn list must not persist
         // across compactions. `isCompacting` above makes runs non-overlapping,
@@ -1073,8 +1140,14 @@ extension AIChatViewModel {
         Self.compactFailedEntryIds.removeAll()
 
         // Find the boundary UI message.
-        guard let boundaryIndex = messages.firstIndex(where: { $0.id == chatMessageId }) else { return }
-        guard boundaryIndex > 0 else { return }
+        guard let boundaryIndex = messages.firstIndex(where: { $0.id == chatMessageId }) else {
+            fail("Cannot compact: boundary not in memory history.")
+            return
+        }
+        guard boundaryIndex > 0 else {
+            fail("Not enough messages to compact.")
+            return
+        }
         let boundaryUIMsg = messages[boundaryIndex]
 
         let compactMeasuredBefore = measureOutboundContextTokens()
@@ -1087,6 +1160,7 @@ extension AIChatViewModel {
         }
         guard !toCompactUI.isEmpty else {
             logger.info("[Compact] No active UI messages before boundary — aborting")
+            fail("Not enough messages to compact.")
             return
         }
 
@@ -1142,7 +1216,7 @@ extension AIChatViewModel {
             logger.info("[Compact] compactAll with no resolvable boundary — compacting full agentHistory (\(self.agentHistory.count) entries)")
         } else {
             logger.error("[Compact] firstKeptMessageId=\(firstKeptMessageId?.prefix(8) ?? "nil") not present in agentHistory (count=\(self.agentHistory.count))")
-            appendSystemInfo("Cannot compact: boundary not in memory history.", icon: "arrow.down.right.and.arrow.up.left")
+            fail("Cannot compact: boundary not in memory history.")
             return
         }
 
@@ -1185,48 +1259,11 @@ extension AIChatViewModel {
 
         guard startIdx < endExclusive else {
             logger.info("[Compact] empty range — aborting (startIdx=\(startIdx) endExclusive=\(endExclusive))")
+            fail("Not enough messages to compact.")
             return
         }
 
         logger.info("[Compact] range: startIdx=\(startIdx) endExclusive=\(endExclusive) historyCount=\(endExclusive - startIdx)")
-
-        isCompacting = true
-        // [T-ios-inloop-compact-freeze] When invoked mid-agent-loop
-        // (allowDuringProcessing=true) isProcessing is ALREADY true and must
-        // stay true after compaction — the loop keeps running. The old
-        // unconditional `defer { isProcessing = false }` fired the
-        // "loop finished" didSet mid-loop (post-stop sync hold, deferred-
-        // reload drain, tracker/badge bookkeeping), and left the rest of the
-        // loop running with isProcessing=false: sync-driven
-        // reloadMessagesFromDB was no longer deferred and could rebuild
-        // `messages` wholesale, detaching the live streaming ChatMessage —
-        // every later round persisted to DB but never rendered, and the real
-        // loop end became a false→false no-op (no snapshot replay, tracker
-        // never cleared → false ⏸️ badge). Restore the entry value instead.
-        let wasProcessingOnEntry = isProcessing
-        isProcessing = true
-
-        // Sweep stale compact-status rows from prior attempts (e.g. a leftover
-        // "Compaction failed: ..." or "Compaction cancelled." systemInfo from
-        // a previous run). They are in-memory only (never persisted to DB)
-        // and become misleading the moment the user retries — without this
-        // sweep the chat shows the old failure message right next to the
-        // new one. Only systemInfo rows are removed; .compactDivider rows
-        // (real prior successful compactions) are preserved here and replaced
-        // later only when this attempt succeeds.
-        clearCompactStatusRows()
-
-        // Insert a systemInfo loading message
-        let statusMsg = ChatMessage(role: .systemInfo, content: "Compacting conversation...")
-        statusMsg.systemIcon = "arrow.down.right.and.arrow.up.left"
-        statusMsg.isCompactLoading = true
-        messages.append(statusMsg)
-
-        defer {
-            isCompacting = false
-            isProcessing = wasProcessingOnEntry
-            compactTask = nil
-        }
 
         // Slice to compact. Skip messages already folded by the previous
         // marker (its anchor + everything before).

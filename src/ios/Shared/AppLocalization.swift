@@ -219,8 +219,27 @@ enum ChatSystemText {
                                 comment: "Chat error: provider returned nothing")
         case "Error":
             return AppLocalized("Error", comment: "Chat error: generic fallback reason")
+        case "Cannot compact while processing.":
+            return AppLocalized("Cannot compact while a task is running. Try again when it finishes.",
+                                comment: "Chat system row: compaction blocked by a running task")
+        case "Not enough messages to compact.":
+            return AppLocalized("Not enough messages to compact yet.",
+                                comment: "Chat system row: compaction range too small")
+        case "Cannot compact: boundary not in memory history.":
+            return AppLocalized("Compaction failed: could not find the messages to compact. Reopen the chat and retry.",
+                                comment: "Chat system row: compaction boundary missing")
+        case "Cannot compact: no active session.":
+            return AppLocalized("Compaction failed: no active session. Reopen the chat and retry.",
+                                comment: "Chat system row: compaction without a session")
         default:
             break
+        }
+        // "Compacting with <model>..." status.
+        if trimmed.hasPrefix("Compacting with "), trimmed.hasSuffix("...") {
+            let model = String(trimmed.dropFirst("Compacting with ".count).dropLast(3))
+            return String(format: AppLocalized("Compacting with %@…",
+                                               comment: "Chat system row: compaction model"),
+                          model)
         }
         // "N messages compacted" divider.
         if trimmed.hasSuffix(" messages compacted"),

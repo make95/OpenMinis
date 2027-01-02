@@ -123,6 +123,8 @@ struct NavTitleKey: Equatable {
 struct ChatToolbarKey: Equatable {
     let navTitle: NavTitleKey
     let messagesEmpty: Bool
+    /// [batch24] Compaction starting/running: menu item disabled + labelled.
+    var isCompacting: Bool = false
     let hasSession: Bool
     let isForcePulling: Bool
     let iCloudSyncEnabled: Bool
@@ -290,6 +292,8 @@ struct ChatToolbarHost<Title: View, Trailing: View>: View, Equatable {
 /// between Clear Chat and the iCloud actions from T-chat-menu-compact-entry).
 private struct ChatTrailingMenu: View, Equatable {
     let messagesEmpty: Bool
+    /// [batch24] Compaction starting/running: menu item disabled + labelled.
+    var isCompacting: Bool = false
     let hasSession: Bool
     let isForcePulling: Bool
     let iCloudSyncEnabled: Bool
@@ -331,6 +335,7 @@ private struct ChatTrailingMenu: View, Equatable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.messagesEmpty == rhs.messagesEmpty
+            && lhs.isCompacting == rhs.isCompacting
             && lhs.hasSession == rhs.hasSession
             && lhs.isForcePulling == rhs.isForcePulling
             && lhs.iCloudSyncEnabled == rhs.iCloudSyncEnabled
@@ -361,9 +366,12 @@ private struct ChatTrailingMenu: View, Equatable {
 
             // [T-chat-menu-compact-entry] Compact above Clear Chat.
             Button { onCompact() } label: {
-                Label(AppLocalized("Compact Messages"), systemImage: "arrow.down.right.and.arrow.up.left")
+                Label(isCompacting
+                        ? AppLocalized("Compacting conversation…", comment: "Menu item: compaction running")
+                        : AppLocalized("Compact Messages"),
+                      systemImage: "arrow.down.right.and.arrow.up.left")
             }
-            .disabled(messagesEmpty)
+            .disabled(messagesEmpty || isCompacting)
 
             Button(role: .destructive) { onClearChat() } label: {
                 Label(AppLocalized("Clear Chat"), systemImage: "trash")
@@ -533,6 +541,8 @@ private struct ChatTrailingMenu: View, Equatable {
 /// toolbar icon).
 struct ChatTrailingMenuButton: UIViewRepresentable {
     let messagesEmpty: Bool
+    /// [batch24] Compaction starting/running: menu item disabled + labelled.
+    var isCompacting: Bool = false
     let hasSession: Bool
     let isForcePulling: Bool
     let iCloudSyncEnabled: Bool
@@ -581,6 +591,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
     /// The displayed-state snapshot — the ONLY trigger for a menu rebuild.
     struct Key: Equatable {
         let messagesEmpty: Bool
+        let isCompacting: Bool
         let hasSession: Bool
         let isForcePulling: Bool
         let iCloudSyncEnabled: Bool
@@ -596,7 +607,7 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
     }
 
     fileprivate var key: Key {
-        Key(messagesEmpty: messagesEmpty, hasSession: hasSession,
+        Key(messagesEmpty: messagesEmpty, isCompacting: isCompacting, hasSession: hasSession,
             isForcePulling: isForcePulling, iCloudSyncEnabled: iCloudSyncEnabled,
             memoryEnabled: memoryEnabled, speakEnabled: speakEnabled,
             showEnhancedCacheToggle: showEnhancedCacheToggle,
@@ -697,9 +708,11 @@ struct ChatTrailingMenuButton: UIViewRepresentable {
         // separate inline group so a divider lands between Clear Chat and the
         // sync rows (user-requested layout).
         groups.append(UIMenu(options: .displayInline, children: [
-            UIAction(title: AppLocalized("Compact Messages"),
+            UIAction(title: key.isCompacting
+                        ? AppLocalized("Compacting conversation…", comment: "Menu item: compaction running")
+                        : AppLocalized("Compact Messages"),
                      image: UIImage(systemName: "arrow.down.right.and.arrow.up.left"),
-                     attributes: key.messagesEmpty ? [.disabled] : []) { _ in coordinator.parent.onCompact() },
+                     attributes: (key.messagesEmpty || key.isCompacting) ? [.disabled] : []) { _ in coordinator.parent.onCompact() },
             UIAction(title: AppLocalized("Clear Chat"),
                      image: UIImage(systemName: "trash"),
                      attributes: key.messagesEmpty ? [.destructive, .disabled] : [.destructive]) { _ in coordinator.parent.onClearChat() },
