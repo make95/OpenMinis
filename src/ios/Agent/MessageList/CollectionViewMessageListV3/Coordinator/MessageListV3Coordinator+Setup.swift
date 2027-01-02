@@ -32,6 +32,9 @@ extension CollectionViewMessageListV3.Coordinator {
             self.viewController = vc
             self.vm = vm
             vc.loadViewIfNeeded()
+            vc.onViewDidAppear = { [weak self] in
+                self?.scheduleVisibleFrameAudit(reason: "view-did-appear", delay: 0.5)
+            }
             guard let collectionView = vc.collectionView else { return }
             collectionView.delegate = self
             collectionView.prefetchDataSource = self

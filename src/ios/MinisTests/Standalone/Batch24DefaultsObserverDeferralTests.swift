@@ -131,5 +131,26 @@ check("status row before async boundary resolution, failures land in it",
       compaction.contains("scrollToBottomSignal.send()")
       && compaction.contains("func fail(_ canonicalReason: String)"))
 
+print("[7] In-progress session overlap self-heal")
+let streaming = source("Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Streaming.swift")
+let snapshotSrc = source("Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Snapshot.swift")
+let infra = source("Agent/MessageList/MessageListInfrastructure.swift")
+let setup = source("Agent/MessageList/CollectionViewMessageListV3/Coordinator/MessageListV3Coordinator+Setup.swift")
+check("trailing audit armed on snapshot apply + skip + appear",
+      streaming.contains("func scheduleVisibleFrameAudit")
+      && snapshotSrc.components(separatedBy: "scheduleVisibleFrameAudit(reason:").count - 1 >= 2
+      && infra.contains("onViewDidAppear?()")
+      && setup.contains("scheduleVisibleFrameAudit(reason: \"view-did-appear\""))
+check("audit sees residue/duplicate/hosted-overflow/frame-mismatch",
+      streaming.contains("stale visible cell with no indexPath")
+      && streaming.contains("duplicate visible cells")
+      && streaming.contains("hostedContentOverflow")
+      && streaming.contains("frame-mismatch"))
+check("correction escalates reconfigure -> reload, then rechecks",
+      streaming.contains("snap.reconfigureItems(reconfigure)")
+      && streaming.contains("cv.reloadData()")
+      && streaming.contains("audit-recheck")
+      && streaming.contains("frameAuditRechecks < 6"))
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

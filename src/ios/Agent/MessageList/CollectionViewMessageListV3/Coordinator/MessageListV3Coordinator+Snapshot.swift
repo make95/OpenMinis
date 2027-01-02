@@ -1219,6 +1219,11 @@ extension CollectionViewMessageListV3.Coordinator {
                     || caller == "bind3-sessionLoad" {
                     remeasureVisibleCells(reason: "skip-after-defer(\(caller))")
                 }
+                // [batch24] A SKIP on re-entering an in-progress session
+                // is precisely the stranded-overlap case: items unchanged,
+                // stream paused on a user_ask card, no flush/settle left
+                // to audit the first frames. Arm the trailing audit.
+                scheduleVisibleFrameAudit(reason: "snapshot-skip(\(caller))")
                 return
             }
             let oldSet = Set(previousSnapshotIds)
@@ -1445,6 +1450,10 @@ extension CollectionViewMessageListV3.Coordinator {
                 snapshotLayout?.suppressContentOffsetAdjustment = false
                 isFlushing = false
             }
+            // [batch24] Audit the settled frames after every apply
+            // (coalesced): first fill / re-enter / paused-on-user_ask
+            // produce no later stream flush to catch an overlap.
+            scheduleVisibleFrameAudit(reason: "snapshot(\(caller))")
         }
 
         /// [FIX-261025-26] Re-measure a visible cell that changed height in

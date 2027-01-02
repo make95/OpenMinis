@@ -270,6 +270,43 @@ extension CollectionViewMessageListV3.Coordinator {
             return tallest
         }
 
+        /// [batch24] Coalesced trailing frame audit. The batch23-C audit
+        /// only ran on stream flush / stream end / scroll settle, so
+        /// entering an in-progress session that then PAUSES (the reported
+        /// case: reply waiting on a user_ask card) never audited the
+        /// first frames at all — a transition/reuse overlap had no
+        /// trigger left and only a restart cleared it. Snapshot applies
+        /// and view-did-appear now arm this trailing audit; coalescing
+        /// means a burst of applies audits once, after the last one,
+        /// which is exactly the paused state that needs it.
+        func scheduleVisibleFrameAudit(reason: String, delay: TimeInterval = 0.45) {
+            pendingFrameAuditWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.pendingFrameAuditWork = nil
+                self.auditVisibleCellFrames(reason: reason)
+            }
+            pendingFrameAuditWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+
+        /// [batch24] How far a cell's hosted content sticks out of the
+        /// cell vertically (0 when contained). Covers non-markdown rows
+        /// the text signals cannot see — a user_ask card (pure SwiftUI)
+        /// whose hosting view kept a stale taller frame draws its lower
+        /// half over the next row while every markdown check passes.
+        /// Only direct content subviews: deeper views may legitimately
+        /// be positioned by their own containers.
+        private static func hostedContentOverflow(in cell: SelfSizingCell) -> CGFloat {
+            var overflow: CGFloat = 0
+            for sub in cell.contentView.subviews
+            where !sub.isHidden && sub.alpha > 0.01 && sub.frame.height > 0 {
+                overflow = max(overflow, sub.frame.maxY - cell.contentView.bounds.height)
+                overflow = max(overflow, -sub.frame.minY)
+            }
+            return overflow
+        }
+
         /// [batch23-C] Display-time frame audit: verify the visible rows
         /// as actually laid out, independent of which cache or refusal
         /// produced them. Three provable-mismatch signals, none of which
@@ -296,6 +333,28 @@ extension CollectionViewMessageListV3.Coordinator {
             let ips = cv.indexPathsForVisibleItems.sorted()
             var problems: [String] = []
             var shortItems: [Int] = []
+            // [batch24] Transition/reuse residue: a visible cell UIKit no
+            // longer maps to an index path (or two cells mapping to the
+            // same one) is a leftover layer drawing duplicate content —
+            // the "same paragraph twice, second copy over the question
+            // card" frame. No height correction removes it; it needs the
+            // reconfigure/reload escalation below.
+            var visibleItemCounts: [Int: Int] = [:]
+            var hasStaleVisibleCell = false
+            for cell in cv.visibleCells {
+                if let ip = cv.indexPath(for: cell) {
+                    visibleItemCounts[ip.item, default: 0] += 1
+                } else if cell.window != nil, !cell.isHidden, cell.alpha > 0.01 {
+                    hasStaleVisibleCell = true
+                }
+            }
+            if hasStaleVisibleCell {
+                problems.append("stale visible cell with no indexPath (transition/reuse residue)")
+            }
+            for (item, count) in visibleItemCounts where count > 1 {
+                problems.append("duplicate visible cells idx=\(item) count=\(count)")
+                if !shortItems.contains(item) { shortItems.append(item) }
+            }
             var prevItem: Int?
             var prevFrame: CGRect = .zero
             for ip in ips {
@@ -306,6 +365,7 @@ extension CollectionViewMessageListV3.Coordinator {
                     if overlap > 8 {
                         problems.append("overlap idx\(prevItem)→\(ip.item) by \(String(format: "%.0f", overlap))pt (prevH=\(String(format: "%.0f", prevFrame.height)) y=\(String(format: "%.0f", cell.frame.minY)))")
                         if !shortItems.contains(prevItem) { shortItems.append(prevItem) }
+                        if !shortItems.contains(ip.item) { shortItems.append(ip.item) }
                     }
                 }
                 let textHeight = Self.hostedMarkdownHeight(in: cell)
@@ -316,12 +376,28 @@ extension CollectionViewMessageListV3.Coordinator {
                     problems.append("unmeasured idx=\(ip.item) cellH=\(String(format: "%.0f", cell.bounds.height)) growthChars=\(Self.hostedMarkdownUnmeasuredGrowth(in: cell))")
                     if !shortItems.contains(ip.item) { shortItems.append(ip.item) }
                 }
+                // [batch24] Non-markdown hosted content (user_ask card)
+                // overflowing its cell, and a cell frame that disagrees
+                // with the layout's own attributes (stale frame never
+                // re-applied after the transition).
+                let overflow = Self.hostedContentOverflow(in: cell)
+                if overflow > 8 {
+                    problems.append("hosted-overflow idx=\(ip.item) by \(String(format: "%.0f", overflow))pt cellH=\(String(format: "%.0f", cell.bounds.height))")
+                    if !shortItems.contains(ip.item) { shortItems.append(ip.item) }
+                }
+                if let attrs = layout.layoutAttributesForItem(at: ip),
+                   abs(attrs.frame.minY - cell.frame.minY) > 8
+                    || abs(attrs.frame.height - cell.frame.height) > 8 {
+                    problems.append("frame-mismatch idx=\(ip.item) cellY=\(String(format: "%.0f", cell.frame.minY)) cellH=\(String(format: "%.0f", cell.frame.height)) layoutY=\(String(format: "%.0f", attrs.frame.minY)) layoutH=\(String(format: "%.0f", attrs.frame.height))")
+                    if !shortItems.contains(ip.item) { shortItems.append(ip.item) }
+                }
                 prevItem = ip.item
                 prevFrame = cell.frame
             }
             guard !problems.isEmpty else {
                 frameAuditSignature = nil
                 frameAuditAttempts = 0
+                frameAuditRechecks = 0
                 return
             }
             let signature = problems.joined(separator: "|")
@@ -340,12 +416,75 @@ extension CollectionViewMessageListV3.Coordinator {
             frameAuditLastAttemptTime = now
             let deferred = cv.isTracking || cv.isDecelerating
             AppLogger(category: "CellSizing").warning("[FrameAudit] reason=\(reason) attempt=\(frameAuditAttempts) mode=\(scrollMode == .autoScrolling ? "auto" : "browse") tracking=\(cv.isTracking) decel=\(cv.isDecelerating) deferSelfSizing=\(layout.deferSelfSizing) streamingRanges=\(layout.streamingCellRanges) :: \(problems.joined(separator: "; "))\(deferred ? " — DEFERRED to settle" : " — clearing + re-flow")")
-            guard !deferred else { return }
-            for item in shortItems {
+            if deferred {
+                // Re-arm instead of stranding: settle normally re-runs
+                // the audit, but a paused stream may produce no settle.
+                scheduleVisibleFrameAudit(reason: "audit-retry(\(reason))", delay: 0.8)
+                return
+            }
+            // [batch24] Escalating correction. Clearing both height
+            // layers + invalidateLayout (attempt 1) cannot heal a stale
+            // hosting view, a duplicate/residue cell, or a frame UIKit
+            // never re-applied — those survived every audit and needed
+            // a restart. Attempt 2 reconfigures the problem rows and
+            // their neighbours (fresh hosting configuration via
+            // configureCell); attempt 3+ reconfigures every visible
+            // row; a stale/duplicate cell at attempt 3+ additionally
+            // reloads the collection view so residue cells are dropped
+            // and visible cells rebuilt. Every correction re-arms a
+            // recheck so recovery is verified, not assumed.
+            let attempt = frameAuditAttempts
+            let totalItems = dataSource?.snapshot().itemIdentifiers.count ?? 0
+            var targetItems = Set(shortItems)
+            if attempt >= 2 {
+                for item in shortItems {
+                    if item > 0 { targetItems.insert(item - 1) }
+                    if item + 1 < totalItems { targetItems.insert(item + 1) }
+                }
+            }
+            if attempt >= 3 || (hasStaleVisibleCell && attempt >= 2) {
+                targetItems.formUnion(ips.map(\.item))
+            }
+            for item in targetItems {
                 layout.invalidateHeight(at: item)
                 (cv.cellForItem(at: IndexPath(item: item, section: 0)) as? SelfSizingCell)?.clearCachedHeight()
             }
+            if attempt >= 2, let ds = dataSource {
+                var snap = ds.snapshot()
+                let ids = snap.itemIdentifiers
+                let reconfigure = targetItems.sorted().compactMap {
+                    $0 < ids.count ? ids[$0] : nil
+                }
+                if !reconfigure.isEmpty {
+                    snap.reconfigureItems(reconfigure)
+                    (cv as? NoAnimationCollectionView)?.isApplyingSnapshot = true
+                    ds.apply(snap, animatingDifferences: false)
+                    (cv as? NoAnimationCollectionView)?.isApplyingSnapshot = false
+                }
+            }
+            if hasStaleVisibleCell && attempt >= 3 {
+                let offset = cv.contentOffset
+                cv.reloadData()
+                cv.layoutIfNeeded()
+                cv.setContentOffset(offset, animated: false)
+            }
+            // Reconfigure propagates on the next runloop turn; clear the
+            // cell-side caches again there before re-measuring (same
+            // ordering the attachment-size path uses), then recheck.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let cv = self.viewController?.collectionView,
+                      let layout = self.viewController?.messageListLayout else { return }
+                for item in targetItems {
+                    (cv.cellForItem(at: IndexPath(item: item, section: 0)) as? SelfSizingCell)?.clearCachedHeight()
+                }
+                layout.invalidateLayout()
+                cv.layoutIfNeeded()
+            }
             layout.invalidateLayout()
+            if frameAuditRechecks < 6 {
+                frameAuditRechecks += 1
+                scheduleVisibleFrameAudit(reason: "audit-recheck(\(reason))", delay: 0.7)
+            }
         }
 
         /// [batch23-C] Largest (storage length − last measured length)

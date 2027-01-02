@@ -257,6 +257,14 @@ extension CollectionViewMessageListV3 {
         var frameAuditSignature: String?
         var frameAuditAttempts: Int = 0
         var frameAuditLastAttemptTime: CFTimeInterval = 0
+        /// [batch24] Coalesced trailing audit (snapshot apply / re-enter /
+        /// correction recheck) and its bounded recheck count. Entering an
+        /// in-progress session that is paused on a user_ask card produces
+        /// no stream flush and may produce no scroll settle, so the audit
+        /// needs its own scheduled trigger or an overlapped first frame
+        /// is stranded until restart.
+        var pendingFrameAuditWork: DispatchWorkItem?
+        var frameAuditRechecks: Int = 0
 
 
         /// Scroll coalescing: batches rapid scroll signals into one 80ms action.

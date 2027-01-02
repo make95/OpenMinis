@@ -1187,6 +1187,9 @@ final class MessageListViewController: UIViewController {
     /// [FEAT-261025-03] Told after each layout pass of the collection view
     /// (the coordinator's preview tuck check, which defers its own work).
     var onListLayout: (() -> Void)?
+    /// [batch24] Told when the list finishes appearing (push transition
+    /// done) so the coordinator can audit the first settled frames.
+    var onViewDidAppear: (() -> Void)?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -1216,6 +1219,11 @@ final class MessageListViewController: UIViewController {
         // 44x44pt HIG minimum so a normal tap lands on the button rather than
         // slipping onto the status bar above it.
         view.addSubview(collectionView)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        onViewDidAppear?()
     }
 
     /// [RotationFix] Rotation handler — without this, on rotation the
