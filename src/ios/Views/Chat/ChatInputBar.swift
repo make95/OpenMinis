@@ -191,6 +191,15 @@ struct InputAttachmentGridView: View {
                 fallbackAttachmentList
             }
         }
+        // [batch22-B] The sheet lives on the whole strip, not only on the
+        // iOS 15 fallback: the FlowLayout branch set `previewTarget` on tap
+        // but had no sheet to present, so tapping a chip did nothing there.
+        .sheet(item: $previewTarget) { target in
+            AttachmentPreviewSheet(
+                attachments: attachments.filter { $0.loadState == .ready },
+                initialID: target.id,
+                onDone: { previewTarget = nil })
+        }
     }
 
     @ViewBuilder
@@ -217,21 +226,23 @@ struct InputAttachmentGridView: View {
         }
     }
 
-    /// iOS 15 fallback for the flow layout: a plain vertical stack keeps the
-    /// attachment chips accessible (no wrapping/flow behaviour).
+    /// iOS 15 fallback for the flow layout (the `Layout` protocol is
+    /// iOS 16+): one horizontal row of chips that scrolls sideways when it
+    /// outgrows the screen — the same shape `PastedTextChipRow` already
+    /// uses. The old vertical stack grew the composer by a full chip row
+    /// per attachment, so picking four photos/videos buried half the
+    /// conversation under the preview strip.
     private var fallbackAttachmentList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            attachmentChips
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 8) {
+                attachmentChips
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            // Room for the ✕ that overhangs the top-right corner.
+            .padding(.trailing, 4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .sheet(item: $previewTarget) { target in
-            AttachmentPreviewSheet(
-                attachments: attachments.filter { $0.loadState == .ready },
-                initialID: target.id,
-                onDone: { previewTarget = nil })
-        }
     }
 }
 

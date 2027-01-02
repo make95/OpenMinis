@@ -113,8 +113,87 @@ extension SelectableMarkdownTextView {
         return Int(total.rounded())
     }
 
+    /// [batch22-B] Record that a correction is owed instead of silently
+    /// dropping it. Every early refusal in `invalidateCellSizeIfNeeded`
+    /// used to return with no trace: the content had already changed, the
+    /// fingerprint/cell cache still described the old height, and nothing
+    /// ever asked again — the cell stayed short and its text drew over
+    /// the following rows until more content happened to arrive. The debt
+    /// bypasses the fingerprint early-exit and is consumed at settle, with
+    /// the bounded backstop timer as the second consumer.
+    private func oweCellCorrection(reason: String) {
+        guard window != nil else { return }
+        if !deferredCorrectionPending {
+            cellSizeLogger.info("[invalidateCell] correction OWED (\(reason)) storageLen=\(textStorage.length)")
+        }
+        deferredCorrectionPending = true
+        armDeferredRemeasureBackstop()
+    }
+
+    /// [batch22-B] The text view's own measured height vs the host cell's
+    /// frame. The wrapper adds ~4pt of vertical padding around the text
+    /// view, so a cell more than a few points shorter than the measured
+    /// text cannot contain it, whatever the caches believe. Returns the
+    /// shortfall, or nil when there is no cell / no disagreement.
+    private func hostCellShortfall(measuredHeight: CGFloat) -> CGFloat? {
+        guard measuredHeight > 0,
+              let cell = findCell(), cell.bounds.height > 0 else { return nil }
+        let shortfall = measuredHeight + 4 - cell.bounds.height
+        return shortfall > 8 ? shortfall : nil
+    }
+
+    /// [batch22-B] Apply the correction for "measure is right, cell frame
+    /// is short" — the state the fingerprint and stable-height branches
+    /// used to wave through. Bounded timed retries per signature, like
+    /// the overflow heal, so a PLAF that keeps answering short cannot
+    /// spin, but one refused attempt cannot suppress correction forever.
+    private func correctHostCellShortfallIfNeeded(measuredHeight: CGFloat) {
+        guard let shortfall = hostCellShortfall(measuredHeight: measuredHeight) else {
+            lastCellMismatchSignature = nil
+            cellMismatchAttempts = 0
+            return
+        }
+        let cellH = findCell()?.bounds.height ?? 0
+        let signature = "\(textStorage.length):\(Int(cellH)):\(Int(measuredHeight))"
+        let now = CACurrentMediaTime()
+        if signature == lastCellMismatchSignature {
+            guard cellMismatchAttempts < 5,
+                  now - lastCellMismatchAttemptTime > 0.6 else { return }
+            cellMismatchAttempts += 1
+        } else {
+            lastCellMismatchSignature = signature
+            cellMismatchAttempts = 1
+        }
+        lastCellMismatchAttemptTime = now
+        cellSizeLogger.warning("[invalidateCell] CELL-FRAME MISMATCH measured=\(String(format: "%.1f", measuredHeight)) cellH=\(String(format: "%.1f", cellH)) shortfall=\(String(format: "%.1f", shortfall)) attempt=\(cellMismatchAttempts) — clearing cell cache")
+        // A VISIBLE cell that outgrew its frame is let through the defer
+        // window, mirroring the DeferGrowth allowance in the delta path
+        // below: growth extends the cell downward from its own top, and
+        // holding it is precisely the visible overlap. Off-viewport
+        // mismatches keep the debt/settle contract via applyCellCorrection.
+        let cvOpt = findCollectionView()
+        let isDeferred = (cvOpt?.collectionViewLayout as? MessageListLayout)?.deferSelfSizing ?? false
+        if isDeferred, Self.viewportPlacement(of: findCell(), in: cvOpt).position == "inside" {
+            if let cell = findCell() as? SelfSizingCell {
+                cell.clearCachedHeight()
+            }
+            cvOpt?.collectionViewLayout.invalidateLayout()
+            deferredCorrectionPending = false
+        } else if applyCellCorrection() {
+            if deferredCorrectionPending {
+                deferredCorrectionPending = false
+            }
+        } else {
+            oweCellCorrection(reason: "cell-frame mismatch inside defer window")
+        }
+    }
+
     func invalidateCellSizeIfNeeded() {
         guard textContainer.size.width > 1 else {
+            // [batch22-B] A live view with no usable width yet (mid-reuse,
+            // hosting child attached late) still owes the correction once
+            // a width lands; dropping it froze the pre-growth height.
+            oweCellCorrection(reason: "no text container width")
             return
         }
         // Re-entry guard: `cv.collectionViewLayout.invalidateLayout()` below
@@ -125,6 +204,17 @@ extension SelectableMarkdownTextView {
         if isInvalidatingCellSize {
             reentryGuardHits &+= 1
             cellSizeLogger.warning("[AttachHang][CellSize] RE-ENTRY BLOCKED hits=\(self.reentryGuardHits) tcW=\(String(format: "%.0f", self.textContainer.size.width)) lastH=\(String(format: "%.1f", self.lastComputedHeight))")
+            // [batch22-B] The re-entrant call may be carrying NEW content
+            // (a big deferred chunk landing inside the outer call's
+            // invalidateLayout). The outer call commits the height it
+            // measured before that chunk, so dropping this call froze the
+            // cell at the pre-chunk height. Owe a recheck instead — but
+            // only when the storage actually moved past what the outer
+            // call measured, so the routine PLAF re-entry of an ordinary
+            // correction does not schedule a redundant second pass.
+            if textStorage.length != lastSizedStorageLen {
+                oweCellCorrection(reason: "re-entry guard, storage moved")
+            }
             return
         }
         // Fingerprint early-exit: when textStorage and width are unchanged
@@ -159,6 +249,12 @@ extension SelectableMarkdownTextView {
            tableGenSum == lastSizedTableGenSum,
            lastComputedHeight > 0 {
             cellSizeLogger.info("[invalidateCell][SKIP-DEDUPE] storageLen=\(textStorage.length) measureW=\(String(format: "%.0f", measureWidth)) tcW=\(String(format: "%.0f", textContainer.size.width)) lastH=\(String(format: "%.1f", lastComputedHeight)) tableGen=\(tableGenSum) — fingerprint match, skipping sizeThatFits")
+            // [batch22-B] Fingerprint match proves the TEXT height is
+            // unchanged; it says nothing about the CELL frame. If the
+            // cell committed a shorter height (stale PLAF cache, seed,
+            // deferred settle) the text still draws over the next rows
+            // and every later call landed here and waved it through.
+            correctHostCellShortfallIfNeeded(measuredHeight: lastComputedHeight)
             return
         }
         isInvalidatingCellSize = true
@@ -203,6 +299,16 @@ extension SelectableMarkdownTextView {
                     cellSizeLogger.info("[invalidateCell] deferred debt HELD — view height stable at \(String(format: "%.1f", newHeight)) but deferSelfSizing still open; leaving it to settle")
                     armDeferredRemeasureBackstop()
                 }
+            } else {
+                // [batch22-B] Stable text height, no debt — but the cell
+                // frame may still be the short one. This branch refreshes
+                // the fingerprint, so without this check every later call
+                // SKIP-DEDUPEs past a cell that cannot contain its text
+                // (the big-chunk case: the measure already knew the new
+                // height, the cell never got it). Skipped when a debt was
+                // just applied above — the frame has not caught up yet
+                // and re-applying would only double the invalidation.
+                correctHostCellShortfallIfNeeded(measuredHeight: newHeight)
             }
             return
         }

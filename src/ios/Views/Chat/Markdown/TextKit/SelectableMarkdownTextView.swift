@@ -904,6 +904,19 @@ final class SelectableMarkdownTextView: UITextView, UIGestureRecognizerDelegate 
     /// (storage length, cell height, overflow) already handed to the cell
     /// correction path, so a persistently short cell cannot loop layout.
     var lastCellOverflowHealSignature: String?
+    /// [batch22-B] Heal retries for an unchanged signature: the first
+    /// correction can be refused (defer window, stale PLAF cache) and the
+    /// old one-shot signature then suppressed every later attempt, leaving
+    /// the overlap until the content changed again. Bounded timed retries
+    /// replace the permanent suppression.
+    var cellOverflowHealAttempts = 0
+    var lastCellOverflowHealAttemptTime: CFTimeInterval = 0
+    /// [batch22-B] Dedupe for the cell-frame mismatch correction in
+    /// `invalidateCellSizeIfNeeded` (measured height right, cell frame
+    /// short), same bounded-retry contract as the heal above.
+    var lastCellMismatchSignature: String?
+    var cellMismatchAttempts = 0
+    var lastCellMismatchAttemptTime: CFTimeInterval = 0
 
     // Used by SelectableMarkdownTextView+CellSizing.swift.
     /// Called after content changes to detect height growth and invalidate the
